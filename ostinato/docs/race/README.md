@@ -18,11 +18,11 @@ Overall progress adds the five stages. A netherite material therefore counts onc
 
 ## What is wired
 
-`stone-step` already crafts at a crafting table. A race plays that existing circuit (no second world, no `runs.jsonl` row for it) and, when `craftTicks` is set, credits `crafting.use`. Inventory crafts such as `log-planks` do not count. Time on the race row is that circuit's tick count. Registry enumeration is not added as ticks.
+`stone-step` already crafts at a crafting table. A race plays that existing circuit (no `runs.jsonl` row for it) and, when `craftTicks` is set, credits `crafting.use`. Inventory crafts such as `log-planks` do not count. It then plays three authored layouts that credit every enchant, netherite, and interaction step. Time on the race row is the sum of those circuits' ticks. Registry enumeration is not added as ticks.
 
 Everything else is a score hook. `RaceProgress.collectItem`, `collectBlock`, `noteObtained`, and `complete(stage, step)` update the score. Unknown ids are ignored. `noteObtained` also completes a netherite material step when the id is one of the four items. `upgrade` stays explicit.
 
-TODO for the overnight runner: collect the registry, place 15 bookshelves, reach level 30, enchant once, perform the netherite upgrade, and score the other interaction steps (door, button, lever, chest, furnace, bed, and crafting place/break).
+The checklist layouts are deterministic harness worlds, not game worlds. `enchant-race` places 15 shelves, breaks three stone for 30 levels, mines lapis, and enchants once. `netherite-race` mines four debris and performs four smithing crafts. `interact-race` performs place, break, and use on door, button, lever, chest, furnace, crafting, and bed. Inventory collection itself is the live collector below.
 
 ### Live collector
 
@@ -38,7 +38,7 @@ With the switches on, a collection run can be driven in the current world instea
 
 A family job ends on its first representative. Its other ids, and every id no mineable block yields, are listed as **harness fixtures** by `status`. The harness seeds those server-side with `give`; the client never fabricates an item or writes a packet for them. When a live run exists, its score is the one written to `races.jsonl` by `#train every_block_item`.
 
-Seed `71006` is only the id written on the race row. It is not a training-world layout.
+Seed `71006` is also the id written on the race row; it now resolves to the authored `collect-yard` layout. Alongside it: `71007` enchant, `71008` netherite, `71009` interactions. None is in the default suite.
 
 ## Exclusion list
 
@@ -102,7 +102,14 @@ The numbers above are the shape, not a frozen registry size. `collected` and `to
 
 ## Worlds
 
-This circuit does not create a Minecraft world folder. Cleanup is unchanged: `RaceWorldCleanup` deletes direct children named `race_*`, `hyp_*`, or `agentrun_*` only when `ostinato-race-root.txt` is present, and it keeps `vexflat` (any name starting with that), `pk_*`, `pkrun_*`, `SigilTest`, and `gs_world`.
+The four race layouts are fixed-seed byte grids in `TrainingWorld`, not Minecraft world folders. Cleanup is unchanged: `RaceWorldCleanup` deletes direct children named `race_*`, `hyp_*`, or `agentrun_*` only when `ostinato-race-root.txt` is present, and it keeps `vexflat` (any name starting with that), `pk_*`, `pkrun_*`, `SigilTest`, and `gs_world`.
+
+| Seed | Circuit | Scores |
+| --- | --- | --- |
+| 71006 | `collect-yard` | sample props for the live collector's seed |
+| 71007 | `enchant-race` | `enchanting_table`, `bookshelves`, `lapis`, `levels`, `enchant` |
+| 71008 | `netherite-race` | debris, scrap, ingot, template, `upgrade` |
+| 71009 | `interact-race` | 7 families × place/break/use |
 
 Overnight A/B races use the same recorder and the same cleanup. They are off unless `overnightRaces` is on. See [overnight.md](overnight.md).
 

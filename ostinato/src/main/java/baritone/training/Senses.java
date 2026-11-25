@@ -83,7 +83,12 @@ public final class Senses {
     private static boolean interesting(byte id) {
         return id == TrainingWorld.LOG || id == TrainingWorld.STONE || id == TrainingWorld.TABLE
                 || id == TrainingWorld.DEPOSIT || id == TrainingWorld.WATER || id == TrainingWorld.LAVA
-                || id == TrainingWorld.PIT || id == TrainingWorld.LODESTONE;
+                || id == TrainingWorld.PIT || id == TrainingWorld.LODESTONE
+                // Ostinato: race props are visible to the agent model; props without an item form are not targets.
+                || id == TrainingWorld.ENCHANT_TABLE || id == TrainingWorld.BOOKSHELF || id == TrainingWorld.LAPIS
+                || id == TrainingWorld.DEBRIS || id == TrainingWorld.SMITHING || id == TrainingWorld.DOOR
+                || id == TrainingWorld.BUTTON || id == TrainingWorld.LEVER || id == TrainingWorld.CHEST
+                || id == TrainingWorld.FURNACE || id == TrainingWorld.BED;
     }
 
     private static boolean inView(int dx, int dy, int dz, int fx, int fz) {
