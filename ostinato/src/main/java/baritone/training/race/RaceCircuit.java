@@ -69,6 +69,12 @@ public final class RaceCircuit {
         progress.addFailures(stone.pathFailures);
         progress.addFailures(stone.deaths);
         progress.setTimeTicks(stone.totalTicks);
+        // Ostinato: a live collection run in this world is the longer race; its score replaces the 65-tick slice.
+        RaceCollectProcess live = RaceCollectProcess.instance();
+        if (live != null && (live.jobsDone() > 0 || !live.givesLeft().isEmpty() || live.running())) {
+            live.drain();
+            return new Played(live.score(), stone, model);
+        }
         return new Played(progress.score(), stone, model);
     }
 

@@ -24,6 +24,20 @@ Everything else is a score hook. `RaceProgress.collectItem`, `collectBlock`, `no
 
 TODO for the overnight runner: collect the registry, place 15 bookshelves, reach level 30, enchant once, perform the netherite upgrade, and score the other interaction steps (door, button, lever, chest, furnace, bed, and crafting place/break).
 
+### Live collector
+
+With the switches on, a collection run can be driven in the current world instead of playing the 65-tick stone slice:
+
+```
+#train every_block_item run        # start, or continue where the last run stopped
+#train every_block_item status     # jobs done, score, and fixture ids still needed
+#train every_block_item stop       # release the mine task and restore the speed settings
+```
+
+`RaceCollectProcess` walks a pure `CollectPlan`: one real `#mine` job per block family, using the normal `MineProcess` (real look and left click), then walks to nearby drops so they enter the inventory. It reads the inventory every tick into `RaceProgress`, so a restart continues from what the player actually holds. While it runs it owns `blockPlacementPenalty`, `blockBreakAdditionalPenalty`, and `costHeuristic`; `stop` and the finish path restore them.
+
+A family job ends on its first representative. Its other ids, and every id no mineable block yields, are listed as **harness fixtures** by `status`. The harness seeds those server-side with `give`; the client never fabricates an item or writes a packet for them. When a live run exists, its score is the one written to `races.jsonl` by `#train every_block_item`.
+
 Seed `71006` is only the id written on the race row. It is not a training-world layout.
 
 ## Exclusion list

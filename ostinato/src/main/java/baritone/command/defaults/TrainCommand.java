@@ -61,6 +61,12 @@ public class TrainCommand extends Command {
             logDirect("raceEveryBlockItem is off");
             return;
         }
+        // Ostinato: "run"/"status"/"stop" after every_block_item drive the live collector in this world.
+        boolean live = RaceCollectCommand.owns(first) || RaceCollectCommand.owns(second);
+        if (live) {
+            RaceCollectCommand.run(this, baritone, RaceCollectCommand.owns(first) ? first : second, race);
+            return;
+        }
         if (circuit == null || circuit.isBlank()) {
             for (TrainingResult result : TrainingSuite.INSTANCE.runConfigured(legit, model, file, out,
                     Baritone.settings().trainingTasks.value, gear, race)) {
