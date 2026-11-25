@@ -2840,6 +2840,12 @@ public final class Settings {
     public final Setting<Boolean> raceEveryBlockItem = new Setting<>(false);
 
     /**
+     * Ostinato: comma-separated story ids for the live collector's mining jobs. Empty means every job in the
+     * catalog. A short list lets a gate seed only a few blocks and still prove a full job end to end.
+     */
+    public final Setting<String> raceCollectJobs = new Setting<>("");
+
+    /**
      * Ostinato: overnight A/B hypothesis races. Off, #overnight does nothing, no world is created or deleted,
      * and pathing is unchanged. On, #overnight start runs the queue in baritone/overnight/queue.jsonl.
      */

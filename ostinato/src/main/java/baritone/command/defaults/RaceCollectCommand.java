@@ -4,12 +4,16 @@ package baritone.command.defaults;
 // RaceCollectProcess in the current world. It is opt-in (raceEveryBlockItem), and it never re-scores the
 // harness row: the living run is a separate, longer race on the same recorder.
 
+import baritone.Baritone;
 import baritone.api.IBaritone;
 import baritone.api.command.Command;
 import baritone.api.command.exception.CommandException;
 import baritone.api.command.exception.CommandInvalidStateException;
 import baritone.training.race.RaceCollectProcess;
 import baritone.training.race.RaceCircuit;
+
+import java.util.Arrays;
+import java.util.List;
 
 /** The three live words of {@code #train every_block_item}. */
 final class RaceCollectCommand {
@@ -25,7 +29,11 @@ final class RaceCollectCommand {
             throw new CommandInvalidStateException("raceEveryBlockItem is off");
         }
         if ("run".equalsIgnoreCase(action)) {
-            RaceCollectProcess runner = RaceCollectProcess.start(baritone);
+            // Ostinato: a gate can mine one seeded family by setting raceCollectJobs before run.
+            String raw = Baritone.settings().raceCollectJobs.value;
+            List<String> only = raw == null || raw.isBlank() ? List.of() : Arrays.stream(raw.split(","))
+                    .map(String::trim).filter(s -> !s.isEmpty()).toList();
+            RaceCollectProcess runner = RaceCollectProcess.start(baritone, only);
             command.logDirect("every_block_item live: " + runner.jobsTotal() + " jobs, " + runner.givesLeft().size()
                     + " harness fixtures");
             return;

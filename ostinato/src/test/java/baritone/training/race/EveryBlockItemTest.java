@@ -28,6 +28,14 @@ import static org.junit.Assert.fail;
 public class EveryBlockItemTest {
 
     @Test
+    public void jobBlocksResolveFromBareRegistryPaths() {
+        CollectableCatalog.fromRegistry(); // boots Minecraft registries once, as a live client already has
+        org.junit.Assert.assertNotNull(RaceCollectProcess.block("coal_ore"));
+        org.junit.Assert.assertNotNull(RaceCollectProcess.block("stone"));
+        org.junit.Assert.assertNull(RaceCollectProcess.block("coal"));
+    }
+
+    @Test
     public void stagesAndScoreMath() throws Exception {
         assertEquals(List.of("items", "blocks", "enchant", "netherite", "interact"), RaceStages.ORDER);
         assertEquals(List.of("enchanting_table", "bookshelves", "lapis", "levels", "enchant"), RaceStages.ENCHANT_STEPS);

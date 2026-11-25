@@ -180,6 +180,8 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
             this.portalBuildProcess      = this.registerProcess(PortalBuildProcess::new);
             this.tunnelProcess           = this.registerProcess(TunnelProcess::new); // Ostinato: #maze.tunnels, idle until started
             this.mazeProcess             = this.registerProcess(MazeProcess::new); // Ostinato: idle unless mazeMode
+            // Ostinato: fixed process-list entry for every_block_item; the runner is created only when opted in.
+            this.registerProcess(baritone.training.race.RaceCollectProxy::new);
             this.secondoProcess          = this.registerProcess(SecondoProcess::new); // Ostinato: #secondo, idle unless secondoEnabled
             this.roleBehavior            = this.registerBehavior(baritone.behavior.RoleBehavior::new); // Ostinato: RTS mode roles
             this.pathingControlManager.registerProcess(this.roleBehavior.process()); // Ostinato: the role's chest deposit

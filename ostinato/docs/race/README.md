@@ -34,6 +34,9 @@ With the switches on, a collection run can be driven in the current world instea
 #train every_block_item stop       # release the mine task and restore the speed settings
 ```
 
+`raceCollectJobs` is an optional comma-separated list of story ids (for example `coal_ore`). Empty means all
+1063 jobs. A live gate can seed one ore patch with that family and prove a complete job without a full sweep.
+
 `RaceCollectProcess` walks a pure `CollectPlan`: one real `#mine` job per block family, using the normal `MineProcess` (real look and left click), then walks to nearby drops so they enter the inventory. It reads the inventory every tick into `RaceProgress`, so a restart continues from what the player actually holds. While it runs it owns `blockPlacementPenalty`, `blockBreakAdditionalPenalty`, and `costHeuristic`; `stop` and the finish path restore them.
 
 A family job ends on its first representative. Its other ids, and every id no mineable block yields, are listed as **harness fixtures** by `status`. The harness seeds those server-side with `give`; the client never fabricates an item or writes a packet for them. When a live run exists, its score is the one written to `races.jsonl` by `#train every_block_item`.

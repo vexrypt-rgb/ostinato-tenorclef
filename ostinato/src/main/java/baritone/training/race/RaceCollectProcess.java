@@ -207,9 +207,13 @@ public final class RaceCollectProcess extends BaritoneProcessHelper {
     private PathingCommand drive(CollectPlan.Job job) {
         if (!mine.isActive() || jobStart == null) {
             List<Block> blocks = blocksFor(job);
-            if (!blocks.isEmpty()) {
+            if (blocks.isEmpty()) {
+                logDirect("every_block_item: no blocks resolved for " + job.command());
+            } else {
                 BaritoneAPI.getProvider().getWorldScanner().repack(ctx);
                 mine.mine(0, new BlockOptionalMetaLookup(blocks.toArray(new Block[0])));
+                logDirect("every_block_item: mining " + job.first() + " blocks=" + blocks.size()
+                        + " active=" + mine.isActive());
             }
         }
         jobTicks++;
@@ -218,8 +222,8 @@ public final class RaceCollectProcess extends BaritoneProcessHelper {
             jobStart = feet;
         }
         if (jobTicks % 400 == 0) {
-            logDirect("every_block_item: job " + job.first() + " ticks " + jobTicks + " (" + doneJobs.size() + "/"
-                    + jobs.size() + ") " + score().summary());
+            logDirect("every_block_item: job " + job.first() + " ticks " + jobTicks + " mine=" + mine.isActive()
+                    + " (" + doneJobs.size() + "/" + jobs.size() + ") " + score().summary());
         }
         if (jobDone(job) || jobTicks > JOB_BUDGET) {
             if (jobTicks > JOB_BUDGET) {
@@ -277,11 +281,12 @@ public final class RaceCollectProcess extends BaritoneProcessHelper {
         return blocks;
     }
 
-    private static Block block(String id) {
+    /** Package-visible so the registry-key normalization can be tested without a client. */
+    static Block block(String id) {
         String wanted = CollectableCatalog.normalize(id);
         for (Block block : BuiltInRegistries.BLOCK) {
             if (block != null && block.asItem() != Items.AIR
-                    && BuiltInRegistries.BLOCK.getKey(block).toString().equals(wanted)) {
+                    && CollectableCatalog.normalize(BuiltInRegistries.BLOCK.getKey(block).toString()).equals(wanted)) {
                 return block;
             }
         }
