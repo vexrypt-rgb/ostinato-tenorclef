@@ -44,6 +44,7 @@ The maze is a place bots can keep extending under an otherwise untouched world.
 | Seeded rooms | `MazeSeed.roomSeed` and `MazeTheme.forCell` depend only on `mazeSeed` and the cell. Same numbers, same room, on every bot. |
 | One room | `#maze.backrooms build` plans **one** room plus a short corridor stub, under the player. The stub is plugged with solid blocks. |
 | Cave check | `ShellSeal` refuses the spot when air, fluid, or an unloaded block touches the shell, or when there are fewer than 4 solid blocks of cover above the ceiling. The planner shifts inside the cell (sideways, then deeper) and then tries nearby unclaimed cells. |
+| Claim probe | `MazeProcess.attachClaimProbe` accepts a pure `ClaimProbe` source. Areas from GriefPrevention, Towny chunks, or plot worlds can be supplied as world rectangles; CLAIMED and UNKNOWN cells are skipped before a claim is written and rechecked after the stealth wait. The default OPEN probe changes nothing. |
 | Themes | Yellow office, pipes, and hub have their own block palettes. Deep uses the same shell with a deepslate palette and is marked stubbed. |
 | Loot plan | `LootPlanner` rolls containers and item ids from the room seed. Chests, barrels, and pots follow the rates below. Positions already in the map are skipped. |
 | Natural-looking loot | Finds are weighted per theme and container: common junk and food dominate, valuables are rare and never stack, and one container never rolls the same item twice. Stack caps stay close to what a generated chest would hold. |
@@ -106,7 +107,8 @@ Pure planning, with no Minecraft types, lives in `src/main/java/baritone/maze/`:
 
 - `MazeSeed`, `MazeTheme`, `MazePlanner`, `RoomPlan` — cell, theme, and the one room
 - `ShellSeal`, `BlockProbe` — sealed shell and surface cover
-- `LootPlanner` — theme tables and the no-refill rule
+- `ClaimProbe` — pure FREE/CLAIMED/UNKNOWN server-claim source and area factories
+- `LootPlanner` — weighted theme tables, natural stack caps, and the no-refill rule
 - `MazeMap`, `MazeSwarmBus` — file and the bus hook
 - `StealthCadence` — the tick delay
 
@@ -116,7 +118,6 @@ Tests are in `src/test/java/baritone/maze/`.
 
 ## Recorded wish-list (not coded yet)
 
-- **Plot and claim avoidance.** Probe for server land claims (GriefPrevention, Towny, plot worlds) before claiming a cell, and skip claimed land.
 - **Farm without surface damage.** Harvest surface resources with no visible scars, and replant any tree that is cut.
 - **Farming room type.** A room theme with underground crop plots and lighting.
 

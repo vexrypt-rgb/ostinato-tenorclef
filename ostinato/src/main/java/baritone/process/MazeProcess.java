@@ -31,6 +31,7 @@ import baritone.api.maze.MazeFurnishJob;
 import baritone.api.maze.MazeFurnishers;
 import baritone.altoclef.AltoClefSettings;
 import baritone.maze.BlockRole;
+import baritone.maze.ClaimProbe;
 import baritone.maze.ConnectedLight;
 import baritone.maze.ConnectedPlan;
 import baritone.maze.LootPlanner;
@@ -90,6 +91,8 @@ public final class MazeProcess extends BaritoneProcessHelper {
     private String summary = "idle";
     private String handedToBuilder;
     private MazeSwarmBus bus = MazeSwarmBus.Nop.INSTANCE;
+    // Ostinato: server land claims. OPEN keeps singleplayer and claim-free servers unchanged.
+    private ClaimProbe claimProbe = ClaimProbe.OPEN;
 
     public MazeProcess(Baritone baritone) {
         super(baritone);
@@ -98,6 +101,16 @@ public final class MazeProcess extends BaritoneProcessHelper {
     /** Future swarm transport. Publishing still only happens when a room is actually handed to the builder. */
     public void attachBus(MazeSwarmBus bus) {
         this.bus = bus == null ? MazeSwarmBus.Nop.INSTANCE : bus;
+    }
+
+    /** Ostinato: attach the server claim source. Passing null clears it back to claim-free behaviour. */
+    public void attachClaimProbe(ClaimProbe probe) {
+        this.claimProbe = probe == null ? ClaimProbe.OPEN : probe;
+    }
+
+    /** Ostinato: recheck after the cadence wait, so a claim made while waiting still stops the dig. */
+    private boolean serverClaimed(RoomPlan plan) {
+        return ClaimProbe.roomBlocked(claimProbe, plan);
     }
 
     public boolean enabled() {
@@ -277,6 +290,12 @@ public final class MazeProcess extends BaritoneProcessHelper {
                 logDirect(summary);
                 return new PathingCommand((Goal) null, PathingCommandType.DEFER);
             }
+            // Ostinato: a server claim can appear during the stealth wait. The room is abandoned, not dug elsewhere.
+            if (serverClaimed(plan)) {
+                summary = "Cell " + plan.cellX + "," + plan.cellZ + " is a server land claim";
+                logDirect(summary);
+                return new PathingCommand((Goal) null, PathingCommandType.DEFER);
+            }
             String name = "maze-" + plan.cellX + "," + plan.cellZ;
             String bot = botId();
             if (!map.claim(plan.cellX, plan.cellZ, plan.roomSeed, plan.theme.id, bot, false)) {
@@ -395,7 +414,9 @@ public final class MazeProcess extends BaritoneProcessHelper {
         int cellX = forcedCell != null ? forcedCell[0] : MazeSeed.cellOf(ctx.playerFeet().x);
         int cellZ = forcedCell != null ? forcedCell[1] : MazeSeed.cellOf(ctx.playerFeet().z);
         MazePlanner.Attempt attempt = null;
-        if (forcedCell != null && !map.claimed(cellX, cellZ)) {
+        // Ostinato: never build on another player's claim, even when the harness forces this cell.
+        boolean forcedFree = !ClaimProbe.cellFilter(map, claimProbe).claimed(cellX, cellZ);
+        if (forcedCell != null && forcedFree) {
             attempt = MazePlanner.place(Baritone.settings().mazeSeed.value, cellX, cellZ, preferred, minY, maxY,
                     new MazeWorldProbe(ctx.world()));
             if (!attempt.ok()) {
@@ -407,7 +428,7 @@ public final class MazeProcess extends BaritoneProcessHelper {
                     Baritone.settings().mazeSeed.value,
                     cellX, cellZ, preferred, minY, maxY,
                     new MazeWorldProbe(ctx.world()),
-                    map, MazePlanner.SEARCH_RADIUS);
+                    ClaimProbe.cellFilter(map, claimProbe), MazePlanner.SEARCH_RADIUS);
         }
         if (!attempt.ok()) {
             return Report.error(attempt.refusal == null ? "No sealed room nearby" : attempt.refusal);
@@ -545,7 +566,7 @@ public final class MazeProcess extends BaritoneProcessHelper {
         if (level instanceof net.minecraft.server.level.ServerLevel server) preloadFrontier(server, c);
         return ConnectedPlan.next(c, new MazeWorldProbe(ctx.world()),
                 (x, z) -> level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, x, z),
-                level.getMinY(), level.getMaxY(), CONNECTED_TRIES);
+                level.getMinY(), level.getMaxY(), CONNECTED_TRIES, claimProbe);
     }
 
     /** Chunk columns of the ring the search can reach, including cells already marked, so a retry sees the real blocks. */
@@ -701,7 +722,7 @@ public final class MazeProcess extends BaritoneProcessHelper {
         if (c == null || c.isEmpty()) {
             int pref = ConnectedPlan.preferredY(feet.getY(), minY, maxY);
             List<String> why = new ArrayList<>();
-            ConnectedPlan.First first = ConnectedPlan.firstRoom(seed, feet.getX(), feet.getZ(), pref, minY, maxY, probe, why);
+            ConnectedPlan.First first = ConnectedPlan.firstRoom(seed, feet.getX(), feet.getZ(), pref, minY, maxY, probe, why, claimProbe);
             if (first == null) return new Planned(null, null, null, "No sealed first room under the player: " + String.join(", ", why));
             seg = ConnectedPlan.first(first.complex(), 0, 0, first.originY());
             where = "first room";
@@ -724,6 +745,11 @@ public final class MazeProcess extends BaritoneProcessHelper {
             where = "joined " + dirName(choice.parentDir()) + " of " + parent.gx() + "," + parent.gz()
                     + (span > 1 ? " span " + span : "")
                     + " (rise " + (choice.originY() - parent.originY()) + ")";
+        }
+        // Ostinato: a forced choice or a stale first-room anchor can still land on someone else's claim.
+        if (serverClaimed(seg.plan)) {
+            return new Planned(null, null, null,
+                    "Room " + seg.room.gx() + "," + seg.room.gz() + " is a server land claim");
         }
         Entry entry = null;
         if (outside) {
@@ -763,6 +789,13 @@ public final class MazeProcess extends BaritoneProcessHelper {
             }
         } catch (IOException e) {
             summary = "Maze map could not be read: " + e.getMessage();
+            logDirect(summary);
+            connectedFailure = summary;
+            return new PathingCommand((Goal) null, PathingCommandType.DEFER);
+        }
+        // Ostinato: recheck server claims after the cadence wait, before the first descent block is broken.
+        if (serverClaimed(seg.plan)) {
+            summary = "Room " + seg.room.gx() + "," + seg.room.gz() + " is a server land claim";
             logDirect(summary);
             connectedFailure = summary;
             return new PathingCommand((Goal) null, PathingCommandType.DEFER);

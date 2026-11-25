@@ -880,9 +880,20 @@ public final class ConnectedPlan {
      * first on a tie, like {@link MazePlanner#place}. Null when none seals; {@code why} says which anchors failed.
      */
     public static First firstRoom(long seed, int feetX, int feetZ, int preferredY, int minY, int maxY, BlockProbe probe, List<String> why) {
+        return firstRoom(seed, feetX, feetZ, preferredY, minY, maxY, probe, why, null);
+    }
+
+    /** Ostinato: claim-aware first room. A claimed or unknown anchor is skipped before any seal probing. */
+    public static First firstRoom(long seed, int feetX, int feetZ, int preferredY, int minY, int maxY, BlockProbe probe,
+                                  List<String> why, ClaimProbe claims) {
         int[][] shifts = {{0, 0}, {2, 0}, {-2, 0}, {0, 2}, {0, -2}, {4, 0}, {0, 4}, {-4, 0}, {0, -4}};
         for (int[] sh : shifts) {
             Complex c = new Complex(seed, feetX - 3 + sh[0], feetZ - 3 + sh[1]);
+            if (claims != null && claims.blockedBox(c.originX(0), c.originZ(0),
+                    c.originX(0) + PITCH - 1, c.originZ(0) + PITCH - 1)) {
+                why.add("anchor " + (feetX - 3 + sh[0]) + "," + (feetZ - 3 + sh[1]) + "=claimed");
+                continue;
+            }
             for (int y : depths(preferredY, preferredY - 18, preferredY + 4, minY, maxY)) {
                 Segment s = first(c, 0, 0, y);
                 if (breaches(s, probe, false).isEmpty()) return new First(c, y);
@@ -922,18 +933,24 @@ public final class ConnectedPlan {
      * {@link #MAX_RISE}, until a sealed room is found. Forever-expand does not stop on the four adjacent cells.
      */
     public static Choice next(Complex c, BlockProbe probe, IntBinaryOperator surface, int minY, int maxY, int maxTries) {
+        return next(c, probe, surface, minY, maxY, maxTries, null);
+    }
+
+    /** Ostinato: claim-aware next room. Claimed or unknown neighbours are skipped, never marked as unsealable. */
+    public static Choice next(Complex c, BlockProbe probe, IntBinaryOperator surface, int minY, int maxY, int maxTries,
+                              ClaimProbe claims) {
         Set<Long> before = new HashSet<>(c.failed);
-        Choice ch = search(c, probe, surface, minY, maxY, maxTries, 1, 1);
+        Choice ch = search(c, probe, surface, minY, maxY, maxTries, 1, 1, claims);
         if (ch.parentDir() >= 0) return ch;
         if (!before.isEmpty()) {
             if (ch.tried() == 0) c.failed.clear(); // every neighbour was already marked; probe them again
             else c.failed.removeAll(before); // keep this call's new marks, retry the older frontier
-            Choice again = search(c, probe, surface, minY, maxY, maxTries, 1, 1);
+            Choice again = search(c, probe, surface, minY, maxY, maxTries, 1, 1, claims);
             if (again.parentDir() >= 0) return again;
             ch = new Choice(0, 0, 0, -1, ch.tried() + again.tried(), (ch.why() + " " + again.why()).trim(), 1);
         }
         // The adjacent ring is closed. Look further before giving up.
-        Choice far = search(c, probe, surface, minY, maxY, Math.max(maxTries, 4 * (MAX_SPAN - 1)), 2, MAX_SPAN);
+        Choice far = search(c, probe, surface, minY, maxY, Math.max(maxTries, 4 * (MAX_SPAN - 1)), 2, MAX_SPAN, claims);
         if (far.parentDir() >= 0) {
             return new Choice(far.gx(), far.gz(), far.originY(), far.parentDir(), ch.tried() + far.tried(),
                     (ch.why() + " " + far.why()).trim(), far.span());
@@ -946,7 +963,7 @@ public final class ConnectedPlan {
      * neighbour. A taken choice has {@code parentDir >= 0}.
      */
     private static Choice search(Complex c, BlockProbe probe, IntBinaryOperator surface, int minY, int maxY, int maxTries,
-                                 int minSpan, int maxSpan) {
+                                 int minSpan, int maxSpan, ClaimProbe claims) {
         Set<Long> oldAir = c.air();
         List<Room> order = new ArrayList<>(c.rooms());
         java.util.Collections.reverse(order);
@@ -958,6 +975,11 @@ public final class ConnectedPlan {
                 for (int i = 0; i < 4; i++) {
                     int dir = (start + i) & 3;
                     int gx = parent.gx + DIR[dir][0] * span, gz = parent.gz + DIR[dir][1] * span;
+                    if (claims != null && claims.blockedBox(c.originX(gx), c.originZ(gz),
+                            c.originX(gx) + PITCH - 1, c.originZ(gz) + PITCH - 1)) {
+                        why.append(' ').append(gx).append(',').append(gz).append("=claimed");
+                        continue;
+                    }
                     if (!corridorFree(c, parent, dir, span, gx, gz)) continue;
                     if (tried >= maxTries) return new Choice(0, 0, 0, -1, tried, why.toString().trim(), span);
                     tried++;
