@@ -114,6 +114,8 @@ public class TrainCommand extends Command {
                 "> train legit night-listen",
                 "> train seed",
                 "> train log-planks",
-                "> train every_block_item");
+                "> train every_block_item",
+                "> train every_block_item run",
+                "> train every_block_item checklist");
     }
 }

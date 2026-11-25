@@ -8,7 +8,7 @@ import baritone.api.process.PathingCommand;
 import baritone.api.process.PathingCommandType;
 import baritone.utils.BaritoneProcessHelper;
 
-/** Thin control-manager entry point for the lazily created {@link RaceCollectProcess}. */
+/** Thin control-manager entry point for the lazily created {@link RaceCollectProcess} or {@link RaceChecklistProcess}. */
 public final class RaceCollectProxy extends BaritoneProcessHelper {
 
     public RaceCollectProxy(Baritone baritone) {
@@ -18,7 +18,11 @@ public final class RaceCollectProxy extends BaritoneProcessHelper {
     @Override
     public boolean isActive() {
         RaceCollectProcess runner = RaceCollectProcess.instance();
-        return runner != null && runner.running();
+        if (runner != null && runner.running()) {
+            return true;
+        }
+        RaceChecklistProcess checklist = RaceChecklistProcess.instance();
+        return checklist != null && checklist.running();
     }
 
     @Override
@@ -33,6 +37,10 @@ public final class RaceCollectProxy extends BaritoneProcessHelper {
 
     @Override
     public String displayName0() {
+        RaceChecklistProcess checklist = RaceChecklistProcess.instance();
+        if (checklist != null && checklist.running()) {
+            return checklist.displayName0();
+        }
         RaceCollectProcess runner = RaceCollectProcess.instance();
         return runner == null ? RaceCollectProcess.NAME + " idle" : runner.displayName0();
     }
@@ -40,10 +48,14 @@ public final class RaceCollectProxy extends BaritoneProcessHelper {
     @Override
     public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
         RaceCollectProcess runner = RaceCollectProcess.instance();
-        if (runner == null || !runner.running()) {
-            return new PathingCommand(null, PathingCommandType.DEFER);
+        if (runner != null && runner.running()) {
+            return runner.onTick(calcFailed, isSafeToCancel);
         }
-        return runner.onTick(calcFailed, isSafeToCancel);
+        RaceChecklistProcess checklist = RaceChecklistProcess.instance();
+        if (checklist != null && checklist.running()) {
+            return checklist.onTick(calcFailed, isSafeToCancel);
+        }
+        return new PathingCommand(null, PathingCommandType.DEFER);
     }
 
     @Override

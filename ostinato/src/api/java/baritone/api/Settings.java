@@ -2846,6 +2846,13 @@ public final class Settings {
     public final Setting<String> raceCollectJobs = new Setting<>("");
 
     /**
+     * Ostinato: reserved for later enchant/netherite filters on the live checklist. Empty means the
+     * interact yard only (the first live checklist stage).
+     */
+    public final Setting<String> raceChecklistJobs = new Setting<>("");
+
+
+    /**
      * Ostinato: overnight A/B hypothesis races. Off, #overnight does nothing, no world is created or deleted,
      * and pathing is unchanged. On, #overnight start runs the queue in baritone/overnight/queue.jsonl.
      */

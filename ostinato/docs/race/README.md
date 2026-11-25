@@ -43,6 +43,18 @@ A family job ends on its first representative. Its other ids, and every id no mi
 
 Seed `71006` is also the id written on the race row; it now resolves to the authored `collect-yard` layout. Alongside it: `71007` enchant, `71008` netherite, `71009` interactions. None is in the default suite.
 
+### Live interact checklist
+
+The three authored layouts remain an abstract harness (a byte grid). In a real world, after the server seeds a small interact yard, this command walks it through player controls and credits a step only when the block or a matching screen actually changes:
+
+```
+#train every_block_item checklist
+#train every_block_item status
+#train every_block_item stop
+```
+
+The yard is seven floor props a player can use, break, and place: door, button, lever, chest, furnace, crafting table, and bed. The bed's use step is last so the player is not asleep for break and place. Clicks go through `ControlInput` (look, use, attack). Enchant and netherite still need game-world fixtures and have no live runner yet.
+
 ## Exclusion list
 
 A target is dropped when its path (the part after `:`) is one of these. `light` does not drop `light_blue_wool`. `barrier` does not drop `barrel`. The same paths apply to mod namespaces.
