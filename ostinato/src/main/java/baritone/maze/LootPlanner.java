@@ -24,6 +24,9 @@ import java.util.List;
  * Seed-stable container plans. Chests are mixed, barrels are bulk junk or food, pots are a sherd and a tiny valuable.
  * Rates stay low. A position already in the ledger is skipped and never refilled.
  * <p>
+ * Ostinato: loot reads like a natural find, not a bot stash. Entries are weighted so junk and food are common,
+ * valuables are rare, and a rare item never rolls a stack. A container never rolls the same item twice.
+ * <p>
  * Item ids are names a later inserter would put in the container. This class does not touch inventories.
  * Deep "lore books" are plain {@code book} items; written books with pages are not generated yet.
  */
@@ -46,6 +49,9 @@ public final class LootPlanner {
     }
 
     public record LootStack(String itemId, int count) {}
+
+    /** Ostinato: one natural find option. Weight is relative; cap is the largest count a find may roll. */
+    private record Entry(String itemId, int weight, int cap) {}
 
     public record LootPlacement(int x, int y, int z, ContainerKind kind, MazeTheme theme, List<LootStack> stacks) {
         public String payload() {
@@ -92,7 +98,11 @@ public final class LootPlanner {
 
     /** Item ids legal for this theme and container. Tests use this to check a roll did not leave the table. */
     public static List<String> table(MazeTheme theme, ContainerKind kind) {
-        return List.of(items(theme, kind));
+        List<String> out = new ArrayList<>();
+        for (Entry entry : entries(theme, kind)) {
+            out.add(entry.itemId());
+        }
+        return List.copyOf(out);
     }
 
     private static int[] candidate(RoomPlan plan, int nth) {
@@ -151,19 +161,52 @@ public final class LootPlanner {
         };
     }
 
-    private static List<LootStack> roll(MazeTheme theme, ContainerKind kind, long roomSeed, int index) {
-        String[] table = items(theme, kind);
+    // Ostinato: 2026-11-25. Weighted natural finds. Junk and food carry the tables; valuables are a few
+    // percent at most. Counts are capped per item so a chest never looks like a supplied bot stash.
+    static List<LootStack> roll(MazeTheme theme, ContainerKind kind, long roomSeed, int index) {
+        List<Entry> pool = new ArrayList<>(List.of(entries(theme, kind)));
         int stacks = 1 + (int) Long.remainderUnsigned(MazeSeed.mix(roomSeed, index, kind.ordinal() + 10), maxStacks(kind));
-        List<LootStack> out = new ArrayList<>();
-        for (int i = 0; i < stacks; i++) {
-            String item = table[(int) Long.remainderUnsigned(MazeSeed.mix(roomSeed, index * 17 + i, kind.ordinal()), table.length)];
-            int count = 1 + (int) Long.remainderUnsigned(MazeSeed.mix(roomSeed, i, 40 + kind.ordinal()), maxCount(theme, kind));
-            if (item.equals("diamond") || item.equals("emerald") || item.equals("heart_of_the_sea") || item.equals("saddle") || item.startsWith("music_disc") || item.endsWith("_pottery_sherd")) {
-                count = 1;
-            }
-            out.add(new LootStack(item, count));
+        List<LootStack> out = new ArrayList<>(stacks);
+        for (int i = 0; i < stacks && !pool.isEmpty(); i++) {
+            Entry chosen = pick(pool, MazeSeed.mix(roomSeed, index * 41 + i, kind.ordinal() + 71));
+            pool.remove(chosen); // Ostinato: no duplicate stacks in one container
+            int cap = stackCap(kind, chosen.itemId());
+            int count = cap <= 1 ? 1
+                    : 1 + (int) Long.remainderUnsigned(MazeSeed.mix(roomSeed, index * 67 + i, kind.ordinal() + 41), cap);
+            out.add(new LootStack(chosen.itemId(), count));
         }
         return List.copyOf(out);
+    }
+
+    /** Largest count this planner may put in one stack. Tests use this to check caps without guessing item ids. */
+    static int stackCap(ContainerKind kind, String itemId) {
+        if (kind == ContainerKind.POT) {
+            return 1;
+        }
+        int cap = 1;
+        for (MazeTheme theme : MazeTheme.values()) {
+            for (Entry entry : entries(theme, kind)) {
+                if (entry.itemId().equals(itemId)) {
+                    cap = Math.max(cap, entry.cap());
+                }
+            }
+        }
+        return cap;
+    }
+
+    private static Entry pick(List<Entry> pool, long seedMix) {
+        int total = 0;
+        for (Entry entry : pool) {
+            total += entry.weight();
+        }
+        int ticket = (int) Long.remainderUnsigned(seedMix, total);
+        for (Entry entry : pool) {
+            if (ticket < entry.weight()) {
+                return entry;
+            }
+            ticket -= entry.weight();
+        }
+        return pool.get(pool.size() - 1);
     }
 
     private static int maxStacks(ContainerKind kind) {
@@ -174,63 +217,57 @@ public final class LootPlanner {
         };
     }
 
-    private static int maxCount(MazeTheme theme, ContainerKind kind) {
-        if (kind == ContainerKind.POT) {
-            return 1;
-        }
-        if (theme == MazeTheme.DEEP) {
-            return kind == ContainerKind.CHEST ? 2 : 4;
-        }
-        return kind == ContainerKind.CHEST ? 3 : 8;
+    private static Entry e(String itemId, int weight, int cap) {
+        return new Entry(itemId, weight, cap);
     }
 
-    private static String[] items(MazeTheme theme, ContainerKind kind) {
+    private static Entry[] entries(MazeTheme theme, ContainerKind kind) {
         return switch (theme) {
             case YELLOW_OFFICE -> switch (kind) {
-                case CHEST -> new String[]{"paper", "book", "cookie", "emerald", "string"};
-                case BARREL -> new String[]{"bread", "rotten_flesh", "string", "stick", "bowl", "paper", "wheat_seeds"};
-                case POT -> new String[]{"brick", "angler_pottery_sherd", "gold_nugget"};
+                case CHEST -> new Entry[]{e("paper", 50, 8), e("book", 25, 2), e("cookie", 25, 3), e("emerald", 4, 1), e("string", 30, 6)};
+                case BARREL -> new Entry[]{e("bread", 50, 3), e("rotten_flesh", 40, 8), e("string", 35, 6), e("stick", 30, 8), e("bowl", 20, 4), e("paper", 30, 8), e("wheat_seeds", 25, 4)};
+                case POT -> new Entry[]{e("brick", 45, 2), e("angler_pottery_sherd", 35, 1), e("gold_nugget", 20, 4)};
             };
             case PIPES -> switch (kind) {
-                case CHEST -> new String[]{"redstone", "repeater", "redstone_torch", "iron_nugget", "comparator"};
-                case BARREL -> new String[]{"rail", "cobblestone", "coal", "redstone", "string"};
-                case POT -> new String[]{"miner_pottery_sherd", "iron_nugget", "redstone"};
+                case CHEST -> new Entry[]{e("redstone", 45, 5), e("repeater", 25, 3), e("redstone_torch", 25, 4), e("iron_nugget", 20, 5), e("comparator", 12, 2)};
+                case BARREL -> new Entry[]{e("rail", 45, 8), e("cobblestone", 40, 8), e("coal", 45, 8), e("redstone", 30, 5), e("string", 20, 6)};
+                case POT -> new Entry[]{e("miner_pottery_sherd", 45, 1), e("iron_nugget", 35, 5), e("redstone", 20, 5)};
             };
             case HUB -> switch (kind) {
-                case CHEST -> new String[]{"book", "map", "emerald", "name_tag", "paper"};
-                case BARREL -> new String[]{"bread", "paper", "book", "cookie"};
-                case POT -> new String[]{"prize_pottery_sherd", "emerald", "book"};
+                case CHEST -> new Entry[]{e("book", 45, 2), e("map", 15, 1), e("emerald", 4, 1), e("name_tag", 8, 1), e("paper", 35, 8)};
+                case BARREL -> new Entry[]{e("bread", 40, 3), e("paper", 40, 8), e("book", 30, 2), e("cookie", 25, 3)};
+                case POT -> new Entry[]{e("prize_pottery_sherd", 45, 1), e("emerald", 5, 1), e("book", 30, 2)};
             };
             case DEEP -> switch (kind) {
-                case CHEST -> new String[]{"diamond", "book", "music_disc_13", "prize_pottery_sherd", "emerald"};
-                case BARREL -> new String[]{"bread", "coal", "paper"};
-                case POT -> new String[]{"angler_pottery_sherd", "diamond", "gold_nugget"};
+                case CHEST -> new Entry[]{e("diamond", 3, 1), e("book", 50, 2), e("music_disc_13", 3, 1), e("prize_pottery_sherd", 4, 1), e("emerald", 3, 1)};
+                case BARREL -> new Entry[]{e("bread", 45, 3), e("coal", 40, 8), e("paper", 30, 8)};
+                case POT -> new Entry[]{e("angler_pottery_sherd", 45, 1), e("diamond", 3, 1), e("gold_nugget", 25, 4)};
             };
             // Ostinato: 2026-11-02. Natural finds per theme: office junk, damp pool things, tools and parts, stock, lost-and-found.
             case MONO_YELLOW -> switch (kind) {
-                case CHEST -> new String[]{"paper", "string", "cookie", "book"};
-                case BARREL -> new String[]{"paper", "stick", "bread", "string", "rotten_flesh"};
-                case POT -> new String[]{"arms_up_pottery_sherd", "gold_nugget", "paper"};
+                case CHEST -> new Entry[]{e("paper", 55, 8), e("string", 35, 6), e("cookie", 30, 3), e("book", 25, 2)};
+                case BARREL -> new Entry[]{e("paper", 45, 8), e("stick", 35, 8), e("bread", 45, 3), e("string", 35, 6), e("rotten_flesh", 25, 8)};
+                case POT -> new Entry[]{e("arms_up_pottery_sherd", 45, 1), e("gold_nugget", 25, 4), e("paper", 30, 8)};
             };
             case POOLROOMS -> switch (kind) {
-                case CHEST -> new String[]{"prismarine_shard", "nautilus_shell", "kelp", "clay_ball", "glass_bottle"};
-                case BARREL -> new String[]{"kelp", "clay_ball", "glass_bottle", "sponge", "cod"};
-                case POT -> new String[]{"angler_pottery_sherd", "heart_of_the_sea", "prismarine_crystals"};
+                case CHEST -> new Entry[]{e("prismarine_shard", 25, 4), e("nautilus_shell", 5, 1), e("kelp", 50, 8), e("clay_ball", 35, 4), e("glass_bottle", 20, 3)};
+                case BARREL -> new Entry[]{e("kelp", 55, 8), e("clay_ball", 40, 4), e("glass_bottle", 30, 3), e("sponge", 10, 2), e("cod", 30, 3)};
+                case POT -> new Entry[]{e("angler_pottery_sherd", 45, 1), e("heart_of_the_sea", 2, 1), e("prismarine_crystals", 5, 1)};
             };
             case MAINTENANCE -> switch (kind) {
-                case CHEST -> new String[]{"redstone", "iron_nugget", "copper_ingot", "lever", "tripwire_hook", "chain"};
-                case BARREL -> new String[]{"coal", "copper_ingot", "iron_nugget", "rail", "torch", "bucket"};
-                case POT -> new String[]{"miner_pottery_sherd", "iron_ingot", "redstone"};
+                case CHEST -> new Entry[]{e("redstone", 40, 5), e("iron_nugget", 30, 5), e("copper_ingot", 25, 4), e("lever", 25, 3), e("tripwire_hook", 15, 3), e("chain", 20, 4)};
+                case BARREL -> new Entry[]{e("coal", 45, 8), e("copper_ingot", 35, 4), e("iron_nugget", 30, 5), e("rail", 35, 8), e("torch", 35, 8), e("bucket", 8, 1)};
+                case POT -> new Entry[]{e("miner_pottery_sherd", 45, 1), e("iron_ingot", 18, 2), e("redstone", 30, 5)};
             };
             case WAREHOUSE -> switch (kind) {
-                case CHEST -> new String[]{"iron_ingot", "leather", "name_tag", "lead", "saddle"};
-                case BARREL -> new String[]{"wheat", "potato", "carrot", "bread", "sugar_cane", "wheat_seeds", "string", "leather"};
-                case POT -> new String[]{"howl_pottery_sherd", "gold_nugget", "emerald"};
+                case CHEST -> new Entry[]{e("iron_ingot", 30, 3), e("leather", 35, 5), e("name_tag", 6, 1), e("lead", 15, 2), e("saddle", 3, 1)};
+                case BARREL -> new Entry[]{e("wheat", 55, 8), e("potato", 50, 8), e("carrot", 50, 8), e("bread", 45, 3), e("sugar_cane", 25, 8), e("wheat_seeds", 30, 4), e("string", 20, 6), e("leather", 15, 5)};
+                case POT -> new Entry[]{e("howl_pottery_sherd", 45, 1), e("gold_nugget", 25, 4), e("emerald", 4, 1)};
             };
             case LOBBY -> switch (kind) {
-                case CHEST -> new String[]{"book", "map", "compass", "clock", "paper", "emerald"};
-                case BARREL -> new String[]{"paper", "book", "cookie"};
-                case POT -> new String[]{"friend_pottery_sherd", "emerald", "clock"};
+                case CHEST -> new Entry[]{e("book", 45, 2), e("map", 18, 1), e("compass", 10, 1), e("clock", 10, 1), e("paper", 45, 8), e("emerald", 4, 1)};
+                case BARREL -> new Entry[]{e("paper", 55, 8), e("book", 35, 2), e("cookie", 30, 3)};
+                case POT -> new Entry[]{e("friend_pottery_sherd", 45, 1), e("emerald", 5, 1), e("clock", 15, 1)};
             };
         };
     }
