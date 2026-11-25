@@ -27,7 +27,11 @@ public final class RaceCollectProxy extends BaritoneProcessHelper {
 
     @Override
     public boolean isTemporary() {
-        return true;
+        // Ostinato: the collector defers to MineProcess, so it must stay temporary. The checklist
+        // issues its own SET_GOAL_AND_PATH and has to be a real owner or the path is calculated
+        // and then not walked.
+        RaceChecklistProcess checklist = RaceChecklistProcess.instance();
+        return checklist == null || !checklist.running();
     }
 
     @Override

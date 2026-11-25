@@ -1,9 +1,23 @@
 # Race follow-ups handoff
 
-Updated: 12:21 PM America/Phoenix (MST), 25 Nov 2026
+Updated: 12:56 PM America/Phoenix (MST), 25 Nov 2026
 Branch: swarm/race-followups in worktree C:\Users\<user>\Documents\MinecraftDev\race-fu-wt
 Base: Hy4 swarm/race-collector edc306799 (off main 8cb2b1315, Ostinato v1.29.0)
 Local commits only. Do not push unless the user approves.
+
+## Live interact proof — int-p8 PASS
+
+- When: 12:54:28-12:55:16 America/Phoenix, GATE END 12:55:31
+- Bot Cedar, Paper 26.3 + Grim 2.3.75, port 25593 / rcon 25599, muted client at 2600,40, no focus
+- Command: #train every_block_item checklist
+- Result: **21/21 interact**, failures=0, time=968 ticks, **GRIM 0**, **DEATHS 0**, Health 20.0
+- Log: machine-local C:\Users\<user>\Documents\MinecraftDev\swarm-gate-logs\race-fu\int-p8.out
+- Harness is a sibling of Hy4's race-gate (Copper/25582). Did not edit race-gate.py, client-gate.py, race-wt, or maze-wt.
+
+Root causes fixed on the way (int-p1..p7): checklist now owns pathing (the collector proxy stays temporary); closeEnough uses the live player position and a 3-block reach; door/bed other half is a valid look target; clicks wait for a settled look and go through ControlInput; a completed break/use is credited even if the crosshair has already left the block; leftover chest/furnace/crafting screens are closed before break/place (ControlInput will not attack through a screen); the gate item replaces hotbar slots so the red bed is not parked in the pack.
+
+Enchant and netherite still have no live runner or game-world proof.
+
 
 This worktree and branch are this agent's. Do not edit Hy4's 
 ace-wt (swarm/race-collector, clean) or maze-wt (swarm/maze-followups, dirty).
@@ -58,12 +72,9 @@ Enchant and netherite still have no live runner.
 
 ### Proof so far
 
-- Unit tests, 12:19 PM America/Phoenix: .\gradlew.bat test --tests baritone.training.race.* --offline BUILD SUCCESSFUL in 16s. 17/17 race tests passed (CollectPlan 4, EveryBlockItem 4, InteractObserver 4, RaceWorld 5), 0 failures. Compile of RaceChecklistProcess succeeded after looking up red_bed through the item registry (Items.RED_BED is not in this mappings set).
-- Live Grim interact yard: not run yet. Planned gate: bot **Cedar**, server port **25593** (rcon 25599), window 2600,40, no focus, muted, a sibling of race-gate that does not edit Hy4's 
-ace-gate.py or client-gate.py. Copper / 25582 stay Hy4's.
+- Unit tests, 12:19 PM America/Phoenix: 17/17 race tests passed (BUILD SUCCESSFUL in 16s).
+- Live Grim interact yard: **int-p8 PASS** 12:54:28-12:55:16 America/Phoenix, Cedar / 25593, 21/21, Grim 0, deaths 0, Health 20. See the section at the top.
 
 ### Next
 
-1. Compile and run the race unit tests in this worktree.
-2. Build the fabric jar from this worktree, write a Cedar / 25593 gate, seed a floor interact yard, prove 21/21 (or report what failed) with Grim 0, then close the client and server.
-3. After interact is green, start game-world enchant and netherite fixtures.
+1. Live runners and Grim proof for enchant (table + lapis, screen-click enchant) and netherite (smithing upgrade with template; materials may be test-provisioned if gathering would take hours).

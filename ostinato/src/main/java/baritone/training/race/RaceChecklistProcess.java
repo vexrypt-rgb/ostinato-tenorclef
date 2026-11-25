@@ -43,7 +43,7 @@ import java.util.Set;
 public final class RaceChecklistProcess extends BaritoneProcessHelper {
 
     public static final String NAME = "RaceChecklist";
-    private static final int STEP_BUDGET = 600;
+    private static final int STEP_BUDGET = 1800;
     private static final int SCAN = 24;
     private static RaceChecklistProcess INSTANCE;
 
@@ -60,6 +60,8 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
     private BlockPos pad;
     private boolean snapshotFamily;
     private boolean snapshotFlag;
+    private boolean clicked;
+    private int aimedTicks;
 
     private enum Phase { SEEK, APPROACH, AIM, ACT, OBSERVE, CLOSE, NEXT, DONE }
 
@@ -170,6 +172,8 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
             familyIndex++;
             actionIndex = 0;
             phase = Phase.SEEK;
+            clicked = false;
+            aimedTicks = 0;
             target = pad = null;
             stepTicks = 0;
             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
@@ -187,6 +191,8 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
             logDirect("every_block_item checklist: timeout " + step);
             actionIndex++;
             phase = Phase.SEEK;
+            clicked = false;
+            aimedTicks = 0;
             target = null;
             stepTicks = 0;
             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
@@ -221,32 +227,74 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
                 logDirect("every_block_item checklist: path failed for " + step);
             }
             if (!closeEnough()) {
+                if (stepTicks % 40 == 1) {
+                    logDirect("every_block_item checklist: approach " + step + " feet=" + ctx.playerFeet()
+                            + " target=" + target + " distSq=" + ctx.playerFeetAsVec().distanceToSqr(Vec3.atCenterOf(target)));
+                }
                 return new PathingCommand(new GoalNear(target, 2), PathingCommandType.SET_GOAL_AND_PATH);
             }
             snapshot();
             phase = Phase.AIM;
         }
-        if (phase == Phase.AIM || phase == Phase.ACT) {
+        if (phase == Phase.AIM || phase == Phase.ACT || phase == Phase.OBSERVE) {
+            // Ostinato: a successful chest/furnace/crafting use leaves a screen open; ControlInput will
+            // not hold attack or use until that screen is gone, so close it before break or place.
+            if (!"use".equals(action) && ctx.minecraft() != null && ctx.minecraft().gui.screen() != null) {
+                ctx.player().closeContainer();
+                if (stepTicks % 40 == 0) {
+                    logDirect("every_block_item checklist: closing screen before " + step);
+                }
+                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+            }
+            if ("place".equals(action)) {
+                selectItem(family);
+            }
+            if ("break".equals(action)) {
+                selectTool();
+            }
+            if ("place".equals(action) && standingInPad()) {
+                BlockPos stand = target.south().south();
+                if (stepTicks % 40 == 1) {
+                    logDirect("every_block_item checklist: step off pad for " + step + " stand=" + stand);
+                }
+                return new PathingCommand(new GoalNear(stand, 1), PathingCommandType.SET_GOAL_AND_PATH);
+            }
             aim();
-            if (!aimed()) {
-                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+            if (stepTicks % 40 == 0) {
+                logDirect("every_block_item checklist: " + step + " phase=" + phase + " aimed=" + aimed()
+                        + " clicked=" + clicked + " target=" + target + " look=" + ctx.getSelectedBlock().orElse(null));
             }
-            phase = Phase.ACT;
-            act(action, family);
-            phase = Phase.OBSERVE;
-            return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
-        }
-        if (phase == Phase.OBSERVE) {
-            if ("break".equals(action) && !air(target)) {
-                act(action, family);
-                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
-            }
-            ControlInput.releaseAttack();
-            if (observed(family, action)) {
+            // Ostinato: a break that already cleared the target (or a use that already opened it)
+            // often drops the crosshair onto the block behind. Credit that before demanding aim.
+            if (target != null && observed(family, action)) {
+                ControlInput.releaseAttack();
                 progress.complete(RaceStages.INTERACT, step);
                 done.add(step);
                 logDirect("every_block_item checklist: done " + step + " (" + done.size() + "/" + stepsTotal() + ")");
                 phase = Phase.CLOSE;
+                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+            }
+            if (!aimed()) {
+                aimedTicks = 0;
+                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+            }
+            aimedTicks++;
+            phase = Phase.ACT;
+            // Ostinato: wait for the look to settle (ControlInput drops mid-flick clicks). use/place once
+            // until we see a miss; a second use would toggle a door or lever back.
+            if (aimedTicks >= 3 && ("break".equals(action) || !clicked)) {
+                act(action, family);
+                clicked = true;
+            }
+            if (observed(family, action)) {
+                ControlInput.releaseAttack();
+                progress.complete(RaceStages.INTERACT, step);
+                done.add(step);
+                logDirect("every_block_item checklist: done " + step + " (" + done.size() + "/" + stepsTotal() + ")");
+                phase = Phase.CLOSE;
+            } else if (!"break".equals(action) && clicked && stepTicks % 40 == 39) {
+                clicked = false;
+                logDirect("every_block_item checklist: retry " + step);
             }
             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
         }
@@ -259,6 +307,8 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
         }
         actionIndex++;
         phase = Phase.SEEK;
+        clicked = false;
+        aimedTicks = 0;
         if (!"place".equals(action)) {
             // keep pad; after break the pad is the hole we fill on place
         }
@@ -274,25 +324,58 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
         stop();
     }
 
-    private boolean closeEnough() {
+    private boolean standingInPad() {
+        if (target == null || ctx.player() == null) {
+            return false;
+        }
         BetterBlockPos feet = ctx.playerFeet();
-        return feet.distSqr(target) <= 12.0;
+        if (target.getX() == feet.x && target.getY() == feet.y && target.getZ() == feet.z) {
+            return true;
+        }
+        if (familyIndex < families.size() && "bed".equals(families.get(familyIndex))) {
+            return Math.abs(feet.x - target.getX()) <= 1 && feet.y == target.getY() && Math.abs(feet.z - target.getZ()) <= 1;
+        }
+        return false;
+    }
+
+    private boolean closeEnough() {
+        // Ostinato: use the live player position vs the block center. BlockPos.distSqr on this
+        // mappings set does not mean what the first live run assumed, and GoalNear(range=2) can
+        // finish while that check still failed, so the process never started looking.
+        // Ostinato: stay inside a comfortable reach so the crosshair can actually hit the block.
+        // 25 (5 blocks) let the first live runs try a door from spawn (~4 blocks) and never get a look hit.
+        return ctx.playerFeetAsVec().distanceToSqr(Vec3.atCenterOf(target)) <= 9.0;
     }
 
     private void aim() {
         BlockPos lookAt = "place".equals(currentAction()) && air(target) ? target.below() : target;
-        Vec3 dest = Vec3.atCenterOf(lookAt);
-        if ("place".equals(currentAction()) && air(target)) {
-            dest = Vec3.atCenterOf(lookAt).add(0, 0.5, 0);
+        java.util.Optional<Rotation> reachable = RotationUtils.reachable(ctx, lookAt);
+        if (reachable.isEmpty() && ctx.world().getBlockState(lookAt.above()).getBlock() instanceof DoorBlock) {
+            reachable = RotationUtils.reachable(ctx, lookAt.above());
         }
+        if (reachable.isPresent()) {
+            ControlInput.look(reachable.get().getYaw(), reachable.get().getPitch());
+            return;
+        }
+        Vec3 dest = Vec3.atCenterOf(lookAt);
         Rotation rot = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), dest,
                 new Rotation(ctx.player().getYRot(), ctx.player().getXRot()));
         ControlInput.look(rot.getYaw(), rot.getPitch());
     }
 
     private boolean aimed() {
+        BlockPos sel = ctx.getSelectedBlock().orElse(null);
+        if (sel == null || target == null) {
+            return false;
+        }
         BlockPos want = "place".equals(currentAction()) && air(target) ? target.below() : target;
-        return ctx.getSelectedBlock().orElse(null) != null && want.equals(ctx.getSelectedBlock().orElse(null));
+        if (want.equals(sel)) {
+            return true;
+        }
+        // Ostinato: a door or bed is two blocks; the crosshair almost always hits the other half.
+        String wantFam = familyOf(ctx.world().getBlockState(want));
+        return !wantFam.isEmpty() && wantFam.equals(familyOf(ctx.world().getBlockState(sel)))
+                && sel.distManhattan(want) <= 1;
     }
 
     private String currentAction() {
@@ -319,7 +402,7 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
                 }
             }
             case "break" -> {
-                ControlInput.breakBlock(target);
+                ControlInput.breakBlock(ctx.getSelectedBlock().orElse(target));
                 ControlInput.holdAttack(true);
             }
             case "place" -> {
@@ -373,6 +456,21 @@ public final class RaceChecklistProcess extends BaritoneProcessHelper {
 
     private boolean air(BlockPos pos) {
         return pos != null && ctx.world().getBlockState(pos).isAir();
+    }
+
+    private void selectTool() {
+        var inv = ctx.player().getInventory();
+        for (int i = 0; i < 9; i++) {
+            var stack = inv.getItem(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+            if (path.endsWith("_axe") || path.endsWith("_pickaxe") || path.endsWith("_hatchet")) {
+                ControlInput.selectSlot(ctx, i);
+                return;
+            }
+        }
     }
 
     private void selectItem(String family) {
