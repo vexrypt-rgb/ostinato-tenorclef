@@ -45,7 +45,8 @@ The maze is a place bots can keep extending under an otherwise untouched world.
 | One room | `#maze.backrooms build` plans **one** room plus a short corridor stub, under the player. The stub is plugged with solid blocks. |
 | Cave check | `ShellSeal` refuses the spot when air, fluid, or an unloaded block touches the shell, or when there are fewer than 4 solid blocks of cover above the ceiling. The planner shifts inside the cell (sideways, then deeper) and then tries nearby unclaimed cells. |
 | Claim probe | `MazeProcess.attachClaimProbe` accepts a pure `ClaimProbe` source. Areas from GriefPrevention, Towny chunks, or plot worlds can be supplied as world rectangles; CLAIMED and UNKNOWN cells are skipped before a claim is written and rechecked after the stealth wait. The default OPEN probe changes nothing. |
-| Themes | Yellow office, pipes, and hub have their own block palettes. Deep uses the same shell with a deepslate palette and is marked stubbed. |
+| Farm room | `RoomVariant.FARM` is a 9×7×9 connected-mode room with coarse-dirt beds, composters, plank walls, torches, and seed-stock loot. Its weight is zero unless `-Dostinato.maze.farmWeight=6` is set, so existing room sequences stay byte-stable. It asks for no water, farmland, or crops. |
+| Themes | Yellow office, pipes, and hub have their own block palettes. Deep uses the same shell with a deepslate palette and is marked stubbed. Connected-mode adds five more palettes plus an opt-in dry farm theme. |
 | Loot plan | `LootPlanner` rolls containers and item ids from the room seed. Chests, barrels, and pots follow the rates below. Positions already in the map are skipped. |
 | Natural-looking loot | Finds are weighted per theme and container: common junk and food dominate, valuables are rare and never stack, and one container never rolls the same item twice. Stack caps stay close to what a generated chest would hold. |
 | Cadence | The process waits `StealthCadence.delayTicks` before it hands the schematic to the builder. The wait is stable for a given room seed. |
@@ -106,6 +107,7 @@ These are named in the code or the settings, and deliberately not finished:
 Pure planning, with no Minecraft types, lives in `src/main/java/baritone/maze/`:
 
 - `MazeSeed`, `MazeTheme`, `MazePlanner`, `RoomPlan` — cell, theme, and the one room
+- `RoomVariant` — connected-mode shapes; `FARM` is opt-in and fully placeable
 - `ShellSeal`, `BlockProbe` — sealed shell and surface cover
 - `ClaimProbe` — pure FREE/CLAIMED/UNKNOWN server-claim source and area factories
 - `LootPlanner` — weighted theme tables, natural stack caps, and the no-refill rule
@@ -119,7 +121,6 @@ Tests are in `src/test/java/baritone/maze/`.
 ## Recorded wish-list (not coded yet)
 
 - **Farm without surface damage.** Harvest surface resources with no visible scars, and replant any tree that is cut.
-- **Farming room type.** A room theme with underground crop plots and lighting.
 
 ## Room variants (connected / forever mode)
 
@@ -139,8 +140,8 @@ true for the backrooms grid and for rooms already in a saved connected map.
 | Open warehouse, pillars | none | 13x13, 4 pillars, plank-beam ceiling |
 | Irregular rooms | boxes only | L-shaped office (cut corner left as untouched world, still seal-checked) |
 | Soft theme edges | hard cut | near a door, 60/30/15% of clad cells take the neighbour's palette |
-| Natural loot per theme | 4 flat tables | 9 weighted tables with per-item caps, no duplicate stacks, and single-find valuables |
-| Farming room (cane/wheat) | none | **not done**: the TenorClef furnisher cannot place water or till, so a farm would fail strict verify |
+| Natural loot per theme | 4 flat tables | 10 weighted tables with per-item caps, no duplicate stacks, and single-find valuables |
+| Farming room (cane/wheat) | none | opt-in dry farm with coarse dirt, composters, planks, torches, and seed stock; no water or tilling until the furnisher supports them |
 | Water in pools in survival | n/a | **gated**: `-Dostinato.maze.water=true` asks for `water` steps; off by default until TenorClef can empty a bucket |
 | Liminal props (desks, fluorescent rows, vents) | feature block only | still only the feature block |
 | Multi-floor rooms / stairs inside rooms | none | none |
@@ -159,6 +160,7 @@ true for the backrooms grid and for rooms already in a saved connected map.
 | maintenance | 6×8×11, pipes under the ceiling | 4 (5 mid) | maintenance 80, pipes 20 | 13 |
 | warehouse | 13×9×13, 4 pillars | 6 | warehouse | 7 |
 | hub_square | 9×7×9 | 4 | hub | 5 |
+| farm | 9×7×9 | 4 | farm | 0 by default, `-Dostinato.maze.farmWeight=6` to mix in |
 | classic | 7×7×7 | 4 | old per-cell theme | 0 (only from old maps) |
 
 Rules that keep the complex correct:

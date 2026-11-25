@@ -43,10 +43,17 @@ public enum RoomVariant {
     POOLROOM("poolroom", 11, 8, 11, 0, 0, Shape.POOL, 8, MazeTheme.POOLROOMS, 100),
     MAINTENANCE("maintenance", 6, 8, 11, 0, 0, Shape.PIPES, 13, MazeTheme.MAINTENANCE, 80, MazeTheme.PIPES, 20),
     WAREHOUSE("warehouse", 13, 9, 13, 0, 0, Shape.PILLARS, 7, MazeTheme.WAREHOUSE, 100),
-    HUB_SQUARE("hub_square", 9, 7, 9, 0, 0, Shape.BOX, 5, MazeTheme.HUB, 100);
+    HUB_SQUARE("hub_square", 9, 7, 9, 0, 0, Shape.BOX, 5, MazeTheme.HUB, 100),
+    // Ostinato: 2026-11-25. Opt-in weight: default 0 keeps every saved and seeded room sequence unchanged. Set
+    // -Dostinato.maze.farmWeight=6 to mix dry farm rooms into connected-mode generation.
+    FARM("farm", 9, 7, 9, 0, 0, Shape.PLOTS, farmWeight(), MazeTheme.FARM, 100);
 
     /** Overlays on the plain box. */
-    public enum Shape { BOX, L, POOL, PIPES, PILLARS }
+    public enum Shape { BOX, L, POOL, PIPES, PILLARS, PLOTS }
+
+    private static int farmWeight() {
+        return Math.max(0, Integer.getInteger("ostinato.maze.farmWeight", 0));
+    }
 
     /** Cell-relative door lane: door columns 2..4 on every wall, the tunnel's centre at 3. */
     public static final int LANE = 3;
@@ -182,6 +189,15 @@ public enum RoomVariant {
                     for (int z = 6; z < sizeZ - 2; z++) roles[x][1][z] = BlockRole.WATER;
                 }
             }
+            case PLOTS -> {
+                // Ostinato: dry planter tiles on the floor, away from the door lanes. No water, farmland or crops:
+                // the survival furnisher can place these blocks from inventory and verify them exactly.
+                for (int x = 5; x < sizeX - 1; x += 2) {
+                    for (int z = 5; z < sizeZ - 1; z += 2) {
+                        roles[x][1][z] = BlockRole.FEATURE;
+                    }
+                }
+            }
             default -> { }
         }
         return roles;
@@ -193,6 +209,13 @@ public enum RoomVariant {
         int lo = 1, hx = sizeX - 2, hz = sizeZ - 2;
         if (this == CLASSIC) {
             for (int[] s : MazePlanner.LOOT_SPOTS) out.add(s.clone());
+            return out;
+        }
+        if (this == FARM) {
+            // Ostinato: keep containers off the planter tiles in the far quarter.
+            out.add(new int[]{lo, 2, lo});
+            out.add(new int[]{hx, 2, lo});
+            out.add(new int[]{lo, 2, hz});
             return out;
         }
         int[][] all = {{hx, 2, hz}, {lo, 2, hz}, {hx, 2, lo}, {lo, 2, lo}, {sizeX / 2, 2, hz}, {hx, 2, sizeZ / 2}};

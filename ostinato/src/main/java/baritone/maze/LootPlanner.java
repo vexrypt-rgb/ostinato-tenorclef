@@ -158,6 +158,10 @@ public final class LootPlanner {
             case LOBBY -> gate < 70 ? new ContainerKind[0]
                     : gate < 92 ? new ContainerKind[]{ContainerKind.CHEST}
                     : new ContainerKind[]{ContainerKind.POT};
+            // Ostinato: farm rooms hold seed stock, not valuables. Low rates like the other themes.
+            case FARM -> gate < 55 ? new ContainerKind[0]
+                    : gate < 90 ? new ContainerKind[]{ContainerKind.BARREL}
+                    : new ContainerKind[]{ContainerKind.BARREL, ContainerKind.POT};
         };
     }
 
@@ -268,6 +272,12 @@ public final class LootPlanner {
                 case CHEST -> new Entry[]{e("book", 45, 2), e("map", 18, 1), e("compass", 10, 1), e("clock", 10, 1), e("paper", 45, 8), e("emerald", 4, 1)};
                 case BARREL -> new Entry[]{e("paper", 55, 8), e("book", 35, 2), e("cookie", 30, 3)};
                 case POT -> new Entry[]{e("friend_pottery_sherd", 45, 1), e("emerald", 5, 1), e("clock", 15, 1)};
+            };
+            // Ostinato: 2026-11-25. Farm finds are seed stock and bulk produce, not a hidden treasure stash.
+            case FARM -> switch (kind) {
+                case CHEST -> new Entry[]{e("wheat_seeds", 45, 8), e("potato", 35, 8), e("carrot", 35, 8), e("bread", 30, 3), e("bone_meal", 25, 4)};
+                case BARREL -> new Entry[]{e("wheat", 55, 8), e("potato", 50, 8), e("carrot", 50, 8), e("bread", 45, 3), e("sugar_cane", 25, 8), e("bone_meal", 25, 4), e("string", 20, 6)};
+                case POT -> new Entry[]{e("sheaf_pottery_sherd", 45, 1), e("wheat_seeds", 30, 8), e("gold_nugget", 10, 4)};
             };
         };
     }
