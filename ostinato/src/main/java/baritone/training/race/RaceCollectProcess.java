@@ -8,16 +8,13 @@ import baritone.Baritone;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.Settings;
-import baritone.api.pathing.goals.GoalNear;
 import baritone.api.process.IMineProcess;
 import baritone.api.process.PathingCommand;
 import baritone.api.process.PathingCommandType;
 import baritone.api.utils.BetterBlockPos;
 import baritone.api.utils.BlockOptionalMetaLookup;
 import baritone.utils.BaritoneProcessHelper;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -39,8 +36,6 @@ public final class RaceCollectProcess extends BaritoneProcessHelper {
 
     public static final String NAME = "RaceCollect";
 
-    /** Blocks of reach an uncollected drop has to be inside to be worth the walk. */
-    private static final double DROP_RADIUS = 5.0;
     /** Ticks one job may spend before it is moved to the fixture list. */
     private static final int JOB_BUDGET = 2400;
 
@@ -157,6 +152,13 @@ public final class RaceCollectProcess extends BaritoneProcessHelper {
     }
 
     @Override
+    public boolean isTemporary() {
+        // Ostinato: this process only stages jobs. Taking control here would call onLostControl on the
+        // MineProcess it just started and nothing would ever be mined.
+        return true;
+    }
+
+    @Override
     public String displayName0() {
         return NAME + " jobs " + doneJobs.size() + "/" + jobs.size() + " fixtures " + givesLeft().size();
     }
@@ -237,33 +239,9 @@ public final class RaceCollectProcess extends BaritoneProcessHelper {
             logDirect("every_block_item: done " + job + " (" + doneJobs.size() + "/" + jobs.size() + ")");
             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
         }
-        PathingCommand drop = nearestDrop();
-        return drop != null ? drop : new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
-    }
-
-    /** An uncollected drop inside reach: walk onto it, the same walk a player makes to pick it up. */
-    private PathingCommand nearestDrop() {
-        if (Minecraft.getInstance().level == null) {
-            return null;
-        }
-        ItemEntity best = null;
-        double bestSq = DROP_RADIUS * DROP_RADIUS;
-        for (ItemEntity entity : Minecraft.getInstance().level.getEntitiesOfClass(ItemEntity.class,
-                ctx.player().getBoundingBox().inflate(DROP_RADIUS + 1))) {
-            String path = pathOf(entity.getItem().getItem());
-            if (path.isEmpty() || has(path)) {
-                continue;
-            }
-            double sq = entity.position().distanceToSqr(ctx.player().position());
-            if (sq < bestSq) {
-                bestSq = sq;
-                best = entity;
-            }
-        }
-        if (best == null) {
-            return null;
-        }
-        return new PathingCommand(new GoalNear(best.blockPosition(), 1), PathingCommandType.REVALIDATE_GOAL_AND_PATH);
+        // Ostinato: let the real MineProcess own movement and clicking. Its own dropped-item scan walks
+        // to drops, so a second goal here would only fight it for control.
+        return new PathingCommand(null, PathingCommandType.DEFER);
     }
 
     private boolean jobDone(CollectPlan.Job job) {
