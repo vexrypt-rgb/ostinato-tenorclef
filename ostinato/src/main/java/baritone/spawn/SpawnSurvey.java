@@ -72,9 +72,24 @@ public final class SpawnSurvey {
      *                  in it that would read as safe is reported unknown instead, never verified
      */
     public static SpawnSurvey run(SpawnGrid grid, int startX, int startY, int startZ, BitSet unsettled) {
+        return run(grid, startX, startY, startZ, unsettled, null);
+    }
+
+    /**
+     * @param reach box indexes the bot can reach, from the real movement set ({@code SpawnReach}); when null a plain
+     *              walk model (flat steps, one-block climbs, drops up to {@link #MAX_DROP}) is used instead
+     */
+    public static SpawnSurvey run(SpawnGrid grid, int startX, int startY, int startZ, BitSet unsettled, BitSet reach) {
         SpawnBox box = grid.box;
-        boolean startOk = grid.inBox(startX, startY, startZ) && grid.standable(startX, startY, startZ);
-        BitSet reachable = startOk ? walk(grid, startX, startY, startZ) : new BitSet();
+        boolean startOk;
+        BitSet reachable;
+        if (reach != null) {
+            startOk = grid.inBox(startX, startY, startZ) && grid.get(startX, startY, startZ).loaded();
+            reachable = startOk ? reach : new BitSet();
+        } else {
+            startOk = grid.inBox(startX, startY, startZ) && grid.standable(startX, startY, startZ);
+            reachable = startOk ? walk(grid, startX, startY, startZ) : new BitSet();
+        }
 
         IntList safe = new IntList();
         IntList darkReach = new IntList();

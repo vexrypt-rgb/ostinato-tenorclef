@@ -79,6 +79,16 @@ public class SpawnProofPlannerTest {
     }
 
     @Test
+    public void aCellVanillaAcceptsIsEligibleEvenWhenAPlayerCannotWalkThroughIt() {
+        // A ladder's cell: partial collision (not passable for the walk model) but vanilla's empty/fit checks pass.
+        SpawnCell ladder = new SpawnCell(true, 0, 0, 0, 0, true, false, true, false, true, false, false);
+        assertEquals(SpawnRules.Kind.ELIGIBLE_DARK, SpawnRules.classify(SpawnCell.stone(), ladder, ladder).kind());
+        // A slab cell used as feet: its box collides, so it stays not a surface.
+        SpawnCell slab = new SpawnCell(true, 0, 0, 0, 0, true, false, false, false, true, false, false);
+        assertEquals(SpawnRules.Kind.NOT_A_SURFACE, SpawnRules.classify(SpawnCell.stone(), slab, SpawnCell.air(0, false)).kind());
+    }
+
+    @Test
     public void sealedPocketIsUnreachableAndListedAsOnePocket() {
         SpawnSurvey s = survey(Set.of());
         SpawnBox pocket = SpawnFixture.pocket();

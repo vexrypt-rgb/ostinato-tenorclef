@@ -101,7 +101,10 @@ public final class SpawnRules {
         if (!floor.supportsWalk()) {
             return new Verdict(Kind.NOT_A_SURFACE, Reason.NO_WALKABLE_FLOOR);
         }
-        if (!feet.passableBody() || !head.passableBody()) {
+        // A cell vanilla's own checks accept (a ladder's cell, a carpeted cell) is a spawn spot even though a player
+        // cannot walk through it freely, so the "no body room" pre-filter must never discard one.
+        boolean vanillaAccepts = feet.emptyForSpawn() && head.emptyForSpawn() && feet.mobFits();
+        if (!vanillaAccepts && (!feet.passableBody() || !head.passableBody())) {
             return new Verdict(Kind.NOT_A_SURFACE, Reason.NO_BODY_ROOM);
         }
         if (!floor.spawnFloor()) {
