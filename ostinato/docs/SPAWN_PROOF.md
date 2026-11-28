@@ -40,13 +40,29 @@ count, not placed.
 ## Safety and bounds
 
 - Reads: the selection plus one floor and one head layer, one snapshot per survey (`SpawnGrid`); volume cap 120,000.
+  Reachability (`SpawnReach`) also travels through cells within 16 blocks sideways / 8 vertically of the selection, because
+  travel is not scanning, but only cells inside the selection are ever reported, lit or dug.
+- Movement: Ostinato's own `Moves` (walking, parkour, climbs, falls, ladders, vines, doors, swimming, digging), costed as the
+  pathfinder costs them. Placing (scaffolds, bridges, water, boats, clutches) is off, so a torch is the only block placed.
+- Digging is on, within rules (`SpawnDigPolicy`): only natural terrain (stone family, dirt family, sand, gravel, clay) and
+  only inside the selection. Everything a player could have built or placed (bricks, planks, glass, chests, doors, rails,
+  ladders, ores, obsidian, spawners...) is protected and is never broken. The guard goes in the project's `ostinatoGuard`
+  slot composed with whatever guard was there, so the engine's own protections (`blocksToDisallowBreaking`, the AltoClef
+  avoiders, lava and ice adjacency) stay in force on top. The guard is installed before the reachability flood, so the plan
+  only counts cells the run may really get to. A cell needing more than 8 dig moves is out of reach; a run stops after 24
+  blocks dug.
+- Digging watch: Baritone's own breaks raise no player event, so the run compares every block of the selection with a
+  baseline every few ticks. A natural block that became air counts as dug; a protected block that changed stops the run and is
+  reported. The report states blocks dug, how many dark cells were reachable only by digging, and protected-break attempts.
 - Placement: a `TorchSchematic` that refuses any cell outside the selection; a place-avoider denies placement outside the
-  selection widened by that layer; `allowBreak` is off and throwaway items are cleared for the run; all restored on
-  finish, cancel or lost control. A wall torch counts as the torch (clicking a wall side places one; same light).
+  selection widened by that layer; no throwaway items. All settings and guards are restored on finish, cancel or lost
+  control. A wall torch counts as the torch (clicking a wall side places one; same light).
 - Nothing is assumed: a torch counts only when its block is in the world; light counts as settled when every placed torch
   reads 14 and the block light of the whole selection is unchanged for 20 ticks (the client light engine's
   `hasLightWork()` can stay true for good, so it is not the gate). Unsettled cells that were dark are reported unknown.
 - Bounded: 3 rounds, 3 placement retries per round, 300-tick settle limit, 256 torches planned.
+- Engine fix: `MovementSwim.dig` (underwater digging) never asked the break guard or avoiders that every other digging move
+  asks, so a swim could plan through a protected block. It now asks `CalculationContext.breakCostMultiplierAt` like the rest.
 
 ## Tests
 
@@ -56,17 +72,18 @@ count, not placed.
   grid 256 over the seeds. On the small hand-built live fixture all three need 3.)
 - Live (real 26.3 Fabric client, launched with `scripts\spawntest-launch.ps1`): `-Dostinato.testHarness=true -Dostinato.spawntest=true [-Dostinato.spawntest.exit=true]
   [-Dostinato.spawntest.only=FULL|SHORT]`. Builds the room, doorway, tunnel, cave, slab and glass patches, light wall,
-  terrace, pit and one sealed pocket (scenarios FULL and SHORT), plus a MOVES layout whose dark floor is reachable only by
-  climbing a ladder and swimming a flooded tunnel; drives `#sel`, `#spawnproof survey`, `#spawnproof light`; the verdict comes from an
+  terrace, pit and one brick-walled pocket (scenarios FULL and SHORT), a MOVES layout whose dark floor is reachable only by
+  climbing a ladder and swimming a flooded tunnel, and a DIG layout with a pocket behind natural stone (must be dug into) and
+  one behind bricks (must not); every scenario also diffs the whole world server-side and fails on any change that is not a
+  torch or a natural block dug inside the selection; drives `#sel`, `#spawnproof survey`, `#spawnproof light`; the verdict comes from an
   observer on the integrated server using vanilla `ON_GROUND` + `Monster.isDarkEnoughToSpawn` and a torch count over a
   margin of 12 blocks. Results append to `spawntest-result.txt`.
 
 ## Known limits
 
-- Eligible cells in a sealed pocket cannot be lit or checked by an ordinary player; they are reported unresolved.
-- Reachability is Ostinato's own movement set: `SpawnReach` flood-fills the selection with `Moves` costed in the
-  approach context (no digging, no placing, no parkour), so walking, climbs, drops, ladders, vines, doors and swimming all
-  count. Only destinations inside the selection are followed, so a route that must leave the selection is not used, and
-  the movement costing reads the blocks next to each node. The flood has a 4 s cap; if it is hit the report says so
-  (it can only under-claim). The plain walk model in `SpawnSurvey` remains as the pure-test fallback.
+- Eligible cells behind protected blocks (a player-built wall) or beyond the dig budget cannot be lit or checked without
+  breaking something they must not; they are reported unresolved. A pocket behind natural stone is reachable by digging and
+  gets lit.
+- Only moves that end within 16/8 blocks of the selection are followed, and the flood has a 4 s cap (if it is hit the report
+  says so; it can only under-claim). The plain walk model in `SpawnSurvey` remains as the pure-test fallback.
 - Sky-lit cells with block light 0 are treated as eligible (they spawn at night), so open-sky areas get torches too.

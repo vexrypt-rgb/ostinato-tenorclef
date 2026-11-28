@@ -93,6 +93,8 @@ public class MovementSwim extends Movement {
         BlockState s = c.get(x, y, z);
         if (head ? headroom(c, x, y, z) : water(c, x, y, z)) return 0;
         if (!c.allowBreak || s.getBlock() instanceof net.minecraft.world.level.block.BaseEntityBlock || MovementHelper.BLOCKSTODISALLOWBREAKING_SET.contains(Baritone.settings().blocksToDisallowBreaking.value, s.getBlock()) /* Ostinato: O(1) */) return COST_INF;
+        // Ostinato: the guard / avoiders every other digging move asks (CalculationContext.breakCostMultiplierAt); swim-digging skipped them.
+        if (c.breakCostMultiplierAt(x, y, z, s) >= COST_INF) return COST_INF;
         double str = c.toolSet.getStrVsBlock(s);
         if (str <= 0) return COST_INF;
         // Underwater digging is 5x slower without Aqua Affinity, and another 5x while not on ground.

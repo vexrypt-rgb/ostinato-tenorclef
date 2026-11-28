@@ -23,6 +23,8 @@ import baritone.api.event.events.type.EventState;
 import baritone.api.event.listener.AbstractGameEventListener;
 import baritone.process.SpawnProofProcess;
 import baritone.spawn.SpawnBox;
+import baritone.spawn.SpawnDigFixture;
+import baritone.spawn.SpawnDigPolicy;
 import baritone.spawn.SpawnFixture;
 import baritone.spawn.SpawnMovesFixture;
 import baritone.spawn.SpawnProofReport;
@@ -51,7 +53,9 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Live interactive Minecraft Java 26.3 Fabric acceptance fixture for {@code #spawnproof}
@@ -77,7 +81,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     private static final int OBSERVER_MARGIN = 12;
 
     private enum Scenario {
-        FULL(64), SHORT(1), MOVES(64);
+        FULL(64), SHORT(1), MOVES(64), DIG(64);
 
         final int torches;
 
@@ -105,6 +109,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     private Observed before;
     private int torchesBeforeSurvey;
     private String surveyText = "";
+    private Map<Long, BlockState> snapBefore = Map.of();
     private int surveyRemaining;
     private int surveyUnresolved;
     private int failures;
@@ -228,6 +233,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
                     log(scenario + " WARNING client still differs from the fixture in " + mismatches + " cell(s) after " + ticks + " ticks");
                 }
                 before = observe(mc, level);
+                snapBefore = snapshot(mc, level);
                 torchesBeforeSurvey = before.torchesInMargin;
                 log(scenario + " fixture ready after " + ticks + " ticks: " + before.describe());
                 state = State.RUN_SURVEY;
@@ -295,27 +301,39 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     }
 
     private SpawnBox box() {
-        return scenario == Scenario.MOVES ? SpawnMovesFixture.box() : SpawnFixture.box();
+        return switch (scenario) {
+            case MOVES -> SpawnMovesFixture.box();
+            case DIG -> SpawnDigFixture.box();
+            default -> SpawnFixture.box();
+        };
     }
 
     private SpawnBox pocket() {
-        return scenario == Scenario.MOVES ? null : SpawnFixture.pocket();
+        return switch (scenario) {
+            case MOVES -> null;
+            case DIG -> SpawnDigFixture.protectedPocket();
+            default -> SpawnFixture.pocket();
+        };
     }
 
     private SpawnFixture.Kind kind(int x, int y, int z) {
-        return scenario == Scenario.MOVES ? SpawnMovesFixture.kind(x, y, z) : SpawnFixture.kind(x, y, z);
+        return switch (scenario) {
+            case MOVES -> SpawnMovesFixture.kind(x, y, z);
+            case DIG -> SpawnDigFixture.kind(x, y, z);
+            default -> SpawnFixture.kind(x, y, z);
+        };
     }
 
     private int startX() {
-        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_X : SpawnFixture.START_X;
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_X : scenario == Scenario.DIG ? SpawnDigFixture.START_X : SpawnFixture.START_X;
     }
 
     private int startY() {
-        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_Y : SpawnFixture.START_Y;
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_Y : scenario == Scenario.DIG ? SpawnDigFixture.START_Y : SpawnFixture.START_Y;
     }
 
     private int startZ() {
-        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_Z : SpawnFixture.START_Z;
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_Z : scenario == Scenario.DIG ? SpawnDigFixture.START_Z : SpawnFixture.START_Z;
     }
 
     private static int countTorchesHeld(Minecraft mc) {
@@ -336,12 +354,12 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     }
 
     private void nextScenario(Minecraft mc, ServerPlayer player) {
-        if (ONLY == null && scenario != Scenario.MOVES) {
-            scenario = scenario == Scenario.FULL ? Scenario.SHORT : Scenario.MOVES;
+        if (ONLY == null && scenario != Scenario.DIG) {
+            scenario = scenario == Scenario.FULL ? Scenario.SHORT : scenario == Scenario.SHORT ? Scenario.MOVES : Scenario.DIG;
             beginScenario(mc, player);
             return;
         }
-        log(String.format(Locale.ROOT, "SUMMARY scenariosPassed=%d/%d failures=%d", scenariosPassed, ONLY == null ? 3 : 1, failures));
+        log(String.format(Locale.ROOT, "SUMMARY scenariosPassed=%d/%d failures=%d", scenariosPassed, ONLY == null ? 4 : 1, failures));
         state = State.DONE;
         if (Boolean.getBoolean("ostinato.spawntest.exit")) {
             mc.execute(mc::stop);
@@ -358,6 +376,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
             case GLASS -> Blocks.GLASS.defaultBlockState();
             case WATER -> Blocks.WATER.defaultBlockState();
             case LADDER -> Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.SOUTH);
+            case BRICKS -> Blocks.BRICKS.defaultBlockState();
         };
     }
 
@@ -374,6 +393,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
             player.setGameMode(GameType.SURVIVAL);
             player.getInventory().clearContent();
             player.getInventory().add(new ItemStack(Items.TORCH, scenario.torches));
+            player.getInventory().add(new ItemStack(Items.IRON_PICKAXE, 1));
             player.teleportTo(origX + startX() + 0.5, origY + startY(), origZ + startZ() + 0.5);
         }).join();
     }
@@ -420,6 +440,52 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
             }
         }).join();
         return found[0];
+    }
+
+    private Map<Long, BlockState> snapshot(Minecraft mc, ServerLevel level) {
+        Map<Long, BlockState> snap = new HashMap<>();
+        mc.getSingleplayerServer().submit(() -> {
+            SpawnBox b = box();
+            for (int x = b.minX() - OBSERVER_MARGIN; x <= b.maxX() + OBSERVER_MARGIN; x++) {
+                for (int z = b.minZ() - OBSERVER_MARGIN; z <= b.maxZ() + OBSERVER_MARGIN; z++) {
+                    for (int y = b.minY() - OBSERVER_MARGIN; y <= b.maxY() + OBSERVER_MARGIN; y++) {
+                        snap.put(BlockPos.asLong(origX + x, origY + y, origZ + z), level.getBlockState(new BlockPos(origX + x, origY + y, origZ + z)));
+                    }
+                }
+            }
+        }).join();
+        return snap;
+    }
+
+    /** Every changed block classed: torches added, natural blocks dug inside the box, and everything else (violations). */
+    private record Diff(int torchesAdded, int dug, int violations, String firstViolation) {
+    }
+
+    private Diff diff(Minecraft mc, ServerLevel level, Map<Long, BlockState> before) {
+        Map<Long, BlockState> now = snapshot(mc, level);
+        SpawnBox b = box();
+        int torches = 0, dug = 0, bad = 0;
+        String first = "";
+        for (Map.Entry<Long, BlockState> e : before.entrySet()) {
+            BlockState after = now.get(e.getKey());
+            if (after == null || after == e.getValue()) {
+                continue;
+            }
+            int lx = BlockPos.getX(e.getKey()) - origX, ly = BlockPos.getY(e.getKey()) - origY, lz = BlockPos.getZ(e.getKey()) - origZ;
+            boolean inBox = b.contains(lx, ly, lz);
+            boolean torch = after.is(Blocks.TORCH) || after.is(Blocks.WALL_TORCH);
+            if (inBox && torch && e.getValue().isAir()) {
+                torches++;
+            } else if (inBox && after.isAir() && SpawnDigPolicy.diggable(e.getValue())) {
+                dug++;
+            } else {
+                bad++;
+                if (first.isEmpty()) {
+                    first = lx + "," + ly + "," + lz + " " + e.getValue().getBlock() + " -> " + after.getBlock();
+                }
+            }
+        }
+        return new Diff(torches, dug, bad, first);
     }
 
     private Observed observe(Minecraft mc, ServerLevel level) {
@@ -482,8 +548,35 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
         for (String line : r.format().split("\n")) {
             log(scenario + " report| " + line);
         }
+        Diff diff = diff(mc, level, snapBefore);
+        log(scenario + " world diff: torchesAdded=" + diff.torchesAdded + " naturalDug=" + diff.dug + " violations=" + diff.violations
+                + (diff.firstViolation.isEmpty() ? "" : " first=" + diff.firstViolation)
+                + " | report dug=" + r.dugBlocks + " protectedBreakAttempts=" + r.protectedBreakAttempts + " digOnlyDark=" + r.digOnlyDarkCells);
         boolean ok;
-        if (scenario == Scenario.FULL) {
+        if (scenario == Scenario.DIG) {
+            SpawnBox p = SpawnDigFixture.protectedPocket();
+            boolean pocketListed = r.pockets.size() == 1
+                    && r.pockets.get(0).bounds().minX() == origX + p.minX() && r.pockets.get(0).bounds().maxX() == origX + p.maxX()
+                    && r.pockets.get(0).bounds().minZ() == origZ + p.minZ() && r.pockets.get(0).bounds().maxZ() == origZ + p.maxZ()
+                    && r.pockets.get(0).cells() == after.spawnableInPocket;
+            int beforeOutside = before.spawnableOutsidePocket;
+            ok = proc.outcome().succeeded()
+                    && surveyUnresolved == after.spawnableInPocket && surveyUnresolved > 0     // brick-walled pocket: unreachable
+                    && surveyRemaining == beforeOutside                                      // everything else (incl. the dig-only pocket) counted reachable
+                    && r.digOnlyDarkCells > 0                                                // some of it needs digging
+                    && after.spawnableOutsidePocket == 0 && after.spawnableInPocket == surveyUnresolved
+                    && pocketListed && r.remainingEligible == 0
+                    && diff.violations == 0 && diff.dug >= 1 && diff.dug <= SpawnProofProcess.MAX_DUG_BLOCKS
+                    && r.protectedBreakAttempts == 0 && r.dugBlocks >= diff.dug
+                    && after.torchesOutsideBox == 0 && after.torchesInMargin == r.torchesPlaced
+                    && r.verifiedSafe == after.litSpawnCapable;
+            log(String.format(Locale.ROOT,
+                    "DIG ok=%s torches=%d dugReport=%d dugWorld=%d violations=%d digOnlyDark=%d surveyRemaining=%d surveyUnresolved=%d"
+                            + " serverSpawnableBefore=%d after=%d protectedPocketSpawnable=%d verifiedSafe=%d vanillaLit=%d",
+                    ok, r.torchesPlaced, r.dugBlocks, diff.dug, diff.violations, r.digOnlyDarkCells, surveyRemaining, surveyUnresolved,
+                    before.spawnableOutsidePocket + before.spawnableInPocket, after.spawnableOutsidePocket, after.spawnableInPocket,
+                    r.verifiedSafe, after.litSpawnCapable));
+        } else if (scenario == Scenario.FULL) {
             SpawnBox expectPocket = SpawnFixture.pocket();
             boolean pocketListed = r.pockets.size() == 1
                     && r.pockets.get(0).bounds().minX() == origX + expectPocket.minX()
@@ -499,6 +592,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
                     && after.torchesInMargin == r.torchesPlaced
                     && r.remainingEligible == 0
                     && r.verifiedSafe == after.litSpawnCapable            // the bot's "verified" equals vanilla's own count
+                    && diff.violations == 0 && diff.dug == 0 && r.protectedBreakAttempts == 0   // brick-walled pocket stays intact
                     && r.baseline != null;
             log(String.format(Locale.ROOT,
                     "FULL ok=%s torches=%d (planned %d) fixedGridBest=%d (pitch %d) fixedGridAnchored=%d (pitch %d) rounds=%d settled=%s"
@@ -521,6 +615,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
                     && r.fullyVerified()
                     && after.torchesOutsideBox == 0
                     && after.torchesInMargin == r.torchesPlaced
+                    && diff.violations == 0 && r.protectedBreakAttempts == 0
                     && r.verifiedSafe == after.litSpawnCapable;
             log(String.format(Locale.ROOT,
                     "MOVES ok=%s torches=%d (planned %d) chamberBTorch=%s surveyRemaining=%d surveyUnresolved=%d serverSpawnableBefore=%d after=%d"
@@ -533,7 +628,8 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
                     && r.torchesPlaced <= 1
                     && r.remainingEligible > 0
                     && r.remainingEligible == after.spawnableOutsidePocket   // it reports exactly the cells vanilla would still spawn on
-                    && after.torchesOutsideBox == 0;
+                    && after.torchesOutsideBox == 0
+                    && diff.violations == 0 && r.protectedBreakAttempts == 0;
             log(String.format(Locale.ROOT, "SHORT ok=%s torches=%d reportedRemaining=%d serverSpawnableOutsidePocket=%d outcome=%s",
                     ok, r.torchesPlaced, r.remainingEligible, after.spawnableOutsidePocket, proc.outcome()));
         }

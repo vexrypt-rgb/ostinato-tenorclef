@@ -33,14 +33,14 @@ import java.util.Set;
  *   x 6..7, z 2..3  glass floor (not a valid spawn floor)
  *   x 16..20        tunnel          z 4..5
  *   x 21..31        cave chamber    z 0..12  terrace floor y=1 for x 26..31, z 0..5; pit floor y=-1 for x 21..23, z 8..12
- *   x 22..24, z 15..17, y 1..2      sealed pocket (stone all round, unreachable)
+ *   x 22..24, z 15..17, y 1..2      sealed pocket (walled in by player-built bricks: protected, never dug)
  * </pre>
  * The surveyed selection is {@link #box()}; the stone margin around it is part of the fixture.
  */
 public final class SpawnFixture {
 
     public enum Kind {
-        AIR, STONE, SLAB_BOTTOM, GLASS, WATER, LADDER
+        AIR, STONE, SLAB_BOTTOM, GLASS, WATER, LADDER, BRICKS
     }
 
     public static final int MIN_X = 0, MAX_X = 31, MIN_Z = 0, MAX_Z = 18, MIN_Y = 0, MAX_Y = 4;
@@ -88,6 +88,10 @@ public final class SpawnFixture {
         if (x >= 22 && x <= 24 && z >= 15 && z <= 17 && y >= 1 && y <= 2) {
             return Kind.AIR;
         }
+        // The pocket is walled in by player-built bricks on every side: protected, so digging must never open it.
+        if (x >= 21 && x <= 25 && z >= 14 && z <= 18 && y >= 0 && y <= 3) {
+            return Kind.BRICKS;
+        }
         return Kind.STONE;
     }
 
@@ -134,7 +138,7 @@ public final class SpawnFixture {
     }
 
     private static int opacity(Kind k) {
-        return k == Kind.STONE ? 15 : 0;
+        return k == Kind.STONE || k == Kind.BRICKS ? 15 : 0;
     }
 
     private static SpawnCell cell(int x, int y, int z, Map<Long, Integer> light, Set<Long> torches) {
@@ -143,6 +147,7 @@ public final class SpawnFixture {
         boolean torch = torches.contains(key(x, y, z));
         switch (k) {
             case STONE:
+            case BRICKS:
                 return new SpawnCell(true, bl, 0, 15, 0, false, true, false, false, true, false, false);
             case GLASS:
                 return new SpawnCell(true, bl, 0, 0, 0, false, false, false, false, true, false, false);

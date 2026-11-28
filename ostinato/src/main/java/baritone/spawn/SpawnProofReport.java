@@ -49,9 +49,21 @@ public final class SpawnProofReport {
     public final boolean settled;
     public final GridBaseline.Result baseline;
     public final String note;
+    public final int dugBlocks;
+    public final int digOnlyDarkCells;
+    public final int protectedBreakAttempts;
 
     public SpawnProofReport(SpawnSurvey s, int torchesPlannedFirst, int torchesPlaced, int torchesOutsideBox, int rounds,
                             boolean settled, GridBaseline.Result baseline, String note) {
+        this(s, torchesPlannedFirst, torchesPlaced, torchesOutsideBox, rounds, settled, baseline, note, 0, 0, 0);
+    }
+
+    public SpawnProofReport(SpawnSurvey s, int torchesPlannedFirst, int torchesPlaced, int torchesOutsideBox, int rounds,
+                            boolean settled, GridBaseline.Result baseline, String note,
+                            int dugBlocks, int digOnlyDarkCells, int protectedBreakAttempts) {
+        this.dugBlocks = dugBlocks;
+        this.digOnlyDarkCells = digOnlyDarkCells;
+        this.protectedBreakAttempts = protectedBreakAttempts;
         this.box = s.grid.box;
         this.verifiedSafe = s.safe.length;
         this.remainingEligible = s.darkReachable.length;
@@ -114,6 +126,9 @@ public final class SpawnProofReport {
         sb.append(String.format(Locale.ROOT, "TORCHES: planned %d, placed %d (%d outside the selection); rounds %d; %s%n",
                 torchesPlannedFirst, torchesPlaced, torchesOutsideBox, rounds,
                 rounds == 0 ? "light read as-is (read-only survey, no settle wait)" : "light settled " + settled));
+        sb.append(String.format(Locale.ROOT,
+                "DIGGING: %d block(s) dug (natural terrain inside the selection only); %d eligible dark cell(s) were reachable only by digging; %d protected-break attempt(s)%n",
+                dugBlocks, digOnlyDarkCells, protectedBreakAttempts));
         if (baseline != null) {
             if (baseline.skipped()) {
                 sb.append("BASELINE: fixed grid not evaluated (").append(baseline.note()).append(")\n");
