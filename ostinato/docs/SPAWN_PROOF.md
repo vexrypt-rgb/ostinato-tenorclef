@@ -50,9 +50,19 @@ count, not placed.
 
 ## Tests
 
-- Unit: `SpawnProofPlannerTest` (shared `SpawnFixture`, independent whole-world reference light).
-- Live (real 26.3 Fabric client): `-Dostinato.testHarness=true -Dostinato.spawntest=true [-Dostinato.spawntest.exit=true]
+- Unit: `SpawnProofPlannerTest` (shared `SpawnFixture`, independent whole-world reference light) and
+  `SpawnProofRandomCaveTest` (six seeded 48x48 irregular caves with natural shadows and sealed pockets; the plan lights
+  every reachable eligible cell by the reference light; torches planner 67 vs best-offset fixed grid 128 vs corner-anchored
+  grid 256 over the seeds. On the small hand-built live fixture all three need 3.)
+- Live (real 26.3 Fabric client, launched with `scripts\spawntest-launch.ps1`): `-Dostinato.testHarness=true -Dostinato.spawntest=true [-Dostinato.spawntest.exit=true]
   [-Dostinato.spawntest.only=FULL|SHORT]`. Builds the room, doorway, tunnel, cave, slab and glass patches, light wall,
   terrace, pit and one sealed pocket; drives `#sel`, `#spawnproof survey`, `#spawnproof light`; the verdict comes from an
   observer on the integrated server using vanilla `ON_GROUND` + `Monster.isDarkEnoughToSpawn` and a torch count over a
   margin of 12 blocks. Results append to `spawntest-result.txt`.
+
+## Known limits
+
+- Eligible cells in a sealed pocket cannot be lit or checked by an ordinary player; they are reported unresolved.
+- Reachability is a walk model (flat steps, one-block climbs, drops up to 3). Ladders, vines and swimming count as
+  unreachable, which under-claims rather than over-claims.
+- Sky-lit cells with block light 0 are treated as eligible (they spawn at night), so open-sky areas get torches too.
