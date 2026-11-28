@@ -97,6 +97,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     private int stableTicks;
     private int lastSignature;
     private boolean outOfTorches;
+    private boolean reachTruncated;
     private String giveUpNote = "";
     private final Set<Long> everPlanned = new HashSet<>();
     private List<BlockPos> roundCells = List.of();
@@ -139,7 +140,8 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         TorchPlanner.Plan plan = TorchPlanner.plan(p.survey, PLAN_CAP);
         GridBaseline.Result base = GridBaseline.evaluate(p.survey, plan.covered());
         SpawnProofReport r = new SpawnProofReport(p.survey, plan.torches().length, 0, 0, 0, true, base,
-                "Read-only survey: no torches placed. " + planText(p.survey, plan, countTorches()));
+                "Read-only survey: no torches placed. " + planText(p.survey, plan, countTorches())
+                        + (reachTruncated ? " The reachability flood hit its time cap; some reachable cells may be listed unreachable." : ""));
         lastReport = r;
         return r.format();
     }
@@ -271,11 +273,11 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
             return err("Stand inside the selection " + b.describe() + " (you are at " + feet.x + "," + feet.y + "," + feet.z + ").");
         }
         SpawnGrid grid = SpawnGrid.capture(b, new SpawnWorldProbe(world));
-        SpawnSurvey s = SpawnSurvey.run(grid, feet.x, feet.y, feet.z);
+        SpawnReach reach = SpawnReach.flood(baritone, b, feet.x, feet.y, feet.z);
+        reachTruncated = reach.truncated;
+        SpawnSurvey s = SpawnSurvey.run(grid, feet.x, feet.y, feet.z, null, reach.reachable);
         if (!s.startOk) {
-            return err("You are not on a walkable cell inside the selection (feet " + feet.x + "," + feet.y + "," + feet.z
-                    + "); reachability starts there. Zero world edits made. Client sees floor=" + grid.get(feet.x, feet.y - 1, feet.z)
-                    + " feet=" + grid.get(feet.x, feet.y, feet.z) + " head=" + grid.get(feet.x, feet.y + 1, feet.z));
+            return err("The cell you stand in (" + feet.x + "," + feet.y + "," + feet.z + ") is not loaded; reachability starts there. Zero world edits made.");
         }
         return new Prep(b, s, feet.x, feet.y, feet.z, null);
     }
@@ -440,7 +442,9 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         Level world = ctx.world();
         SpawnGrid grid = SpawnGrid.capture(box, new SpawnWorldProbe(world));
         // An unsettled reading of a cell that was dark is never certified; it is reported unknown.
-        SpawnSurvey s = SpawnSurvey.run(grid, startX, startY, startZ, settled ? null : priorDark);
+        SpawnReach reach = SpawnReach.flood(baritone, box, startX, startY, startZ);
+        reachTruncated |= reach.truncated;
+        SpawnSurvey s = SpawnSurvey.run(grid, startX, startY, startZ, settled ? null : priorDark, reach.reachable);
         current = s;
         boolean again = settled && s.darkReachable.length > 0 && round < MAX_ROUNDS && placedThisRound > 0 && countTorches() > 0;
         if (again) {
@@ -476,6 +480,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
             }
         }
         String note = giveUpNote + (outOfTorches ? "Torch stock ran short of the plan. " : "")
+                + (reachTruncated ? "The reachability flood hit its " + SpawnReach.TIME_CAP_MS + " ms cap, so some reachable cells may be listed unreachable. " : "")
                 + (settled ? "" : "Light did not settle within " + SETTLE_MAX_TICKS + " ticks; cells that were dark are reported unknown. ");
         SpawnProofReport r = new SpawnProofReport(s, Math.max(firstPlanned, 0), placed, outside, round, settled, base, note.trim());
         lastReport = r;

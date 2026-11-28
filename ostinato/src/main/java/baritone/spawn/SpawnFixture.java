@@ -40,7 +40,7 @@ import java.util.Set;
 public final class SpawnFixture {
 
     public enum Kind {
-        AIR, STONE, SLAB_BOTTOM, GLASS
+        AIR, STONE, SLAB_BOTTOM, GLASS, WATER, LADDER
     }
 
     public static final int MIN_X = 0, MAX_X = 31, MIN_Z = 0, MAX_Z = 18, MIN_Y = 0, MAX_Y = 4;
@@ -148,6 +148,10 @@ public final class SpawnFixture {
                 return new SpawnCell(true, bl, 0, 0, 0, false, false, false, false, true, false, false);
             case SLAB_BOTTOM:
                 return new SpawnCell(true, bl, 0, 0, 0, true, false, false, false, true, false, false);
+            case WATER:
+                return new SpawnCell(true, bl, 0, 1, 0, false, false, false, false, false, false, false);
+            case LADDER:
+                return new SpawnCell(true, bl, 0, 0, 0, false, false, false, true, false, false, false);
             default:
                 Kind below = kind(x, y - 1, z);
                 boolean torchSlot = below == Kind.STONE || below == Kind.GLASS;

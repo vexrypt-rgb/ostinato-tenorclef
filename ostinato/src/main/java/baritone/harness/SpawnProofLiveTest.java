@@ -24,6 +24,7 @@ import baritone.api.event.listener.AbstractGameEventListener;
 import baritone.process.SpawnProofProcess;
 import baritone.spawn.SpawnBox;
 import baritone.spawn.SpawnFixture;
+import baritone.spawn.SpawnMovesFixture;
 import baritone.spawn.SpawnProofReport;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -40,7 +41,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRules;
 
@@ -74,7 +77,7 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     private static final int OBSERVER_MARGIN = 12;
 
     private enum Scenario {
-        FULL(64), SHORT(1);
+        FULL(64), SHORT(1), MOVES(64);
 
         final int torches;
 
@@ -102,6 +105,8 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     private Observed before;
     private int torchesBeforeSurvey;
     private String surveyText = "";
+    private int surveyRemaining;
+    private int surveyUnresolved;
     private int failures;
     private int scenariosPassed;
 
@@ -229,14 +234,17 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
             }
             case RUN_SURVEY -> {
                 baritone.getCommandManager().execute("sel clear");
+                SpawnBox sel = box();
                 baritone.getCommandManager().execute(String.format(Locale.ROOT, "sel pos1 %d %d %d",
-                        origX + SpawnFixture.MIN_X, origY + SpawnFixture.MIN_Y, origZ + SpawnFixture.MIN_Z));
+                        origX + sel.minX(), origY + sel.minY(), origZ + sel.minZ()));
                 baritone.getCommandManager().execute(String.format(Locale.ROOT, "sel pos2 %d %d %d",
-                        origX + SpawnFixture.MAX_X, origY + SpawnFixture.MAX_Y, origZ + SpawnFixture.MAX_Z));
+                        origX + sel.maxX(), origY + sel.maxY(), origZ + sel.maxZ()));
                 log(scenario + " executing: #spawnproof survey");
                 baritone.getCommandManager().execute("spawnproof survey");
                 SpawnProofReport r = baritone.getSpawnProofProcess().lastReport();
                 surveyText = r == null ? "no report" : r.format();
+                surveyRemaining = r == null ? -1 : r.remainingEligible;
+                surveyUnresolved = r == null ? -1 : r.unresolvedUnreachable;
                 log(scenario + " survey: eligibleDark(reachable)=" + (r == null ? -1 : r.remainingEligible)
                         + " unresolved=" + (r == null ? -1 : r.unresolvedUnreachable) + " notSpawnable=" + (r == null ? -1 : r.notSpawnable));
                 Observed afterSurvey = observe(mc, level);
@@ -286,6 +294,30 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
         }
     }
 
+    private SpawnBox box() {
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.box() : SpawnFixture.box();
+    }
+
+    private SpawnBox pocket() {
+        return scenario == Scenario.MOVES ? null : SpawnFixture.pocket();
+    }
+
+    private SpawnFixture.Kind kind(int x, int y, int z) {
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.kind(x, y, z) : SpawnFixture.kind(x, y, z);
+    }
+
+    private int startX() {
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_X : SpawnFixture.START_X;
+    }
+
+    private int startY() {
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_Y : SpawnFixture.START_Y;
+    }
+
+    private int startZ() {
+        return scenario == Scenario.MOVES ? SpawnMovesFixture.START_Z : SpawnFixture.START_Z;
+    }
+
     private static int countTorchesHeld(Minecraft mc) {
         int n = 0;
         for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
@@ -304,12 +336,12 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     }
 
     private void nextScenario(Minecraft mc, ServerPlayer player) {
-        if (ONLY == null && scenario == Scenario.FULL) {
-            scenario = Scenario.SHORT;
+        if (ONLY == null && scenario != Scenario.MOVES) {
+            scenario = scenario == Scenario.FULL ? Scenario.SHORT : Scenario.MOVES;
             beginScenario(mc, player);
             return;
         }
-        log(String.format(Locale.ROOT, "SUMMARY scenariosPassed=%d/%d failures=%d", scenariosPassed, ONLY == null ? 2 : 1, failures));
+        log(String.format(Locale.ROOT, "SUMMARY scenariosPassed=%d/%d failures=%d", scenariosPassed, ONLY == null ? 3 : 1, failures));
         state = State.DONE;
         if (Boolean.getBoolean("ostinato.spawntest.exit")) {
             mc.execute(mc::stop);
@@ -324,22 +356,25 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
             case STONE -> Blocks.STONE.defaultBlockState();
             case SLAB_BOTTOM -> Blocks.OAK_SLAB.defaultBlockState();
             case GLASS -> Blocks.GLASS.defaultBlockState();
+            case WATER -> Blocks.WATER.defaultBlockState();
+            case LADDER -> Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.SOUTH);
         };
     }
 
     private void buildFixture(Minecraft mc, ServerLevel level, ServerPlayer player) {
         mc.getSingleplayerServer().submit(() -> {
-            for (int x = -1; x <= SpawnFixture.MAX_X + 1; x++) {
-                for (int z = -1; z <= SpawnFixture.MAX_Z + 1; z++) {
-                    for (int y = -3; y <= 6; y++) {
-                        level.setBlock(new BlockPos(origX + x, origY + y, origZ + z), state(SpawnFixture.kind(x, y, z)), 3);
+            SpawnBox b = box();
+            for (int x = b.minX() - 1; x <= b.maxX() + 1; x++) {
+                for (int z = b.minZ() - 1; z <= b.maxZ() + 1; z++) {
+                    for (int y = b.minY() - 3; y <= b.maxY() + 2; y++) {
+                        level.setBlock(new BlockPos(origX + x, origY + y, origZ + z), state(kind(x, y, z)), 3);
                     }
                 }
             }
             player.setGameMode(GameType.SURVIVAL);
             player.getInventory().clearContent();
             player.getInventory().add(new ItemStack(Items.TORCH, scenario.torches));
-            player.teleportTo(origX + SpawnFixture.START_X + 0.5, origY + SpawnFixture.START_Y, origZ + SpawnFixture.START_Z + 0.5);
+            player.teleportTo(origX + startX() + 0.5, origY + startY(), origZ + startZ() + 0.5);
         }).join();
     }
 
@@ -347,11 +382,12 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
     private int clientMismatches(Minecraft mc) {
         int bad = 0;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-        for (int x = SpawnFixture.MIN_X; x <= SpawnFixture.MAX_X; x++) {
-            for (int z = SpawnFixture.MIN_Z; z <= SpawnFixture.MAX_Z; z++) {
-                for (int y = SpawnFixture.MIN_Y - 1; y <= SpawnFixture.MAX_Y + 1; y++) {
+        SpawnBox b = box();
+        for (int x = b.minX(); x <= b.maxX(); x++) {
+            for (int z = b.minZ(); z <= b.maxZ(); z++) {
+                for (int y = b.minY() - 1; y <= b.maxY() + 1; y++) {
                     at.set(origX + x, origY + y, origZ + z);
-                    if (!mc.level.isLoaded(at) || mc.level.getBlockState(at).getBlock() != state(SpawnFixture.kind(x, y, z)).getBlock()) {
+                    if (!mc.level.isLoaded(at) || mc.level.getBlockState(at).getBlock() != state(kind(x, y, z)).getBlock()) {
                         bad++;
                     }
                 }
@@ -370,12 +406,28 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
         }
     }
 
+    /** A torch stands in chamber B (x 13..18), which the bot can only reach by swimming the flooded tunnel. */
+    private boolean torchInChamberB(ServerLevel level) {
+        boolean[] found = new boolean[1];
+        Minecraft.getInstance().getSingleplayerServer().submit(() -> {
+            for (int x = 13; x <= 18; x++) {
+                for (int z = 3; z <= 7; z++) {
+                    for (int y = 1; y <= 3; y++) {
+                        var st = level.getBlockState(new BlockPos(origX + x, origY + y, origZ + z));
+                        found[0] |= st.is(Blocks.TORCH) || st.is(Blocks.WALL_TORCH);
+                    }
+                }
+            }
+        }).join();
+        return found[0];
+    }
+
     private Observed observe(Minecraft mc, ServerLevel level) {
         Observed[] out = new Observed[1];
         mc.getSingleplayerServer().submit(() -> {
             int outside = 0, inPocket = 0, lit = 0, torches = 0, torchesOut = 0;
-            SpawnBox box = SpawnFixture.box();
-            SpawnBox pocket = SpawnFixture.pocket();
+            SpawnBox box = box();
+            SpawnBox pocket = pocket();
             var random = level.getRandom();
             for (int x = box.minX() - OBSERVER_MARGIN; x <= box.maxX() + OBSERVER_MARGIN; x++) {
                 for (int z = box.minZ() - OBSERVER_MARGIN; z <= box.maxZ() + OBSERVER_MARGIN; z++) {
@@ -401,12 +453,12 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
                             dark = Monster.isDarkEnoughToSpawn(level, pos, random);
                         }
                         if (dark) {
-                            if (pocket.contains(x, y, z)) {
+                            if (pocket != null && pocket.contains(x, y, z)) {
                                 inPocket++;
                             } else {
                                 outside++;
                             }
-                        } else if (!pocket.contains(x, y, z) && level.getBrightness(LightLayer.BLOCK, pos) > 0) {
+                        } else if (!(pocket != null && pocket.contains(x, y, z)) && level.getBrightness(LightLayer.BLOCK, pos) > 0) {
                             lit++;
                         }
                     }
@@ -456,6 +508,26 @@ public final class SpawnProofLiveTest implements AbstractGameEventListener {
                     r.baseline == null ? -1 : r.baseline.anchoredTorches(), r.baseline == null ? 0 : r.baseline.anchoredPitch(),
                     r.rounds, r.settled, before.spawnableOutsidePocket + before.spawnableInPocket,
                     after.spawnableOutsidePocket, after.spawnableInPocket, r.verifiedSafe, after.litSpawnCapable));
+        } else if (scenario == Scenario.MOVES) {
+            int beforeTotal = before.spawnableOutsidePocket + before.spawnableInPocket;
+            // Every dark cell was reachable by the bot's own movement set: the survey called none of them unreachable and
+            // counted exactly the cells vanilla says could spawn (the ledge needs the ladder, chamber B needs the swim).
+            boolean reachedAll = surveyUnresolved == 0 && surveyRemaining == beforeTotal && beforeTotal > 0;
+            boolean chamberTorch = torchInChamberB(level);
+            ok = proc.outcome().succeeded()
+                    && reachedAll
+                    && chamberTorch
+                    && after.spawnableOutsidePocket + after.spawnableInPocket == 0
+                    && r.fullyVerified()
+                    && after.torchesOutsideBox == 0
+                    && after.torchesInMargin == r.torchesPlaced
+                    && r.verifiedSafe == after.litSpawnCapable;
+            log(String.format(Locale.ROOT,
+                    "MOVES ok=%s torches=%d (planned %d) chamberBTorch=%s surveyRemaining=%d surveyUnresolved=%d serverSpawnableBefore=%d after=%d"
+                            + " verifiedSafe=%d vanillaLit=%d fullyVerified=%s fixedGridBest=%d anchored=%d",
+                    ok, r.torchesPlaced, r.torchesPlannedFirst, chamberTorch, surveyRemaining, surveyUnresolved, beforeTotal,
+                    after.spawnableOutsidePocket + after.spawnableInPocket, r.verifiedSafe, after.litSpawnCapable, r.fullyVerified(),
+                    r.baseline == null ? -1 : r.baseline.torches(), r.baseline == null ? -1 : r.baseline.anchoredTorches()));
         } else {
             ok = !proc.outcome().succeeded()
                     && r.torchesPlaced <= 1

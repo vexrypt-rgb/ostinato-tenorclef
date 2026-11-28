@@ -56,13 +56,17 @@ count, not placed.
   grid 256 over the seeds. On the small hand-built live fixture all three need 3.)
 - Live (real 26.3 Fabric client, launched with `scripts\spawntest-launch.ps1`): `-Dostinato.testHarness=true -Dostinato.spawntest=true [-Dostinato.spawntest.exit=true]
   [-Dostinato.spawntest.only=FULL|SHORT]`. Builds the room, doorway, tunnel, cave, slab and glass patches, light wall,
-  terrace, pit and one sealed pocket; drives `#sel`, `#spawnproof survey`, `#spawnproof light`; the verdict comes from an
+  terrace, pit and one sealed pocket (scenarios FULL and SHORT), plus a MOVES layout whose dark floor is reachable only by
+  climbing a ladder and swimming a flooded tunnel; drives `#sel`, `#spawnproof survey`, `#spawnproof light`; the verdict comes from an
   observer on the integrated server using vanilla `ON_GROUND` + `Monster.isDarkEnoughToSpawn` and a torch count over a
   margin of 12 blocks. Results append to `spawntest-result.txt`.
 
 ## Known limits
 
 - Eligible cells in a sealed pocket cannot be lit or checked by an ordinary player; they are reported unresolved.
-- Reachability is a walk model (flat steps, one-block climbs, drops up to 3). Ladders, vines and swimming count as
-  unreachable, which under-claims rather than over-claims.
+- Reachability is Ostinato's own movement set: `SpawnReach` flood-fills the selection with `Moves` costed in the
+  approach context (no digging, no placing, no parkour), so walking, climbs, drops, ladders, vines, doors and swimming all
+  count. Only destinations inside the selection are followed, so a route that must leave the selection is not used, and
+  the movement costing reads the blocks next to each node. The flood has a 4 s cap; if it is hit the report says so
+  (it can only under-claim). The plain walk model in `SpawnSurvey` remains as the pure-test fallback.
 - Sky-lit cells with block light 0 are treated as eligible (they spawn at night), so open-sky areas get torches too.
