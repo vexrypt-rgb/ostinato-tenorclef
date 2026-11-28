@@ -27,6 +27,7 @@ import baritone.api.process.ProcessOutcome;
 import baritone.api.selection.ISelection;
 import baritone.api.utils.BetterBlockPos;
 import baritone.spawn.GridBaseline;
+import baritone.spawn.SpawnDigPolicy;
 import baritone.spawn.SpawnBox;
 import baritone.spawn.SpawnGrid;
 import baritone.spawn.SpawnProofReport;
@@ -70,6 +71,8 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     public static final int SETTLE_MAX_TICKS = 300;
     /** Most torches one run may plan, whatever the stock: bounds work on a big selection. */
     public static final int PLAN_CAP = 256;
+    /** Hard cap on distinct blocks one run may start breaking; past it the run stops and says so. */
+    public static final int MAX_DUG_BLOCKS = 24;
 
     private enum Phase {
         IDLE, PLACING, SETTLING
@@ -93,16 +96,25 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     private int placeRetries;
     private int stallTicks;
     private int lastPresent;
+    private int lastDug;
     private int settleTicks;
     private int stableTicks;
     private int lastSignature;
     private boolean outOfTorches;
     private boolean reachTruncated;
+    private int digOnlyDarkFirst;
+    private final Set<Long> dug = new HashSet<>();
+    private int protectedBreakAttempts;
+    private boolean violationPending;
+    private boolean abortedForViolation;
+    private net.minecraft.world.level.block.state.BlockState[] watchBase;
+    private int watchEvery = 5;
     private String giveUpNote = "";
     private final Set<Long> everPlanned = new HashSet<>();
     private List<BlockPos> roundCells = List.of();
 
     // Restorable guards and settings.
+    private baritone.altoclef.AltoClefSettings.CellGuard prevGuard;
     private Boolean prevAllowBreak;
     private List<net.minecraft.world.item.Item> prevThrowaway;
     private java.util.function.Predicate<BlockPos> installedPlaceAvoider;
@@ -123,7 +135,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         return lastReport;
     }
 
-    private record Prep(SpawnBox box, SpawnSurvey survey, int sx, int sy, int sz, String error) {
+    private record Prep(SpawnBox box, SpawnSurvey survey, int sx, int sy, int sz, String error, int digOnlyDark) {
     }
 
     // ------------------------------------------------------------------ entry points
@@ -133,7 +145,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         if (busy()) {
             return "Spawn-proof is running (" + phase + "); #spawnproof cancel first";
         }
-        Prep p = prepare();
+        Prep p = prepare(false);
         if (p.error != null) {
             return p.error;
         }
@@ -141,7 +153,8 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         GridBaseline.Result base = GridBaseline.evaluate(p.survey, plan.covered());
         SpawnProofReport r = new SpawnProofReport(p.survey, plan.torches().length, 0, 0, 0, true, base,
                 "Read-only survey: no torches placed. " + planText(p.survey, plan, countTorches())
-                        + (reachTruncated ? " The reachability flood hit its time cap; some reachable cells may be listed unreachable." : ""));
+                        + (reachTruncated ? " The reachability flood hit its time cap; some reachable cells may be listed unreachable." : ""),
+                0, p.digOnlyDark, 0);
         lastReport = r;
         return r.format();
     }
@@ -151,7 +164,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         if (busy()) {
             return "Spawn-proof is already running (" + phase + "); #spawnproof status, or #spawnproof cancel";
         }
-        Prep p = prepare();
+        Prep p = prepare(true);
         if (p.error != null) {
             outcome = outcome.accept().end(ProcessOutcome.State.FAILED, ProcessOutcome.Reason.REJECTED);
             lastError = p.error;
@@ -172,7 +185,13 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         outOfTorches = false;
         giveUpNote = "";
         everPlanned.clear();
-        installGuards();
+        dug.clear();
+        lastDug = 0;
+        protectedBreakAttempts = 0;
+        violationPending = false;
+        abortedForViolation = false;
+        digOnlyDarkFirst = p.digOnlyDark;
+        startWatch();
         String began = beginRound();
         return began;
     }
@@ -211,11 +230,19 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         if (!busy() || ctx.world() == null || ctx.entity() == null) {
             return false;
         }
+        if (violationPending) {
+            abortForViolation();
+            return false;
+        }
         if (phase == Phase.PLACING) {
+            if (ctx.entity().tickCount % watchEvery == 0) {
+                scanDigs();
+            }
             if (baritone.getBuilderProcess().isActive()) {
                 watchPlacement();
                 return false;
             }
+            scanDigs();
             onPlacementEnded();
             return busy();
         }
@@ -252,7 +279,12 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
 
     // ------------------------------------------------------------------ rounds
 
-    private Prep prepare() {
+    /**
+     * Validates the selection and surveys it. The break guard is installed BEFORE the reachability flood, so the dig
+     * costing sees the same protection the run will; it stays installed for a run ({@code keepGuards}) and is released
+     * straight away for a read-only survey or a refusal.
+     */
+    private Prep prepare(boolean keepGuards) {
         Level world = ctx.world();
         if (world == null || ctx.entity() == null) {
             return err("Spawn-proof failed: no loaded client world");
@@ -272,18 +304,29 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         if (!b.contains(feet.x, feet.y, feet.z)) {
             return err("Stand inside the selection " + b.describe() + " (you are at " + feet.x + "," + feet.y + "," + feet.z + ").");
         }
+        box = b;
+        installGuards();
         SpawnGrid grid = SpawnGrid.capture(b, new SpawnWorldProbe(world));
         SpawnReach reach = SpawnReach.flood(baritone, b, feet.x, feet.y, feet.z);
         reachTruncated = reach.truncated;
         SpawnSurvey s = SpawnSurvey.run(grid, feet.x, feet.y, feet.z, null, reach.reachable);
+        if (!keepGuards || !s.startOk) {
+            cleanupGuards();
+        }
         if (!s.startOk) {
             return err("The cell you stand in (" + feet.x + "," + feet.y + "," + feet.z + ") is not loaded; reachability starts there. Zero world edits made.");
         }
-        return new Prep(b, s, feet.x, feet.y, feet.z, null);
+        int digOnlyDark = 0;
+        for (int i : s.darkReachable) {
+            if (reach.digOnly.get(i)) {
+                digOnlyDark++;
+            }
+        }
+        return new Prep(b, s, feet.x, feet.y, feet.z, null, digOnlyDark);
     }
 
     private static Prep err(String message) {
-        return new Prep(null, null, 0, 0, 0, message);
+        return new Prep(null, null, 0, 0, 0, message, 0);
     }
 
     /** Plans and starts placing this round, or goes straight to the settle wait when there is nothing to place. */
@@ -352,8 +395,9 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
             return;
         }
         int present = countPresent(roundCells);
-        if (present > lastPresent) {
-            lastPresent = present;
+        if (present > lastPresent || dug.size() > lastDug) {
+            lastPresent = Math.max(lastPresent, present);
+            lastDug = dug.size();
             stallTicks = 0;
         } else if ((stallTicks += 20) >= STALL_TICKS) {
             // Leave the builder first; the next isActive() sees it inactive and runs the bounded retry.
@@ -439,6 +483,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     }
 
     private void finishRound(boolean settled) {
+        scanDigs();
         Level world = ctx.world();
         SpawnGrid grid = SpawnGrid.capture(box, new SpawnWorldProbe(world));
         // An unsettled reading of a cell that was dark is never certified; it is reported unknown.
@@ -446,7 +491,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         reachTruncated |= reach.truncated;
         SpawnSurvey s = SpawnSurvey.run(grid, startX, startY, startZ, settled ? null : priorDark, reach.reachable);
         current = s;
-        boolean again = settled && s.darkReachable.length > 0 && round < MAX_ROUNDS && placedThisRound > 0 && countTorches() > 0;
+        boolean again = !abortedForViolation && settled && s.darkReachable.length > 0 && round < MAX_ROUNDS && placedThisRound > 0 && countTorches() > 0;
         if (again) {
             round++;
             beginRound();
@@ -482,12 +527,14 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         String note = giveUpNote + (outOfTorches ? "Torch stock ran short of the plan. " : "")
                 + (reachTruncated ? "The reachability flood hit its " + SpawnReach.TIME_CAP_MS + " ms cap, so some reachable cells may be listed unreachable. " : "")
                 + (settled ? "" : "Light did not settle within " + SETTLE_MAX_TICKS + " ticks; cells that were dark are reported unknown. ");
-        SpawnProofReport r = new SpawnProofReport(s, Math.max(firstPlanned, 0), placed, outside, round, settled, base, note.trim());
+        SpawnProofReport r = new SpawnProofReport(s, Math.max(firstPlanned, 0), placed, outside, round, settled, base, note.trim(),
+                dug.size(), digOnlyDarkFirst, protectedBreakAttempts);
         lastReport = r;
         cleanupGuards();
         phase = Phase.IDLE;
-        boolean ok = r.remainingEligible == 0 && r.unknown == 0;
+        boolean ok = r.remainingEligible == 0 && r.unknown == 0 && !abortedForViolation;
         ProcessOutcome.Reason why = ok ? ProcessOutcome.Reason.NONE
+                : abortedForViolation ? ProcessOutcome.Reason.REJECTED
                 : !settled ? ProcessOutcome.Reason.TIMEOUT
                 : outOfTorches ? ProcessOutcome.Reason.MISSING_RESOURCE
                 : ProcessOutcome.Reason.UNREACHABLE;
@@ -558,21 +605,31 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     }
 
     /**
-     * Nothing may be placed outside the selection and nothing may be broken, for the whole run. The place guard cannot be
-     * "only the planned cells": the pathing code asks the same question about the block a click lands ON, so denying every
-     * floor block would make every placement impossible. The selection widened by its one floor/head layer is the
-     * tightest set that still lets a torch be clicked onto the floor under the lowest row.
+     * Digging is on, within rules. The break guard (the project's guard slot, composed with whatever guard was there)
+     * refuses every block that is not natural terrain inside the selection; the engine's own protections (disallowed
+     * blocks, the AltoClef avoiders, lava and ice adjacency) stay in force on top. Placement is limited to the
+     * selection widened by its floor/head layer and no scaffolding items are allowed, so a torch is the only block
+     * that can be placed. The place guard cannot be "only the planned cells": the pathing code asks the same question
+     * about the block a click lands ON, so denying every floor block would make every placement impossible.
      */
     private void installGuards() {
         cleanupGuards();
         AltoClefSettings acs = AltoClefSettings.getInstance();
-        SpawnBox reach = new SpawnBox(box.minX(), box.minY() - 1, box.minZ(), box.maxX(), box.maxY() + 1, box.maxZ());
+        final SpawnBox b = box;
+        final AltoClefSettings.CellGuard prev = acs.ostinatoGuard();
+        prevGuard = prev;
+        acs.setOstinatoGuard((x, y, z) -> {
+            if (prev != null && prev.test(x, y, z)) {
+                return true;
+            }
+            Level w = ctx.world();
+            return w != null && SpawnDigPolicy.avoidBreaking(b, x, y, z, w.getBlockState(new BlockPos(x, y, z)));
+        });
+        SpawnBox reach = new SpawnBox(b.minX(), b.minY() - 1, b.minZ(), b.maxX(), b.maxY() + 1, b.maxZ());
         installedPlaceAvoider = pos -> !reach.contains(pos.getX(), pos.getY(), pos.getZ());
         acs.avoidBlockPlace(installedPlaceAvoider);
-        // No digging and no scaffolding: the only edit this run may make is a torch. (A blanket break guard through the
-        // ostinatoGuard slot stalled the builder's own placement, so the settings do the job instead.)
         prevAllowBreak = Baritone.settings().allowBreak.value;
-        Baritone.settings().allowBreak.value = false;
+        Baritone.settings().allowBreak.value = true;
         prevThrowaway = Baritone.settings().acceptableThrowawayItems.value;
         Baritone.settings().acceptableThrowawayItems.value = new java.util.ArrayList<>();
         if (!Baritone.settings().allowInventory.value) {
@@ -592,6 +649,8 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
             return;
         }
         AltoClefSettings acs = AltoClefSettings.getInstance();
+        acs.setOstinatoGuard(prevGuard);
+        prevGuard = null;
         if (installedPlaceAvoider != null) {
             acs.getPlaceAvoiders().remove(installedPlaceAvoider);
             installedPlaceAvoider = null;
@@ -613,5 +672,69 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
             prevSubstitutes = null;
         }
         guardsInstalled = false;
+    }
+
+    // ------------------------------------------------------------------ dig watch
+
+    /** Baseline of every block in the selection, so what the run changes can be told apart from what it was allowed to. */
+    private void startWatch() {
+        Level w = ctx.world();
+        int n = (int) box.volume();
+        watchBase = new net.minecraft.world.level.block.state.BlockState[n];
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < n; i++) {
+            at.set(box.xAt(i), box.yAt(i), box.zAt(i));
+            watchBase[i] = w.getBlockState(at);
+        }
+        watchEvery = n <= 20_000 ? 5 : 20;
+    }
+
+    /**
+     * Baritone's own breaks do not raise the player block-interact event, so the selection is watched directly: a
+     * natural block that became air (or a torch) counts as dug; any other change to a block that is not air is a
+     * protected block altered, which stops the run. Past {@link #MAX_DUG_BLOCKS} the run stops too. The guards are meant
+     * to make both impossible; this is what reports it if they ever are not.
+     */
+    private void scanDigs() {
+        Level w = ctx.world();
+        if (w == null || watchBase == null) {
+            return;
+        }
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < watchBase.length; i++) {
+            at.set(box.xAt(i), box.yAt(i), box.zAt(i));
+            var cur = w.getBlockState(at);
+            var was = watchBase[i];
+            if (cur == was) {
+                continue;
+            }
+            watchBase[i] = cur;
+            boolean torch = cur.is(Blocks.TORCH) || cur.is(Blocks.WALL_TORCH);
+            if (was.isAir() || (!was.getFluidState().isEmpty() && cur.isAir())) {
+                continue; // placed into open air (our torch) or fluid levels moving
+            }
+            if (SpawnDigPolicy.diggable(was) && (cur.isAir() || torch)) {
+                dug.add(at.asLong());
+            } else if (!SpawnDigPolicy.diggable(was)) {
+                protectedBreakAttempts++;
+                violationPending = true;
+            }
+        }
+        if (dug.size() > MAX_DUG_BLOCKS) {
+            giveUpNote += "Stopped: more than " + MAX_DUG_BLOCKS + " blocks were dug. ";
+            violationPending = true;
+        }
+    }
+
+    private void abortForViolation() {
+        stopBuilder();
+        violationPending = false;
+        giveUpNote += protectedBreakAttempts > 0
+                ? "Stopped: a break outside the dig rules was attempted (" + protectedBreakAttempts + "). "
+                : "";
+        phase = Phase.SETTLING;
+        resetSettle();
+        abortedForViolation = true;
+        summary = "Spawn-proof stopped (dig rule)";
     }
 }
