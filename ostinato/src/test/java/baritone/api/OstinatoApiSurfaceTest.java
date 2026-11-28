@@ -50,4 +50,9 @@ public class OstinatoApiSurfaceTest {
     public void roadProcessImplementsApi() {
         assertTrue(baritone.api.process.IRoadProcess.class.isAssignableFrom(baritone.process.RoadBuildProcess.class));
     }
+
+    @Test
+    public void spawnProofProcessImplementsApi() {
+        assertTrue(baritone.api.process.ISpawnProofProcess.class.isAssignableFrom(baritone.process.SpawnProofProcess.class));
+    }
 }

@@ -88,7 +88,8 @@ public class AltoClefCommands {
                 new BrewCommand(),
                 new TeachCommand(),
                 new BreedCommand(),
-                new RoadCommand()
+                new RoadCommand(),
+                new SpawnProofCommand()
         );
     }
 }
