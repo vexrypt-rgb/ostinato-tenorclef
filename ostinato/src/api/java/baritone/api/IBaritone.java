@@ -198,4 +198,9 @@ public interface IBaritone {
     default IRoadProcess getRoadProcess() {
         return null;
     }
+
+    /** Ostinato: finds and torch-lights dark spawnable floor in the selection, then reports what it verified. */
+    default baritone.api.process.ISpawnProofProcess getSpawnProofProcess() {
+        return null;
+    }
 }

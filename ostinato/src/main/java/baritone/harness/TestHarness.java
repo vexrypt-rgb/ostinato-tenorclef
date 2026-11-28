@@ -42,6 +42,7 @@ public final class TestHarness {
         if (Boolean.getBoolean("ostinato.tolerancetrace")) sb.append("ostinato.tolerancetrace ");
         if (Boolean.getBoolean("ostinato.interacttest")) sb.append("ostinato.interacttest ");
         if (Boolean.getBoolean("ostinato.roadtest")) sb.append("ostinato.roadtest ");
+        if (Boolean.getBoolean("ostinato.spawntest")) sb.append("ostinato.spawntest ");
         String upkeep = System.getProperty("ostinato.upkeeptest");
         if (upkeep != null && !upkeep.isEmpty()) sb.append("ostinato.upkeeptest ");
         return sb.toString().trim();
@@ -70,6 +71,7 @@ public final class TestHarness {
         InteractLiveTest.install(b); // Ostinato 2.0 Phase 08: navigate -> interact -> verify
         InteractTerrainLiveTest.install(b); // Ostinato 2.0 Phase 10: the same check on natural terrain
         RoadLiveTest.install(b); // Ostinato: terrain road 5-corridor acceptance fixture
+        SpawnProofLiveTest.install(b); // Ostinato: #spawnproof room + cave fixture with a server-side vanilla oracle
         RegionUpkeepLiveTest.install(b); // Ostinato: region upkeep (#baseline) setup / restart / verify fixture
     }
 }

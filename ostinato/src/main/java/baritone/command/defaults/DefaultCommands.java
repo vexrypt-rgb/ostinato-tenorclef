@@ -83,6 +83,7 @@ public final class DefaultCommands {
                 new BaselineCommand(baritone), // Ostinato: region upkeep (#baseline)
                 new PortalCommand(baritone),
                 new RoadCommand(baritone), // Ostinato: public #road terrain road planner & builder
+                new SpawnProofCommand(baritone), // Ostinato: public #spawnproof dark-floor torch survey and verified report
                 new TunnelsCommand(baritone), // Ostinato: public #maze.tunnels
                 new AllBlocksCommand(baritone), // Ostinato: public #allblocks (runner registered by TenorClef)
                 new ShopCommand(baritone), // Ostinato: public #shop shopping list menu + gather runner

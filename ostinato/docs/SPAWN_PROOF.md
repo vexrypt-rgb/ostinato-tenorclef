@@ -1,0 +1,58 @@
+# Spawn-proofing (`#spawnproof` / `@spawnproof`)
+
+Finds the floor in one `#sel` region where an ordinary hostile could spawn in the dark, lights it with torches placed
+only inside the region, and reports exactly what it could verify. Minecraft Java 26.3, interactive Fabric client only.
+
+```
+#sel pos1 / #sel pos2     mark the room and its cave (exactly one selection), stand on a walkable cell inside it
+#spawnproof survey        read-only: classify, plan torches, no edits
+#spawnproof light         place torches, wait for the light to settle, reread, report
+#spawnproof report | status | cancel
+```
+
+## Rule scope (verified against the 26.3 bytecode, `javap -c` of `minecraft-merged.jar`)
+
+Mobs registered with `Monster.checkMonsterSpawnRules` and `SpawnPlacementTypes.ON_GROUND` (zombie, zombie villager,
+skeleton, creeper, spider, witch, enderman...), natural spawning, overworld. A feet cell `P` is eligible when:
+
+1. `P.below()` passes `BlockState.isValidSpawn` (default: sturdy UP face and light emission < 14; bottom slabs, glass,
+   leaves are not valid floors).
+2. `P` and `P.above()` pass `NaturalSpawner.isValidEmptySpawnBlock` (no full collision, not a signal source, no fluid,
+   not rails, not fire/wither rose/berry bush/cactus/powder snow).
+3. The spawn box (zombie or spider) at `P` is collision free.
+4. `Monster.isDarkEnoughToSpawn`: with the overworld `monster_spawn_block_light_limit` of 0, any block light above 0
+   makes the cell deterministically safe; block light 0 is treated as eligible whatever the sky light (sky-lit cells
+   spawn at night, so no daylight reading certifies a cell).
+
+Rules 1-3 are evaluated by calling vanilla's own methods on the client's blocks (`SpawnWorldProbe`), not re-encoded.
+**Not certified:** spawners, slimes, husk/stray/parched surface spawns (`checkSurfaceMonstersSpawnRules`), drowned,
+phantoms, nether/end rules, world-generation spawns, patrols, and the player-distance, difficulty and mob-cap gates.
+
+## Report
+
+Four groups that never overlap: **verified safe** (block light read > 0 after the light settled), **remaining eligible
+dark** (reachable, still 0), **unresolved** (eligible dark cells in unreachable pockets, grouped and bounded) and
+**unknown** (unloaded chunk, unreadable or unsettled light). Surfaces vanilla never spawns on (bottom slab, glass...)
+are counted apart and certified as nothing. The scope line is part of the report. A fixed-grid torch count that lights
+the same verified cells (best offset, and anchored at the selection corner) is reported for comparison; it is a model
+count, not placed.
+
+## Safety and bounds
+
+- Reads: the selection plus one floor and one head layer, one snapshot per survey (`SpawnGrid`); volume cap 120,000.
+- Placement: a `TorchSchematic` that refuses any cell outside the selection; a place-avoider denies placement outside the
+  selection widened by that layer; `allowBreak` is off and throwaway items are cleared for the run; all restored on
+  finish, cancel or lost control. A wall torch counts as the torch (clicking a wall side places one; same light).
+- Nothing is assumed: a torch counts only when its block is in the world; light counts as settled when every placed torch
+  reads 14 and the block light of the whole selection is unchanged for 20 ticks (the client light engine's
+  `hasLightWork()` can stay true for good, so it is not the gate). Unsettled cells that were dark are reported unknown.
+- Bounded: 3 rounds, 3 placement retries per round, 300-tick settle limit, 256 torches planned.
+
+## Tests
+
+- Unit: `SpawnProofPlannerTest` (shared `SpawnFixture`, independent whole-world reference light).
+- Live (real 26.3 Fabric client): `-Dostinato.testHarness=true -Dostinato.spawntest=true [-Dostinato.spawntest.exit=true]
+  [-Dostinato.spawntest.only=FULL|SHORT]`. Builds the room, doorway, tunnel, cave, slab and glass patches, light wall,
+  terrace, pit and one sealed pocket; drives `#sel`, `#spawnproof survey`, `#spawnproof light`; the verdict comes from an
+  observer on the integrated server using vanilla `ON_GROUND` + `Monster.isDarkEnoughToSpawn` and a torch count over a
+  margin of 12 blocks. Results append to `spawntest-result.txt`.
