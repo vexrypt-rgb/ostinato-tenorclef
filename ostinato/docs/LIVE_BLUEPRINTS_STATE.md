@@ -53,6 +53,10 @@ are right but whose delay, mode or `open` differ (at most 3 times per cell, so a
   (and logs that) and puts the old value back when it ends, is stopped or is cancelled.
 - The right-click adjuster takes the nearest waiting cell first, and when another block (a door in the way) stays under
   the crosshair for 15 ticks it walks right up to the cell. The live fixture repair went from 46 s to 24 s with these.
+- Placement of look-dependent blocks (pistons, observers, chests) only uses a click point whose state holds with the aim
+  4 degrees off, so a diagonal stand cannot flip the facing; a stand with no such point is ruled out after 1 s.
+- A broken wrong block drops its item. Before the builder gives up for missing materials it walks over a needed item
+  lying within 16 blocks (at most 20 s per build); the live fixture carries no spare sticky piston to prove it.
 - Carry an axe / pickaxe in the hotbar; hand-breaking a furnace takes about 17 s and a stall-breaker has to finish it.
 - Orientation relies on the exact vanilla `getStateForPlacement` run at the aim and sneak state the builder will use, so a
   cell is only placed from a stand where that state comes out right (a door's facing and hinge, a chest's merge, a

@@ -56,6 +56,8 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
     private static final int WAIT_TICKS = 8;
     /** Ticks the crosshair may rest on something else (a door in the way) before the bot walks right up to the cell. */
     private static final int AIM_TICKS = 15;
+    /** Ticks the walk-up may take before the cell goes back to the repair session for an ordinary retry. */
+    private static final int CLOSE_IN_TICKS = 100;
 
     private enum Stage { WALK, AIM, WAIT }
 
@@ -68,6 +70,7 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
     private int clickBudget;
     private int aimTicks;
     private boolean closeIn; // Ostinato: the ray from the first stand hit another block; stand next to the cell instead
+    private int closeInTicks;
     private Map<String, String> beforeClick = Map.of();
     private String note = "";
 
@@ -125,6 +128,9 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
         }
         if (clicks >= clickBudget) {
             return next("click budget spent on " + current.block() + " at " + current.pos().toShortString(), pause);
+        }
+        if (closeIn && ++closeInTicks > CLOSE_IN_TICKS) {
+            return next("no clear click on " + current.block() + " at " + current.pos().toShortString(), pause);
         }
         double reach = ctx.playerController().getBlockReachDistance();
         switch (stage) {
@@ -197,6 +203,7 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
     private void begin() {
         stage = Stage.WALK;
         closeIn = false;
+        closeInTicks = 0;
         aimTicks = 0;
         jobTicks = 0;
         waitTicks = 0;
