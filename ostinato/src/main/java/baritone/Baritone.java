@@ -96,6 +96,7 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
     private final CustomGoalProcess customGoalProcess;
     private final baritone.process.ApproachProcess approachProcess; // Ostinato: Phase 2c part 2, swarm walk-to-verify
     private final BuilderProcess builderProcess;
+    private final baritone.process.BlueprintAdjustProcess blueprintAdjustProcess; // Ostinato: right-click half of a blueprint repair
     private final ExploreProcess exploreProcess;
     private final FarmProcess farmProcess;
     private final InventoryPauserProcess inventoryPauserProcess;
@@ -168,6 +169,7 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
             this.registerProcess(baritone.process.CompassFollowProcess::new); // Ostinato: compass needle, idle unless trainingLegit and compassFollow
             this.getToBlockProcess       = this.registerProcess(GetToBlockProcess::new);
             this.builderProcess          = this.registerProcess(BuilderProcess::new);
+            this.blueprintAdjustProcess  = this.registerProcess(baritone.process.BlueprintAdjustProcess::new); // Ostinato: idle unless a blueprint repair adjusts
             this.exploreProcess          = this.registerProcess(ExploreProcess::new);
             this.farmProcess             = this.registerProcess(FarmProcess::new);
             this.inventoryPauserProcess  = this.registerProcess(InventoryPauserProcess::new);
@@ -383,6 +385,10 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
     }
 
     /** Ostinato: RTS live build ({@code #blueprint}). */
+    public baritone.process.BlueprintAdjustProcess getBlueprintAdjustProcess() {
+        return blueprintAdjustProcess;
+    }
+
     public baritone.behavior.BlueprintBehavior getBlueprintBehavior() {
         return blueprintBehavior;
     }

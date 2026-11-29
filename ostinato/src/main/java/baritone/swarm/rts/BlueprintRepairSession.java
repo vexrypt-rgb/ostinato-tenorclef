@@ -14,10 +14,18 @@ import java.util.function.Function;
  * <ul>
  *   <li>Compares only active blueprint cells against client-visible observations.</li>
  *   <li>Preserves legacy name-only matching when a cell has no explicit properties.</li>
- *   <li>Surfaces unsupported explicit state requirements as {@link Blueprint.DiscrepancyKind#UNSUPPORTED}
- *       so neither the bot nor editor silently marks them complete.</li>
+ *   <li>Surfaces unsupported explicit state requirements (and door / double-chest halves that cannot exist as
+ *       written) as {@link Blueprint.DiscrepancyKind#UNSUPPORTED} so neither the bot nor editor silently marks them
+ *       complete.</li>
+ *   <li>Ignores runtime (dynamic) properties such as {@code powered} and {@code lit}, so a live circuit can never
+ *       start a repair loop.</li>
+ *   <li>Sequences work: a repeater, comparator, door, lever or button waits for the cell it stands on or is
+ *       attached to; neighbour-derived properties (stair shape, wall / fence / pane connections) are judged only
+ *       after the neighbours settle; plain right-click adjustments (repeater delay, comparator mode, door
+ *       {@code open}) run after placement.</li>
  *   <li>Waits {@link #DEFAULT_SETTLE_TICKS} after a repaired cell matches before rereading and confirming,
- *       never treating placement clicks or builder exit alone as success.</li>
+ *       never treating placement clicks or builder exit alone as success, and rereads every confirmed cell once at
+ *       the end so a neighbour update that undid one is caught.</li>
  *   <li>Bounds retries per cell ({@link #DEFAULT_MAX_RETRIES}) and honors cancellation.</li>
  *   <li>Immediately invalidates stale pending targets when a live edit removes or changes a cell.</li>
  * </ul>
@@ -57,10 +65,15 @@ public final class BlueprintRepairSession {
         CellObservation read(int x, int y, int z);
     }
 
-    public record Comparison(long version, int total, List<int[]> matched, List<Blueprint.Discrepancy> discrepancies) {
+    public record Comparison(long version, int total, List<int[]> matched, List<Blueprint.Discrepancy> discrepancies,
+                             int transientIgnored) {
         public Comparison {
             matched = matched == null ? List.of() : List.copyOf(matched);
             discrepancies = discrepancies == null ? List.of() : List.copyOf(discrepancies);
+        }
+
+        public Comparison(long version, int total, List<int[]> matched, List<Blueprint.Discrepancy> discrepancies) {
+            this(version, total, matched, discrepancies, 0);
         }
 
         public List<Blueprint.Discrepancy> wrongState() {
@@ -88,6 +101,21 @@ public final class BlueprintRepairSession {
         }
     }
 
+    /**
+     * Everything that keeps {@code c} from being built and verified as written: unsupported explicit state, plus
+     * door / double-chest halves without a matching partner. Empty when the cell is fine.
+     */
+    public static List<String> cellProblems(Blueprint bp, Blueprint.Cell c) {
+        List<String> reasons = new ArrayList<>(BlockStateSpec.unsupportedReasons(c.block(), c.properties()));
+        if (reasons.isEmpty() && bp != null) {
+            String pair = BlueprintDependencies.pairProblem(bp, c);
+            if (pair != null) {
+                reasons.add(pair);
+            }
+        }
+        return reasons;
+    }
+
     /** Static unsupported-property scan (works offline in the editor without a live world). */
     public static List<Blueprint.Discrepancy> unsupportedCells(Blueprint bp) {
         if (bp == null || bp.size() == 0) {
@@ -95,7 +123,7 @@ public final class BlueprintRepairSession {
         }
         List<Blueprint.Discrepancy> out = new ArrayList<>();
         for (Blueprint.Cell c : bp.cells()) {
-            List<String> reasons = BlockStateSpec.unsupportedReasons(c.block(), c.properties());
+            List<String> reasons = cellProblems(bp, c);
             if (!reasons.isEmpty()) {
                 out.add(new Blueprint.Discrepancy(c.x(), c.y(), c.z(), Blueprint.DiscrepancyKind.UNSUPPORTED,
                         c.spec(), "-", String.join("; ", reasons)));
@@ -119,8 +147,9 @@ public final class BlueprintRepairSession {
         }
         List<int[]> matched = new ArrayList<>();
         List<Blueprint.Discrepancy> discrepancies = new ArrayList<>();
+        int transientIgnored = 0;
         for (Blueprint.Cell c : bp.cells()) {
-            List<String> reasons = BlockStateSpec.unsupportedReasons(c.block(), c.properties());
+            List<String> reasons = cellProblems(bp, c);
             String extraReason = extraUnsupportedValidator == null ? null : extraUnsupportedValidator.apply(c);
             if (!reasons.isEmpty() || (extraReason != null && !extraReason.isBlank())) {
                 String combined = !reasons.isEmpty() ? String.join("; ", reasons) : extraReason;
@@ -131,6 +160,9 @@ public final class BlueprintRepairSession {
                 discrepancies.add(new Blueprint.Discrepancy(c.x(), c.y(), c.z(),
                         Blueprint.DiscrepancyKind.UNSUPPORTED, c.spec(), "-", combined));
                 continue;
+            }
+            if (BlockStateSpec.hasDynamicProperties(c.block(), c.properties())) {
+                transientIgnored++;
             }
             CellObservation obs = world == null ? CellObservation.unloaded() : world.read(c.x(), c.y(), c.z());
             if (obs == null || !obs.loaded()) {
@@ -148,9 +180,9 @@ public final class BlueprintRepairSession {
                 continue;
             }
             if (c.block().equals(obs.block())) {
-                Map<String, String> rel = BlockStateSpec.relevantActualProperties(c.properties(), obs.properties());
+                Map<String, String> rel = BlockStateSpec.relevantActualProperties(c.block(), c.properties(), obs.properties());
                 String actualSpec = BlockStateSpec.format(obs.block(), rel);
-                String diff = BlockStateSpec.mismatchReason(c.properties(), obs.properties());
+                String diff = BlockStateSpec.mismatchReason(c.block(), c.properties(), obs.properties());
                 discrepancies.add(new Blueprint.Discrepancy(c.x(), c.y(), c.z(),
                         Blueprint.DiscrepancyKind.WRONG_STATE, c.spec(), actualSpec, diff));
             } else {
@@ -159,7 +191,7 @@ public final class BlueprintRepairSession {
                         "found " + obs.block() + " (want " + c.block() + ")"));
             }
         }
-        return new Comparison(bp.version(), bp.size(), matched, discrepancies);
+        return new Comparison(bp.version(), bp.size(), matched, discrepancies, transientIgnored);
     }
 
     public enum SessionState {
@@ -180,15 +212,35 @@ public final class BlueprintRepairSession {
     public enum ActionKind {
         NONE,
         START_BUILDER,
-        STOP_BUILDER
+        STOP_BUILDER,
+        /** Right-click these cells until their adjustable properties (repeater delay, door open...) match. */
+        ADJUST
     }
 
-    public record Action(ActionKind kind, Set<Long> targetCells) {
-        public static final Action NONE = new Action(ActionKind.NONE, Set.of());
-        public static final Action STOP_BUILDER = new Action(ActionKind.STOP_BUILDER, Set.of());
+    /**
+     * @param targetCells cells the builder (or adjuster) works on
+     * @param replaceCells cells the builder must break and place again even though their block looks right (a
+     *                     double chest whose halves did not merge)
+     */
+    public record Action(ActionKind kind, Set<Long> targetCells, Set<Long> replaceCells) {
+        public static final Action NONE = new Action(ActionKind.NONE, Set.of(), Set.of());
+        public static final Action STOP_BUILDER = new Action(ActionKind.STOP_BUILDER, Set.of(), Set.of());
+
+        public Action(ActionKind kind, Set<Long> targetCells) {
+            this(kind, targetCells, Set.of());
+        }
 
         public static Action startBuilder(Set<Long> cells) {
-            return new Action(ActionKind.START_BUILDER, Collections.unmodifiableSet(new LinkedHashSet<>(cells)));
+            return startBuilder(cells, Set.of());
+        }
+
+        public static Action startBuilder(Set<Long> cells, Set<Long> replace) {
+            return new Action(ActionKind.START_BUILDER, Collections.unmodifiableSet(new LinkedHashSet<>(cells)),
+                    Collections.unmodifiableSet(new LinkedHashSet<>(replace)));
+        }
+
+        public static Action adjust(Set<Long> cells) {
+            return new Action(ActionKind.ADJUST, Collections.unmodifiableSet(new LinkedHashSet<>(cells)), Set.of());
         }
     }
 
@@ -197,7 +249,13 @@ public final class BlueprintRepairSession {
         CellPhase phase = CellPhase.PENDING;
         int attempts;
         int settleRemaining;
+        int derivedWaited;
         String lastReason = "";
+        // refreshed every tick
+        boolean loaded = true;
+        BlockStateSpec.Need need = BlockStateSpec.Need.PLACE;
+        String lastDescription = "";
+        String lastObservedType = "";
 
         Target(Blueprint.Cell cell) {
             this.cell = cell;
@@ -205,14 +263,18 @@ public final class BlueprintRepairSession {
     }
 
     private final String blueprintName;
+    private Blueprint blueprint;
     private long blueprintVersion;
     private final int settleTicks;
     private final int maxRetries;
     private final Map<Long, Target> targets = new LinkedHashMap<>();
     private final List<Blueprint.Discrepancy> unsupportedRequested = new ArrayList<>();
+    private final Set<Long> lastPlaceStart = new LinkedHashSet<>();
+    private final Set<Long> lastAdjustStart = new LinkedHashSet<>();
     private SessionState state = SessionState.ACTIVE;
     private boolean needsBuilderRestart;
     private boolean builderStartedOnce;
+    private int sweeps;
 
     public BlueprintRepairSession(Blueprint bp, Set<Long> requestedKeys, boolean wrongStateOnly, WorldReader world) {
         this(bp, requestedKeys, wrongStateOnly, world, null, DEFAULT_SETTLE_TICKS, DEFAULT_MAX_RETRIES);
@@ -225,6 +287,7 @@ public final class BlueprintRepairSession {
             throw new IllegalArgumentException("blueprint is required");
         }
         this.blueprintName = bp.name();
+        this.blueprint = bp;
         this.blueprintVersion = bp.version();
         this.settleTicks = Math.max(1, settleTicks);
         this.maxRetries = Math.max(1, maxRetries);
@@ -247,13 +310,13 @@ public final class BlueprintRepairSession {
                     continue;
                 }
                 if (d == null) {
-                    // Already matching right now; still verify via settle only if requested? No need to rebuild a matched cell.
+                    // Already matching right now: no need to rebuild a matched cell.
                     continue;
                 }
                 if (wrongStateOnly && d.kind() != Blueprint.DiscrepancyKind.WRONG_STATE) {
                     continue;
                 }
-                targets.put(k, new Target(cell));
+                addTarget(bp, cell);
             }
         } else {
             for (Blueprint.Discrepancy d : initial.discrepancies()) {
@@ -270,7 +333,7 @@ public final class BlueprintRepairSession {
                 }
                 Blueprint.Cell cell = findCell(bp, k);
                 if (cell != null) {
-                    targets.put(k, new Target(cell));
+                    addTarget(bp, cell);
                 }
             }
         }
@@ -280,6 +343,12 @@ public final class BlueprintRepairSession {
         } else {
             needsBuilderRestart = true;
         }
+    }
+
+    /** An upper door half is repaired through its lower half, which places both. */
+    private void addTarget(Blueprint bp, Blueprint.Cell cell) {
+        Blueprint.Cell anchor = BlueprintDependencies.anchor(bp, cell);
+        targets.putIfAbsent(Blueprint.cellKey(anchor.x(), anchor.y(), anchor.z()), new Target(anchor));
     }
 
     private static Blueprint.Cell findCell(Blueprint bp, long key) {
@@ -409,6 +478,7 @@ public final class BlueprintRepairSession {
             cancel();
             return true;
         }
+        blueprint = updated;
         blueprintVersion = updated.version();
         boolean changed = false;
         List<Long> toRemove = new ArrayList<>();
@@ -431,7 +501,7 @@ public final class BlueprintRepairSession {
             }
             if (!now.equals(t.cell)) {
                 // Live edit modified this target cell: invalidate stale attempt immediately.
-                List<String> unsup = BlockStateSpec.unsupportedReasons(now.block(), now.properties());
+                List<String> unsup = cellProblems(updated, now);
                 String extra = extraUnsupportedValidator == null ? null : extraUnsupportedValidator.apply(now);
                 if (!unsup.isEmpty() || (extra != null && !extra.isBlank())) {
                     toRemove.add(k);
@@ -442,6 +512,7 @@ public final class BlueprintRepairSession {
                     t.cell = now;
                     t.phase = CellPhase.PENDING;
                     t.settleRemaining = 0;
+                    t.derivedWaited = 0;
                     t.attempts = 0;
                     t.lastReason = "updated by live edit";
                 }
@@ -452,6 +523,8 @@ public final class BlueprintRepairSession {
             targets.remove(k);
         }
         if (changed) {
+            lastPlaceStart.clear();
+            lastAdjustStart.clear();
             if (activePendingOrSettling().isEmpty()) {
                 finishState();
                 needsBuilderRestart = false;
@@ -462,10 +535,16 @@ public final class BlueprintRepairSession {
         return changed;
     }
 
+    public Action tick(WorldReader world, boolean builderActive, boolean builderPaused) {
+        return tick(world, builderActive, builderPaused, false);
+    }
+
     /**
      * Advances the repair state machine by one tick using client-visible world observations.
+     *
+     * @param adjusterActive true while the right-click adjuster still works on a previous {@link ActionKind#ADJUST}
      */
-    public Action tick(WorldReader world, boolean builderActive, boolean builderPaused) {
+    public Action tick(WorldReader world, boolean builderActive, boolean builderPaused, boolean adjusterActive) {
         if (state == SessionState.CANCELLED) {
             return builderActive ? Action.STOP_BUILDER : Action.NONE;
         }
@@ -473,7 +552,15 @@ public final class BlueprintRepairSession {
             return Action.NONE;
         }
 
-        // First, inspect every active target cell against client-visible world state.
+        // 1. Read every open target: what does it still need, and does it match right now?
+        for (Target t : targets.values()) {
+            if (t.phase == CellPhase.CONFIRMED || t.phase == CellPhase.FAILED) {
+                continue;
+            }
+            probe(t, world);
+        }
+
+        // 2. Phase transitions of the settle window.
         Set<Long> stillPending = new LinkedHashSet<>();
         int settlingCount = 0;
         for (Map.Entry<Long, Target> e : targets.entrySet()) {
@@ -482,9 +569,7 @@ public final class BlueprintRepairSession {
             if (t.phase == CellPhase.CONFIRMED || t.phase == CellPhase.FAILED) {
                 continue;
             }
-            CellObservation obs = world == null ? CellObservation.unloaded() : world.read(t.cell.x(), t.cell.y(), t.cell.z());
-            boolean matched = obs != null && obs.loaded()
-                    && BlockStateSpec.matches(t.cell.block(), t.cell.properties(), obs.block(), obs.properties());
+            boolean matched = t.loaded && t.need == BlockStateSpec.Need.NONE;
             if (matched) {
                 if (t.phase == CellPhase.PENDING) {
                     t.phase = CellPhase.SETTLING;
@@ -505,20 +590,47 @@ public final class BlueprintRepairSession {
                     t.phase = CellPhase.PENDING;
                     t.settleRemaining = 0;
                     t.attempts++;
-                    t.lastReason = describeObservation(t.cell, obs);
+                    t.lastReason = describe(t);
                     if (t.attempts >= maxRetries) {
                         t.phase = CellPhase.FAILED;
                         continue;
                     }
-                    needsBuilderRestart = true;
+                    if (t.need == BlockStateSpec.Need.PLACE) {
+                        needsBuilderRestart = true;
+                    }
                 } else {
-                    t.lastReason = describeObservation(t.cell, obs);
+                    t.lastReason = describe(t);
                 }
                 stillPending.add(key);
             }
         }
 
+        // 3. A cell that waits on a prerequisite that failed can never be built.
+        boolean cascaded = true;
+        while (cascaded) {
+            cascaded = false;
+            for (Long key : new ArrayList<>(stillPending)) {
+                Target t = targets.get(key);
+                for (Long pre : BlueprintDependencies.prerequisites(blueprint, t.cell)) {
+                    Target p = targets.get(pre);
+                    if (p != null && p.phase == CellPhase.FAILED) {
+                        t.phase = CellPhase.FAILED;
+                        t.lastReason = "prerequisite " + p.cell.x() + "," + p.cell.y() + "," + p.cell.z() + " failed";
+                        stillPending.remove(key);
+                        cascaded = true;
+                        break;
+                    }
+                }
+            }
+        }
+
         if (stillPending.isEmpty() && settlingCount == 0) {
+            // Everything open is done: reread every confirmed cell once before finishing, so a neighbour update
+            // that undid one (a support block popping its lever) is repaired instead of reported as success.
+            if (sweepConfirmed(world)) {
+                needsBuilderRestart = true;
+                return Action.NONE;
+            }
             finishState();
             return builderActive ? Action.STOP_BUILDER : Action.NONE;
         }
@@ -528,41 +640,221 @@ public final class BlueprintRepairSession {
             return builderActive ? Action.STOP_BUILDER : Action.NONE;
         }
 
-        // If a live edit invalidated targets, restart builder immediately on the narrowed target set.
-        if (needsBuilderRestart) {
-            needsBuilderRestart = false;
-            builderStartedOnce = true;
-            return Action.startBuilder(stillPending);
+        // 4. What can be done now? Placement first, then right-click adjustments, derived cells only wait.
+        Set<Long> placeReady = new LinkedHashSet<>();
+        Set<Long> adjustReady = new LinkedHashSet<>();
+        Set<Long> replace = new LinkedHashSet<>();
+        for (Long key : stillPending) {
+            Target t = targets.get(key);
+            if (!t.loaded) {
+                placeReady.add(key); // the builder walks there; nothing is judged until the chunk loads
+                continue;
+            }
+            switch (t.need) {
+                case PLACE -> {
+                    if (prerequisitesStand(t)) {
+                        placeReady.add(key);
+                    } else {
+                        t.lastReason = "waiting for the cell it stands on";
+                    }
+                }
+                case ADJUST -> {
+                    if (prerequisitesStand(t)) {
+                        adjustReady.add(key);
+                    }
+                }
+                case DERIVED -> {
+                    if (!neighboursPlaced(t)) {
+                        t.derivedWaited = 0;
+                        t.lastReason = "waiting for neighbouring cells before judging " + describe(t);
+                    } else if (++t.derivedWaited >= settleTicks) {
+                        if (isUnmergedChest(t)) {
+                            t.attempts++;
+                            if (t.attempts >= maxRetries) {
+                                failTarget(t, "double chest halves did not merge after " + maxRetries + " attempts");
+                            } else {
+                                replace.add(key);
+                                placeReady.add(key);
+                                t.derivedWaited = 0;
+                            }
+                        } else {
+                            failTarget(t, describe(t) + " did not settle after the neighbouring cells matched");
+                        }
+                    }
+                }
+                case NONE -> { }
+            }
+        }
+        stillPending.removeIf(k -> targets.get(k).phase == CellPhase.FAILED);
+        placeReady.removeIf(k -> targets.get(k).phase == CellPhase.FAILED);
+        adjustReady.removeIf(k -> targets.get(k).phase == CellPhase.FAILED);
+        if (stillPending.isEmpty() && settlingCount == 0) {
+            finishState();
+            return builderActive ? Action.STOP_BUILDER : Action.NONE;
         }
 
-        // Builder finished or paused while pending cells still mismatch -> bounded retry!
-        if (!builderActive || builderPaused) {
+        if (!placeReady.isEmpty()) {
+            boolean unfinished = !lastPlaceStart.containsAll(placeReady);
+            if (needsBuilderRestart || (unfinished && builderActive && !builderPaused)) {
+                return startBuilder(placeReady, replace);
+            }
+            // Builder finished or paused while cells still mismatch -> bounded retry!
+            if (!builderActive || builderPaused) {
+                Set<Long> retryable = new LinkedHashSet<>();
+                for (Long key : placeReady) {
+                    Target t = targets.get(key);
+                    if (builderStartedOnce && lastPlaceStart.contains(key) && !replace.contains(key)) {
+                        t.attempts++;
+                    }
+                    if (t.attempts >= maxRetries) {
+                        failTarget(t, t.lastReason.isEmpty() ? "failed after " + maxRetries + " attempts" : t.lastReason);
+                    } else {
+                        retryable.add(key);
+                    }
+                }
+                if (retryable.isEmpty()) {
+                    if (settlingCount == 0 && activePendingOrSettling().isEmpty()) {
+                        finishState();
+                    }
+                    return builderActive ? Action.STOP_BUILDER : Action.NONE;
+                }
+                return startBuilder(retryable, replace);
+            }
+            return Action.NONE;
+        }
+
+        if (!adjustReady.isEmpty()) {
+            if (builderActive) {
+                return Action.STOP_BUILDER; // nothing left for it to place; it must not hold the adjuster off
+            }
+            if (adjusterActive) {
+                return Action.NONE;
+            }
             Set<Long> retryable = new LinkedHashSet<>();
-            for (Long key : stillPending) {
+            for (Long key : adjustReady) {
                 Target t = targets.get(key);
-                if (builderStartedOnce) {
+                if (lastAdjustStart.contains(key)) {
                     t.attempts++;
                 }
                 if (t.attempts >= maxRetries) {
-                    t.phase = CellPhase.FAILED;
-                    if (t.lastReason.isEmpty()) {
-                        t.lastReason = "failed after " + maxRetries + " attempts";
-                    }
+                    failTarget(t, t.lastReason.isEmpty() ? "adjusting failed after " + maxRetries + " attempts" : t.lastReason);
                 } else {
                     retryable.add(key);
                 }
             }
             if (retryable.isEmpty()) {
-                if (settlingCount == 0) {
+                if (settlingCount == 0 && activePendingOrSettling().isEmpty()) {
                     finishState();
                 }
-                return builderActive ? Action.STOP_BUILDER : Action.NONE;
+                return Action.NONE;
             }
-            builderStartedOnce = true;
-            return Action.startBuilder(retryable);
+            lastAdjustStart.clear();
+            lastAdjustStart.addAll(retryable);
+            return Action.adjust(retryable);
         }
 
+        // Only waiting cells are left (derived cells, or cells behind a prerequisite that is still being placed).
         return Action.NONE;
+    }
+
+    private Action startBuilder(Set<Long> cells, Set<Long> replace) {
+        needsBuilderRestart = false;
+        builderStartedOnce = true;
+        lastPlaceStart.clear();
+        lastPlaceStart.addAll(cells);
+        return Action.startBuilder(cells, replace);
+    }
+
+    private void failTarget(Target t, String reason) {
+        t.phase = CellPhase.FAILED;
+        if (t.lastReason.isEmpty() || reason != null) {
+            t.lastReason = reason;
+        }
+    }
+
+    /** Reads {@code t} and stores what it still needs. A door's upper half counts: the lower half places both. */
+    private void probe(Target t, WorldReader world) {
+        CellObservation obs = world == null ? CellObservation.unloaded() : world.read(t.cell.x(), t.cell.y(), t.cell.z());
+        if (obs == null || !obs.loaded()) {
+            t.loaded = false;
+            t.need = BlockStateSpec.Need.PLACE;
+            return;
+        }
+        t.loaded = true;
+        t.lastDescription = describeObservation(t.cell, obs);
+        t.lastObservedType = obs.properties().getOrDefault("type", "");
+        BlockStateSpec.Need need = BlockStateSpec.need(t.cell.block(), t.cell.properties(), obs.block(), obs.properties());
+        for (Blueprint.Cell comp : BlueprintDependencies.companions(blueprint, t.cell)) {
+            CellObservation co = world == null ? CellObservation.unloaded() : world.read(comp.x(), comp.y(), comp.z());
+            if (co == null || !co.loaded()) {
+                continue;
+            }
+            BlockStateSpec.Need cn = BlockStateSpec.need(comp.block(), comp.properties(), co.block(), co.properties());
+            if (cn != BlockStateSpec.Need.NONE && cn != BlockStateSpec.Need.DERIVED && need.compareTo(cn) < 0) {
+                need = cn;
+            }
+        }
+        t.need = need;
+    }
+
+    private boolean prerequisitesStand(Target t) {
+        for (Long pre : BlueprintDependencies.prerequisites(blueprint, t.cell)) {
+            Target p = targets.get(pre);
+            if (p != null && p.phase != CellPhase.CONFIRMED && p.phase != CellPhase.SETTLING) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** No neighbour of {@code t} is still being placed or adjusted (neighbours that only await their own derived state do not block). */
+    private boolean neighboursPlaced(Target t) {
+        for (Long nk : BlueprintDependencies.derivedNeighbours(blueprint, t.cell)) {
+            Target n = targets.get(nk);
+            if (n == null || n == t) {
+                continue;
+            }
+            if ((n.phase == CellPhase.PENDING || n.phase == CellPhase.SETTLING)
+                    && (!n.loaded || n.need == BlockStateSpec.Need.PLACE || n.need == BlockStateSpec.Need.ADJUST
+                    || n.phase == CellPhase.SETTLING)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isUnmergedChest(Target t) {
+        return BlockStateSpec.familyOf(t.cell.block()) == BlockStateSpec.Family.CHEST
+                && BlockStateSpec.chestPartnerOffset(t.cell.block(), t.cell.properties()) != null
+                && "single".equals(t.lastObservedType);
+    }
+
+    private boolean sweepConfirmed(WorldReader world) {
+        if (sweeps >= 2) {
+            return false;
+        }
+        boolean regressed = false;
+        for (Target t : targets.values()) {
+            if (t.phase != CellPhase.CONFIRMED) {
+                continue;
+            }
+            probe(t, world);
+            if (t.loaded && t.need != BlockStateSpec.Need.NONE) {
+                t.phase = CellPhase.PENDING;
+                t.attempts++;
+                t.derivedWaited = 0;
+                t.lastReason = "changed back after it settled: " + describe(t);
+                if (t.attempts >= maxRetries) {
+                    t.phase = CellPhase.FAILED;
+                } else {
+                    regressed = true;
+                }
+            }
+        }
+        if (regressed) {
+            sweeps++;
+        }
+        return regressed;
     }
 
     private Set<Long> activePendingOrSettling() {
@@ -587,6 +879,10 @@ public final class BlueprintRepairSession {
         }
     }
 
+    private String describe(Target t) {
+        return t.loaded ? t.lastDescription : "chunk not loaded";
+    }
+
     private static String describeObservation(Blueprint.Cell expected, CellObservation obs) {
         if (obs == null || !obs.loaded()) {
             return "chunk not loaded";
@@ -595,7 +891,7 @@ public final class BlueprintRepairSession {
             return "cell is air";
         }
         if (expected.block().equals(obs.block())) {
-            String diff = BlockStateSpec.mismatchReason(expected.properties(), obs.properties());
+            String diff = BlockStateSpec.mismatchReason(expected.block(), expected.properties(), obs.properties());
             return diff.isEmpty() ? "state mismatch" : diff;
         }
         return "found " + obs.block() + " (want " + expected.block() + ")";

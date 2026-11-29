@@ -258,13 +258,15 @@ public class LiveBlueprintsAcceptanceTest {
         ui.refresh();
         EditorView ed = ui.shell.editor();
 
-        // Mix supported and unsupported explicit properties
+        // Mix supported and unsupported explicit properties. Wave 2 supports corner stair shapes (derived) and a lit
+        // furnace (runtime state, ignored), so the unresolved cells are the ones no family models: a waterlogged
+        // stair, a double slab, an unknown property on a door, and a block family with no state model at all.
         List<OstSchematic.Cell> cells = List.of(
                 new OstSchematic.Cell(0, 0, 0, "oak_log[axis=x]"),
                 new OstSchematic.Cell(1, 0, 0, "oak_stairs[facing=east,half=bottom,waterlogged=true]"),
-                new OstSchematic.Cell(2, 0, 0, "oak_stairs[facing=east,half=bottom,shape=inner_left]"),
+                new OstSchematic.Cell(2, 0, 0, "oak_door[facing=north,half=lower,hinge=left,open=false,sparkle=yes]"),
                 new OstSchematic.Cell(3, 0, 0, "oak_slab[type=double]"),
-                new OstSchematic.Cell(4, 0, 0, "furnace[facing=north,lit=true]"));
+                new OstSchematic.Cell(4, 0, 0, "oak_sign[rotation=4]"));
         Path schem = dir.resolve("unsup.schem");
         Files.write(schem, SchemImport.writeSchem(5, 1, 1, cells));
 
@@ -285,9 +287,9 @@ public class LiveBlueprintsAcceptanceTest {
         FakeWorld world = new FakeWorld();
         world.set(0, -60, 0, "oak_log[axis=x]");
         world.set(1, -60, 0, "oak_stairs[facing=east,half=bottom,waterlogged=true]");
-        world.set(2, -60, 0, "oak_stairs[facing=east,half=bottom,shape=inner_left]");
+        world.set(2, -60, 0, "oak_door[facing=north,half=lower,hinge=left,open=false,sparkle=yes]");
         world.set(3, -60, 0, "oak_slab[type=double]");
-        world.set(4, -60, 0, "furnace[facing=north,lit=true]");
+        world.set(4, -60, 0, "oak_sign[rotation=4]");
 
         BlueprintRepairSession.Comparison cmp = BlueprintRepairSession.compare(ed.blueprint(), world::read);
         assertEquals(1, cmp.matched().size());
