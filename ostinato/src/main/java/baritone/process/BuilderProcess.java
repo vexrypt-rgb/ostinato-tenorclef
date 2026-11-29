@@ -87,6 +87,10 @@ import java.util.stream.Stream;
 import static baritone.api.pathing.movement.ActionCosts.COST_INF;
 
 public final class BuilderProcess extends BaritoneProcessHelper implements IBuilderProcess {
+    private final java.util.Set<BlockPos> badStands = new java.util.HashSet<>(); // Ostinato: stands ruled out for this build
+    private BlockPos idleStand;
+    private int idleStandTicks;
+
 
     private static final Set<Property<?>> ORIENTATION_PROPS =
             ImmutableSet.of(
@@ -199,6 +203,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         this.name = name;
         this.schematic = schematic;
         this.blueprintSource = schematic instanceof BlueprintStateHelper.BlueprintSchematic bp ? bp : null;
+        this.badStands.clear();
+        this.idleStandTicks = 0;
         this.realSchematic = null;
         boolean buildingSelectionSchematic = schematic instanceof SelectionSchematic;
         if (!Baritone.settings().buildSubstitutes.value.isEmpty()) {
@@ -1321,6 +1327,19 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             stopProtectItemOfMissing();
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }
+        // Ostinato: wave 2 run 9. The oriented stand search accepted a stand that the click check (reach, ray) then
+        // rejected, so the bot stood in its goal with nothing placeable until the repair's 60 s stall limit. Standing
+        // still on the ground for 2 s with nothing to place rules that stand out for this build.
+        if (blueprintSchematic() != null && toPlace.isEmpty() && isSafeToCancel && ctx.entity().onGround() && ticks <= 0) {
+            BlockPos feet = new BlockPos(ctx.playerFeet().getX(), ctx.playerFeet().getY(), ctx.playerFeet().getZ());
+            if (!feet.equals(idleStand)) {
+                idleStand = feet;
+                idleStandTicks = 0;
+            } else if (++idleStandTicks == 40) {
+                badStands.add(feet);
+                logDebug("blueprint: nothing placeable from stand " + feet + "; trying another");
+            }
+        }
         if (useCadenza && toPlace.isEmpty() && isSafeToCancel && ticks <= 0) {
             // standing in a planned placement cell with nothing placeable from it: drop the cell after a few ticks
             cadenza.nothingReachable(ctx.playerFeet(), ctx.entity().onGround());
@@ -1744,7 +1763,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 && BlueprintStateHelper.isSimulatedFamily(desired.getBlock())
                 ? liveBp.placementTest(desired, pos, ctx.world()) : null;
         if (plausible && desired != null && (BlueprintStateHelper.needsOrientedStand(desired) || simulatedTest != null)) {
-            List<BlockPos> orientedStands = BlueprintStateHelper.feasibleOrientationStands(ctx, bcc.bsi, pos, desired, simulatedTest);
+            List<BlockPos> orientedStands = new ArrayList<>(BlueprintStateHelper.feasibleOrientationStands(ctx, bcc.bsi, pos, desired, simulatedTest));
+            orientedStands.removeIf(badStands::contains);
             if (!orientedStands.isEmpty()) {
                 return new GoalComposite(orientedStands.stream().map(GoalBlock::new).toArray(Goal[]::new));
             }
