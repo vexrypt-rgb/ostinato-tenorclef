@@ -51,6 +51,8 @@ are right but whose delay, mode or `open` differ (at most 3 times per cell, so a
   `MAX_KINDS_PER_BATCH` (5) kinds at a time and moves to the next kinds once a batch is confirmed or failed.
 - The builder only swaps items up from the main inventory with `allowInventory`, so a repair turns it on while it runs
   (and logs that) and puts the old value back when it ends, is stopped or is cancelled.
+- The right-click adjuster takes the nearest waiting cell first, and when another block (a door in the way) stays under
+  the crosshair for 15 ticks it walks right up to the cell. The live fixture repair went from 46 s to 24 s with these.
 - Carry an axe / pickaxe in the hotbar; hand-breaking a furnace takes about 17 s and a stall-breaker has to finish it.
 - Orientation relies on the exact vanilla `getStateForPlacement` run at the aim and sneak state the builder will use, so a
   cell is only placed from a stand where that state comes out right (a door's facing and hinge, a chest's merge, a
