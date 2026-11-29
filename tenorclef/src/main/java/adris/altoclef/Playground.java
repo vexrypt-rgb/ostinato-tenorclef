@@ -133,6 +133,12 @@ public class Playground {
             case "worksite_replenish_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentFixture.start(mod, true));
                 break;
+            case "worksite_replenish_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentV2Fixture.start(mod, false));
+                break;
+            case "worksite_replenish_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentV2Fixture.start(mod, true));
+                break;
             case "potion_brew_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.PotionBrewingFixture.start(mod, false));
                 break;

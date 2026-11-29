@@ -23,6 +23,8 @@ public final class ReplenishmentRule {
     private final int sourceReserve;
     private final int maxStackSize;
     private final long pollIntervalMs;
+    /** Max items the courier may craft/acquire itself over the life of the rule (0 = never acquire). */
+    private final int acquireCap;
 
     public ReplenishmentRule(String itemId,
                              String sourceName,
@@ -42,6 +44,19 @@ public final class ReplenishmentRule {
                              int sourceReserve,
                              int maxStackSize,
                              long pollIntervalMs) {
+        this(itemId, sourceName, destinationName, triggerBelow, targetCount, sourceReserve, maxStackSize,
+                pollIntervalMs, 0);
+    }
+
+    public ReplenishmentRule(String itemId,
+                             String sourceName,
+                             String destinationName,
+                             int triggerBelow,
+                             int targetCount,
+                             int sourceReserve,
+                             int maxStackSize,
+                             long pollIntervalMs,
+                             int acquireCap) {
         this.itemId = normalizeItemId(itemId);
         this.sourceName = normalizeChestName(sourceName, "source");
         this.destinationName = normalizeChestName(destinationName, "destination");
@@ -65,6 +80,10 @@ public final class ReplenishmentRule {
         this.sourceReserve = sourceReserve;
         this.maxStackSize = maxStackSize;
         this.pollIntervalMs = Math.max(MIN_POLL_INTERVAL_MS, pollIntervalMs);
+        if (acquireCap < 0) {
+            throw new IllegalArgumentException("acquireCap must be >= 0, got " + acquireCap);
+        }
+        this.acquireCap = acquireCap;
     }
 
     public static String normalizeItemId(String raw) {
@@ -128,17 +147,26 @@ public final class ReplenishmentRule {
         return pollIntervalMs;
     }
 
+    public int acquireCap() {
+        return acquireCap;
+    }
+
     public ReplenishmentRule withMaxStackSize(int stackSize) {
         if (stackSize == this.maxStackSize) {
             return this;
         }
         return new ReplenishmentRule(itemId, sourceName, destinationName, triggerBelow, targetCount,
-                sourceReserve, stackSize, pollIntervalMs);
+                sourceReserve, stackSize, pollIntervalMs, acquireCap);
     }
 
     public ReplenishmentRule withPollIntervalMs(long intervalMs) {
         return new ReplenishmentRule(itemId, sourceName, destinationName, triggerBelow, targetCount,
-                sourceReserve, maxStackSize, intervalMs);
+                sourceReserve, maxStackSize, intervalMs, acquireCap);
+    }
+
+    public ReplenishmentRule withAcquireCap(int cap) {
+        return new ReplenishmentRule(itemId, sourceName, destinationName, triggerBelow, targetCount,
+                sourceReserve, maxStackSize, pollIntervalMs, cap);
     }
 
     /** Stable identity key for journal persistence and restart reconciliation. */
@@ -174,7 +202,8 @@ public final class ReplenishmentRule {
 
     public String describe() {
         return itemId + " " + sourceName + "->" + destinationName
-                + " below=" + triggerBelow + " target=" + targetCount + " reserve=" + sourceReserve;
+                + " below=" + triggerBelow + " target=" + targetCount + " reserve=" + sourceReserve
+                + (acquireCap > 0 ? " craftCap=" + acquireCap : "");
     }
 
     @Override
@@ -186,6 +215,7 @@ public final class ReplenishmentRule {
                 && sourceReserve == that.sourceReserve
                 && maxStackSize == that.maxStackSize
                 && pollIntervalMs == that.pollIntervalMs
+                && acquireCap == that.acquireCap
                 && itemId.equals(that.itemId)
                 && sourceName.equals(that.sourceName)
                 && destinationName.equals(that.destinationName);
@@ -194,7 +224,7 @@ public final class ReplenishmentRule {
     @Override
     public int hashCode() {
         return Objects.hash(itemId, sourceName, destinationName, triggerBelow, targetCount,
-                sourceReserve, maxStackSize, pollIntervalMs);
+                sourceReserve, maxStackSize, pollIntervalMs, acquireCap);
     }
 
     @Override

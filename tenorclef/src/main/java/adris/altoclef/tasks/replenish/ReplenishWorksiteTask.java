@@ -2,6 +2,14 @@ package adris.altoclef.tasks.replenish;
 
 import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
+import adris.altoclef.TaskCatalogue;
+import adris.altoclef.tasks.CraftInInventoryTask;
+import adris.altoclef.tasks.ResourceTask;
+import adris.altoclef.tasks.container.CraftInTableTask;
+import adris.altoclef.util.CraftingRecipe;
+import adris.altoclef.util.RecipeTarget;
+import adris.altoclef.util.helpers.ItemHelper;
+import net.minecraft.entity.ItemEntity;
 import adris.altoclef.headless.BotClientBridge;
 import adris.altoclef.tasks.InteractWithBlockTask;
 import adris.altoclef.tasks.construction.DestroyBlockTask;
@@ -33,7 +41,9 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -53,6 +63,10 @@ public final class ReplenishWorksiteTask extends Task {
     private static final long VISIT_TIMEOUT_MS = 45_000L;
     private static final long LEASE_TTL_MS = 30_000L;
     private static final long LEASE_WAIT_MS = 15_000L;
+    /** Hard bound on one crafting/acquisition run; the courier then delivers what it has or backs off. */
+    private static final long ACQUIRE_TIMEOUT_MS = 60_000L;
+    private static final double SUPPLY_RANGE = 16.0;
+    private static final double LOCK_RANGE = 6.0;
 
     private final ReplenishmentRule rule;
     private final BlockPos sourcePos;
@@ -69,6 +83,12 @@ public final class ReplenishWorksiteTask extends Task {
     private BlockPos activeChestPos = null;
     private boolean activeChestIsSource = false;
     private String heldLeaseKey = null;
+    private String heldLockKey = null;
+    private boolean acquireStarted = false;
+    private int acquireStartInv = 0;
+    private int acquireTargetInv = 0;
+    private long acquireDeadlineMs = 0L;
+    private Task acquireTask = null;
     private long visitStartedMs = 0L;
     private long leaseWaitSinceMs = 0L;
     private boolean screenObservedOpen = false;
@@ -106,8 +126,33 @@ public final class ReplenishWorksiteTask extends Task {
         this.sourcePos = sourcePos.toImmutable();
         this.destinationPos = destinationPos.toImmutable();
         this.dimension = dimension == null ? Dimension.OVERWORLD : dimension;
-        this.session = new ReplenishmentSession(this.rule, journalStore);
+        this.session = new ReplenishmentSession(this.rule, journalStore, buildCoordination(this.rule, this.sourcePos,
+                this.destinationPos, this.dimension));
         this.leaseOwner = "replenish:" + this.rule.ruleKey();
+    }
+
+    /** Courier id = this client's player name, so several clients sharing one ledger file stay distinguishable. */
+    private static CourierCoordination buildCoordination(ReplenishmentRule rule, BlockPos src, BlockPos dst, Dimension dim) {
+        String courier = "courier";
+        try {
+            AltoClef mod = AltoClef.getInstance();
+            if (mod != null && mod.getPlayer() != null) {
+                courier = mod.getPlayer().getName().getString();
+            }
+        } catch (RuntimeException ignored) {
+            // fall back to the generic id
+        }
+        return new CourierCoordination(CourierCoordination.sharedLedger(), courier, rule.itemId(),
+                chestKeyFor(dim, src), chestKeyFor(dim, dst));
+    }
+
+    public static String chestKeyFor(Dimension dim, BlockPos pos) {
+        char dimChar = switch (dim == null ? Dimension.OVERWORLD : dim) {
+            case NETHER -> 'n';
+            case END -> 'e';
+            default -> 'o';
+        };
+        return "c:" + dimChar + ":" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
     }
 
     public ReplenishmentRule getRule() {
@@ -200,6 +245,7 @@ public final class ReplenishWorksiteTask extends Task {
             case CHECK_DEST -> runChestVisit(mod, destinationPos, false, now);
             case DELIVER_DEST -> runChestVisit(mod, destinationPos, false, now);
             case WITHDRAW_SOURCE -> runChestVisit(mod, sourcePos, true, now);
+            case ACQUIRE_SHORTFALL -> runAcquisition(mod, now);
             case RETURN_SURPLUS -> runChestVisit(mod, sourcePos, true, now);
             case FAILED, CANCELLED -> {
                 cleanupAndRelease(mod);
@@ -241,6 +287,31 @@ public final class ReplenishWorksiteTask extends Task {
         }
         heldLeaseKey = wantKey;
         leaseWaitSinceMs = 0L;
+
+        // 1b. Cross-client visit lock (shared courier ledger): taken only once we are at the chest, so a peer is
+        // never blocked while we are merely walking there.
+        CourierCoordination coord = session.coordination();
+        if (coord != null && heldLockKey == null) {
+            boolean atChest = chestPos.isWithinDistance(mod.getPlayer().getPos(), LOCK_RANGE)
+                    || mod.getPlayer().currentScreenHandler instanceof GenericContainerScreenHandler;
+            if (atChest) {
+                if (!coord.tryLockChest(wantKey, now)) {
+                    if (leaseWaitSinceMs == 0L) {
+                        leaseWaitSinceMs = now;
+                    }
+                    if (now - leaseWaitSinceMs > LEASE_WAIT_MS) {
+                        session.onVisitFailed("chest visit lock busy for " + wantKey, now);
+                        cleanupAndRelease(mod);
+                        logReportIfChanged();
+                        return null;
+                    }
+                    setDebugState("Waiting for peer courier to finish at " + chestLabel(isSource));
+                    return null;
+                }
+                heldLockKey = wantKey;
+                leaseWaitSinceMs = 0L;
+            }
+        }
 
         // 2. Enforce bounded visit timeout so unreachable/stuck chests never hang forever.
         if (now - visitStartedMs > VISIT_TIMEOUT_MS) {
@@ -471,6 +542,135 @@ public final class ReplenishWorksiteTask extends Task {
         mod.getSlotHandler().clickSlot(slot, click.button(), actionType);
     }
 
+    // ------------------------------------------------------------------ acquisition (craft the shortfall)
+
+    private Task runAcquisition(AltoClef mod, long now) {
+        if (activeChestPos != null) {
+            cleanupAndRelease(mod); // close any chest screen and release leases/locks before crafting
+        }
+        int inv = countPlayerInventory(mod);
+        if (!acquireStarted) {
+            RecipeTarget recipeTarget = craftRecipeFor(targetItem);
+            if (recipeTarget == null) {
+                session.onAcquisitionPlanned(0, "a crafting recipe for " + rule.itemId()
+                        + " (no bounded acquisition path)", inv, now);
+                logReportIfChanged();
+                return null;
+            }
+            CraftingRecipe recipe = recipeTarget.getRecipe();
+            Map<String, Item[]> inputItems = new LinkedHashMap<>();
+            Map<String, Integer> perCraft = new LinkedHashMap<>();
+            for (int i = 0; i < recipe.getSlotCount(); i++) {
+                ItemTarget slot = recipe.getSlot(i);
+                if (slot == null || slot.isEmpty()) {
+                    continue;
+                }
+                String key = slot.isCatalogueItem() ? slot.getCatalogueName() : ItemHelper.stripItemName(slot.getMatches()[0]);
+                perCraft.merge(key, 1, Integer::sum);
+                inputItems.putIfAbsent(key, slot.getMatches());
+            }
+            Map<String, Integer> available = new LinkedHashMap<>();
+            for (Map.Entry<String, Item[]> e : inputItems.entrySet()) {
+                available.put(e.getKey(), reachableSupply(mod, e.getValue()));
+            }
+            CraftShortfallPlanner.Plan plan = CraftShortfallPlanner.plan(
+                    new CraftShortfallPlanner.Recipe(rule.itemId(), Math.max(1, recipe.outputCount()), perCraft),
+                    session.acquireRequest(), available);
+            Debug.logInternal("REPLENISH acquire: request=" + session.acquireRequest() + " crafts=" + plan.crafts() + "/"
+                    + plan.wantedCrafts() + " produced=" + plan.produced() + " available=" + available
+                    + " missing=" + plan.describeMissing());
+            session.onAcquisitionPlanned(plan.produced(), plan.describeMissing(), inv, now);
+            logReportIfChanged();
+            if (session.phase() != ReplenishmentSession.Phase.ACQUIRE_SHORTFALL) {
+                return null;
+            }
+            acquireStartInv = inv;
+            acquireTargetInv = inv + plan.produced();
+            acquireDeadlineMs = now + ACQUIRE_TIMEOUT_MS;
+            ResourceTask resource = TaskCatalogue.getItemTask(targetItem, acquireTargetInv);
+            if (resource == null) {
+                session.onAcquisitionFailed("no catalogue task for " + rule.itemId(), inv, now);
+                logReportIfChanged();
+                return null;
+            }
+            acquireTask = resource;
+            acquireStarted = true;
+        }
+        int made = Math.max(0, inv - acquireStartInv);
+        if (inv >= acquireTargetInv) {
+            finishAcquisition(made, inv, now);
+            return null;
+        }
+        if (now > acquireDeadlineMs) {
+            if (made > 0) {
+                finishAcquisition(made, inv, now);
+            } else {
+                session.onAcquisitionFailed("timed out after " + (ACQUIRE_TIMEOUT_MS / 1000L) + "s", inv, now);
+                resetAcquisition();
+                logReportIfChanged();
+            }
+            return null;
+        }
+        setDebugState("Crafting " + (acquireTargetInv - inv) + " more " + rule.itemId());
+        return acquireTask;
+    }
+
+    private void finishAcquisition(int made, int inv, long now) {
+        session.onAcquisitionFinished(made, inv, now);
+        resetAcquisition();
+        logReportIfChanged();
+    }
+
+    private void resetAcquisition() {
+        acquireStarted = false;
+        acquireTask = null;
+        acquireStartInv = 0;
+        acquireTargetInv = 0;
+    }
+
+    /** Recipe the catalogue would craft the item with, or null when the item is not crafted from a grid. */
+    private static RecipeTarget craftRecipeFor(Item item) {
+        if (!TaskCatalogue.taskExists(item)) {
+            return null;
+        }
+        ResourceTask probe = TaskCatalogue.getItemTask(item, 1);
+        if (probe instanceof CraftInInventoryTask t) {
+            return t.getRecipeTarget();
+        }
+        if (probe instanceof CraftInTableTask t && t.getRecipeTargets().length == 1) {
+            return t.getRecipeTargets()[0];
+        }
+        return null;
+    }
+
+    /**
+     * Inputs the courier can reach without an expedition: its own inventory plus dropped items within pickup range.
+     * The source and destination chests are deliberately NOT counted (that is the reserve and the stock).
+     */
+    private int reachableSupply(AltoClef mod, Item[] matches) {
+        int total = mod.getItemStorage().getItemCountInventoryOnly(matches);
+        double range = SUPPLY_RANGE;
+        float pickup = mod.getModSettings().getResourcePickupRange();
+        if (pickup >= 0) {
+            range = Math.min(range, pickup);
+        }
+        for (ItemEntity drop : mod.getEntityTracker().getDroppedItems()) {
+            if (!drop.isAlive() || drop.getStack().isEmpty()) {
+                continue;
+            }
+            if (drop.getPos().distanceTo(mod.getPlayer().getPos()) > range) {
+                continue;
+            }
+            for (Item m : matches) {
+                if (drop.getStack().getItem() == m) {
+                    total += drop.getStack().getCount();
+                    break;
+                }
+            }
+        }
+        return total;
+    }
+
     private ContainerSlotSnapshot captureSnapshot(GenericContainerScreenHandler handler) {
         int totalSlots = handler.slots.size();
         int containerSlots = Math.max(0, totalSlots - 36);
@@ -619,9 +819,15 @@ public final class ReplenishWorksiteTask extends Task {
         //$$ }
         //#endif
         heldLeaseKey = null;
+        CourierCoordination coord = session.coordination();
+        if (coord != null && heldLockKey != null) {
+            coord.unlockChest(heldLockKey);
+        }
+        heldLockKey = null;
     }
 
     private void resetTransientVisitState() {
+        resetAcquisition();
         activeChestPos = null;
         activeChestIsSource = false;
         visitStartedMs = 0L;
