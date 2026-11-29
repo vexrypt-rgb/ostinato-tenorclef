@@ -45,6 +45,8 @@ public final class TestHarness {
         if (Boolean.getBoolean("ostinato.spawntest")) sb.append("ostinato.spawntest ");
         String upkeep = System.getProperty("ostinato.upkeeptest");
         if (upkeep != null && !upkeep.isEmpty()) sb.append("ostinato.upkeeptest ");
+        String bpstate = System.getProperty("ostinato.blueprinttest");
+        if (bpstate != null && !bpstate.isEmpty()) sb.append("ostinato.blueprinttest ");
         return sb.toString().trim();
     }
 
@@ -73,5 +75,6 @@ public final class TestHarness {
         RoadLiveTest.install(b); // Ostinato: terrain road 5-corridor acceptance fixture
         SpawnProofLiveTest.install(b); // Ostinato: #spawnproof room + cave fixture with a server-side vanilla oracle
         RegionUpkeepLiveTest.install(b); // Ostinato: region upkeep (#baseline) setup / restart / verify fixture
+        BlueprintStateLiveTest.install(b); // Ostinato: live blueprints wave 2, contraption room verify / repair fixture
     }
 }

@@ -168,7 +168,7 @@ public class BlueprintCommand extends Command {
     public List<String> getLongDesc() {
         return Arrays.asList(
                 "Watches <swarmCenterDir>/blueprints/<name>.ost (written by the command center's editor/RTS panel)",
-                "and compares/builds/repairs blocks and supported explicit states (log axis, slab type, straight stair facing/half).",
+                "and compares/builds/repairs blocks and supported explicit states (log axis, slab type, stair facing/half/shape, doors, trapdoors, chests, pistons, observers, repeaters, comparators, levers, buttons, walls, fences, panes).",
                 "",
                 "Usage:",
                 "> blueprint live <name> [part=x1,y1,z1:x2,y2,z2] - watch and build live",

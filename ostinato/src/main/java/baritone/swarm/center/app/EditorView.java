@@ -547,7 +547,7 @@ public final class EditorView implements LayoutView {
         for (Blueprint.Cell c : blueprint.cells()) {
             long k = Blueprint.cellKey(c.x(), c.y(), c.z());
             validKeys.add(k);
-            if (!BlockStateSpec.isSupported(c.block(), c.properties())) {
+            if (!resolvable(c)) {
                 placed.remove(k);
             }
         }
@@ -753,7 +753,7 @@ public final class EditorView implements LayoutView {
                 if (cell == null) {
                     continue;
                 }
-                if (!BlockStateSpec.isSupported(cell.block(), cell.properties())) {
+                if (!resolvable(cell)) {
                     skippedUnsupported++;
                     continue;
                 }
@@ -828,7 +828,7 @@ public final class EditorView implements LayoutView {
         for (Blueprint.Status s : all) {
             for (int[] c : s.cells()) {
                 Blueprint.Cell cell = blueprint.at(c[0], c[1], c[2]);
-                if (cell != null && BlockStateSpec.isSupported(cell.block(), cell.properties())) {
+                if (cell != null && resolvable(cell)) {
                     placed.add(Blueprint.cellKey(c[0], c[1], c[2]));
                 }
             }
@@ -859,12 +859,20 @@ public final class EditorView implements LayoutView {
         placed.clear();
         for (int[] c : cells) {
             Blueprint.Cell cell = blueprint.at(c[0], c[1], c[2]);
-            if (cell != null && BlockStateSpec.isSupported(cell.block(), cell.properties())) {
+            if (cell != null && resolvable(cell)) {
                 placed.add(Blueprint.cellKey(c[0], c[1], c[2]));
             }
         }
         canvas.setPlaced(placed);
         publish();
+    }
+
+    /**
+     * False for a cell the bot can never complete as written: an explicit state no family models, a door half without
+     * its partner, or a double-chest half without its other half. Such a cell stays visibly unresolved.
+     */
+    private boolean resolvable(Blueprint.Cell cell) {
+        return BlueprintRepairSession.cellProblems(blueprint, cell).isEmpty();
     }
 
     private void send(List<RtsOrders.Order> orders) {

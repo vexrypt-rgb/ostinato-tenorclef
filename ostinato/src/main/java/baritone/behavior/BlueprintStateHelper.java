@@ -24,12 +24,18 @@ import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.pathing.movement.MovementHelper;
 import baritone.swarm.rts.BlockStateSpec;
+import baritone.swarm.rts.BlueprintDependencies;
 import baritone.swarm.rts.Blueprint;
 import baritone.swarm.rts.BlueprintRepairSession;
 import baritone.utils.BlockStateInterface;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -56,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Ostinato: Bridges pure {@link Blueprint} / {@link BlockStateSpec} definitions with Minecraft 26.3
@@ -114,13 +121,6 @@ public final class BlueprintStateHelper {
         if (!pureReasons.isEmpty()) {
             return String.join("; ", pureReasons);
         }
-        BlockState def = block.defaultBlockState();
-        boolean isPillar = block instanceof RotatedPillarBlock || def.hasProperty(RotatedPillarBlock.AXIS);
-        boolean isSlab = block instanceof SlabBlock;
-        boolean isStair = block instanceof StairBlock;
-        if (!isPillar && !isSlab && !isStair) {
-            return "unsupported explicit state block " + cell.block();
-        }
         for (Map.Entry<String, String> e : cell.properties().entrySet()) {
             Property<?> prop = block.getStateDefinition().getProperty(e.getKey());
             if (prop == null) {
@@ -131,6 +131,32 @@ public final class BlueprintStateHelper {
             }
         }
         return null;
+    }
+
+    /** Registry id (path) of {@code block}. */
+    public static String idOf(Block block) {
+        return BuiltInRegistries.BLOCK.getKey(block).getPath();
+    }
+
+    /**
+     * True for the families whose placed state depends on where the player stands and aims or on the neighbours, so
+     * the exact vanilla {@code getStateForPlacement} is simulated instead of a hand-written prediction: doors,
+     * trapdoors, fence gates, chests, barrels, furnaces, hoppers, droppers / dispensers, pistons, observers,
+     * repeaters, comparators, levers and buttons.
+     */
+    public static boolean isSimulatedFamily(Block block) {
+        if (block == null) {
+            return false;
+        }
+        BlockStateSpec.Family f = BlockStateSpec.familyOf(idOf(block));
+        if (f == null) {
+            return false;
+        }
+        return switch (f) {
+            case DOOR, TRAPDOOR, FENCE_GATE, CHEST, BARREL, FURNACE, HOPPER, DISPENSER, PISTON, OBSERVER,
+                 REPEATER, COMPARATOR, LEVER, BUTTON -> true;
+            default -> false;
+        };
     }
 
     /** Applies explicit properties from {@code properties} onto {@code base}. */
@@ -155,9 +181,17 @@ public final class BlueprintStateHelper {
      * Legacy name-only cells preserve any existing orientation of the same block type.
      */
     public static ISchematic toSchematic(Blueprint bp, Set<Long> scopeKeys) {
+        return toSchematic(bp, scopeKeys, Set.of());
+    }
+
+    /**
+     * As {@link #toSchematic(Blueprint, Set)}; cells in {@code replaceKeys} are asked to be broken and placed again
+     * even though their block looks right (double-chest halves that did not merge).
+     */
+    public static BlueprintSchematic toSchematic(Blueprint bp, Set<Long> scopeKeys, Set<Long> replaceKeys) {
         int[] o = bp.origin();
         if (o == null || bp.size() == 0) {
-            return new BlueprintSchematic(0, 0, 0, new Blueprint.Cell[0][0][0], new Block[0][0][0]);
+            return new BlueprintSchematic(0, 0, 0, new int[]{0, 0, 0}, new Blueprint.Cell[0][0][0], new Block[0][0][0], Set.of());
         }
         int sx = 1, sy = 1, sz = 1;
         for (Blueprint.Cell c : bp.cells()) {
@@ -172,20 +206,28 @@ public final class BlueprintStateHelper {
             if (scopeKeys != null && !scopeKeys.contains(k)) {
                 continue;
             }
-            if (validateAgainstRegistry(c) != null) {
-                continue; // never build unsupported explicit state cells
+            include(bp, c, o, cells, blocks);
+            // placing a lower door half places the upper one: the upper cell must be managed with it
+            for (Blueprint.Cell comp : BlueprintDependencies.companions(bp, c)) {
+                include(bp, comp, o, cells, blocks);
             }
-            Block block = lookupBlock(c.block());
-            if (block == null) {
-                continue;
-            }
-            int lx = c.x() - o[0];
-            int ly = c.y() - o[1];
-            int lz = c.z() - o[2];
-            cells[lx][lz][ly] = c;
-            blocks[lx][lz][ly] = block;
         }
-        return new BlueprintSchematic(sx, sy, sz, cells, blocks);
+        return new BlueprintSchematic(sx, sy, sz, o, cells, blocks, replaceKeys == null ? Set.of() : replaceKeys);
+    }
+
+    private static void include(Blueprint bp, Blueprint.Cell c, int[] o, Blueprint.Cell[][][] cells, Block[][][] blocks) {
+        if (validateAgainstRegistry(c) != null || !BlueprintRepairSession.cellProblems(bp, c).isEmpty()) {
+            return; // never build unsupported explicit state cells
+        }
+        Block block = lookupBlock(c.block());
+        if (block == null) {
+            return;
+        }
+        int lx = c.x() - o[0];
+        int ly = c.y() - o[1];
+        int lz = c.z() - o[2];
+        cells[lx][lz][ly] = c;
+        blocks[lx][lz][ly] = block;
     }
 
     /**
@@ -206,6 +248,12 @@ public final class BlueprintStateHelper {
         }
         if (itemBlock instanceof StairBlock) {
             return !desired.hasProperty(StairBlock.WATERLOGGED) || !desired.getValue(StairBlock.WATERLOGGED);
+        }
+        BlockStateSpec.Family family = BlockStateSpec.familyOf(idOf(itemBlock));
+        if (family != null && family != BlockStateSpec.Family.PILLAR) {
+            // doors, chests, repeaters, walls...: the item places its own block; only a waterlogged cell is out of reach
+            Property<?> wet = itemBlock.getStateDefinition().getProperty("waterlogged");
+            return wet == null || !Boolean.TRUE.equals(desired.getValue(wet));
         }
         return false;
     }
@@ -292,7 +340,19 @@ public final class BlueprintStateHelper {
      */
     public static List<BlockPos> feasibleOrientationStands(IPlayerContext ctx, BlockStateInterface bsi,
                                                            BlockPos targetPos, BlockState desired) {
-        if (ctx == null || bsi == null || targetPos == null || !needsOrientedStand(desired)) {
+        return feasibleOrientationStands(ctx, bsi, targetPos, desired, null);
+    }
+
+    /**
+     * As above; for the simulated families (doors, chests, repeaters, pistons...) {@code simulated} tells whether a
+     * state an ordinary click would produce satisfies the cell, and every candidate click is judged by simulating the
+     * exact vanilla placement from that stand's eye.
+     */
+    public static List<BlockPos> feasibleOrientationStands(IPlayerContext ctx, BlockStateInterface bsi,
+                                                           BlockPos targetPos, BlockState desired,
+                                                           Predicate<BlockState> simulated) {
+        boolean sim = simulated != null && desired != null && isSimulatedFamily(desired.getBlock());
+        if (ctx == null || bsi == null || targetPos == null || !(needsOrientedStand(desired) || sim)) {
             return List.of();
         }
         Block block = desired.getBlock();
@@ -407,6 +467,22 @@ public final class BlueprintStateHelper {
                         double clippedFracY = hit.getLocation().y - targetPos.getY();
                         if (!faceAndHitCanProduce(block, desired, cand.clickedFace, clippedFracY)) {
                             continue;
+                        }
+                        if (sim) {
+                            Rotation aim = RotationUtils.calcRotationFromVec3d(eye, cand.point, new Rotation(0, 0));
+                            // the state must hold with the aim a few degrees off, or a stand on a facing boundary flips
+                            boolean robust = true;
+                            for (float[] d : new float[][]{{0, 0}, {4, 0}, {-4, 0}, {0, 4}, {0, -4}}) {
+                                BlockState got = simulatePlacement(ctx.world(), ctx.player(), block, hit,
+                                        aim.getYaw() + d[0], Mth.clamp(aim.getPitch() + d[1], -90f, 90f), true);
+                                if (got == null || !simulated.test(got)) {
+                                    robust = false;
+                                    break;
+                                }
+                            }
+                            if (!robust) {
+                                continue;
+                            }
                         }
                         ok = true;
                         break;
@@ -527,14 +603,24 @@ public final class BlueprintStateHelper {
         }
     }
 
-    static final class BlueprintSchematic extends AbstractSchematic {
+    /**
+     * The schematic a live blueprint build runs on. Only PLACEMENT properties a cell states are enforced on the
+     * builder; adjustable, neighbour-derived and runtime properties are taken from whatever is there so the builder
+     * never breaks a block over a repeater delay, a stair shape or a lit furnace.
+     */
+    public static final class BlueprintSchematic extends AbstractSchematic {
+        private final int[] origin;
         private final Blueprint.Cell[][][] cells;
         private final Block[][][] blocks;
+        private final Set<Long> replaceKeys;
 
-        BlueprintSchematic(int sx, int sy, int sz, Blueprint.Cell[][][] cells, Block[][][] blocks) {
+        BlueprintSchematic(int sx, int sy, int sz, int[] origin, Blueprint.Cell[][][] cells, Block[][][] blocks,
+                           Set<Long> replaceKeys) {
             super(sx, sy, sz);
+            this.origin = origin;
             this.cells = cells;
             this.blocks = blocks;
+            this.replaceKeys = replaceKeys;
         }
 
         @Override
@@ -543,6 +629,19 @@ public final class BlueprintStateHelper {
                 return false;
             }
             return cells[x][z][y] != null && blocks[x][z][y] != null;
+        }
+
+        /** The blueprint cell at schematic-local coordinates, or null. */
+        public Blueprint.Cell cellAt(int x, int y, int z) {
+            if (x < 0 || y < 0 || z < 0 || x >= widthX() || y >= heightY() || z >= lengthZ()) {
+                return null;
+            }
+            return cells[x][z][y];
+        }
+
+        /** The blueprint cell at world position {@code pos}, or null. */
+        public Blueprint.Cell cellAtWorld(BlockPos pos) {
+            return cellAt(pos.getX() - origin[0], pos.getY() - origin[1], pos.getZ() - origin[2]);
         }
 
         @Override
@@ -559,8 +658,215 @@ public final class BlueprintStateHelper {
                 }
                 return block.defaultBlockState();
             }
+            if (BlockStateSpec.isDoorUpper(cell.block(), cell.properties())) {
+                // the upper half comes with the lower half: leave air or the right half alone, clear anything else
+                if (current == null || current.isAir()
+                        || (current.getBlock() == block && "upper".equals(valueOf(current, "half")))) {
+                    return current == null ? block.defaultBlockState() : current;
+                }
+                return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            }
             BlockState base = (current != null && current.getBlock() == block) ? current : block.defaultBlockState();
-            return applyProperties(base, cell.properties());
+            BlockState out = base;
+            for (Map.Entry<String, String> e : cell.properties().entrySet()) {
+                if (BlockStateSpec.kindOf(cell.block(), e.getKey()) != BlockStateSpec.PropKind.PLACEMENT) {
+                    continue; // adjusted, derived or runtime: tolerated as found
+                }
+                Property<?> prop = block.getStateDefinition().getProperty(e.getKey());
+                if (prop != null) {
+                    out = setPropertyValue(out, prop, e.getValue());
+                }
+            }
+            if (replaceKeys.contains(Blueprint.cellKey(cell.x(), cell.y(), cell.z()))) {
+                out = differentDerived(out, cell);
+            }
+            return out;
+        }
+
+        /** A state that differs from {@code state} in a tolerated (derived) property, so the builder breaks the block. */
+        private static BlockState differentDerived(BlockState state, Blueprint.Cell cell) {
+            for (String name : BlockStateSpec.propsOfKind(cell.block(), cell.properties(), BlockStateSpec.PropKind.DERIVED).keySet()) {
+                Property<?> prop = state.getBlock().getStateDefinition().getProperty(name);
+                if (prop == null) {
+                    continue;
+                }
+                BlockState other = otherValue(state, prop);
+                if (other != null) {
+                    return other;
+                }
+            }
+            return state;
+        }
+
+        /**
+         * True when {@code predicted} (the state an ordinary click would produce) satisfies the cell at
+         * {@code worldPos}: the right block, every placement property the cell states, and, for the second half of a
+         * double chest, the merged {@code type} the cell asks for.
+         */
+        public boolean placementValid(BlockState predicted, BlockState desired, BlockPos worldPos, BlockGetter world) {
+            if (predicted == null || desired == null || predicted.getBlock() != desired.getBlock()) {
+                return false;
+            }
+            Blueprint.Cell cell = cellAtWorld(worldPos);
+            if (cell == null) {
+                return predicted.equals(desired);
+            }
+            if (!cell.hasExplicitProperties()) {
+                return true; // legacy: any state of the block
+            }
+            for (Map.Entry<String, String> e : cell.properties().entrySet()) {
+                if (BlockStateSpec.kindOf(cell.block(), e.getKey()) != BlockStateSpec.PropKind.PLACEMENT) {
+                    continue;
+                }
+                if (!e.getValue().equals(valueOf(predicted, e.getKey()))) {
+                    return false;
+                }
+            }
+            String wantType = cell.properties().get("type");
+            int[] partner = BlockStateSpec.chestPartnerOffset(cell.block(), cell.properties());
+            if (partner != null && wantType != null && world != null) {
+                BlockState other = world.getBlockState(worldPos.offset(partner[0], partner[1], partner[2]));
+                if (other.getBlock() == predicted.getBlock()
+                        && cell.properties().get("facing").equals(valueOf(other, "facing"))
+                        && "single".equals(valueOf(other, "type"))) {
+                    // the first half already stands: this click must merge into it
+                    return wantType.equals(valueOf(predicted, "type"));
+                }
+            }
+            return true;
+        }
+
+        /** {@link #placementValid} as a predicate for one target cell (the stand search tests many predicted states). */
+        public Predicate<BlockState> placementTest(BlockState desired, BlockPos worldPos, BlockGetter world) {
+            return predicted -> placementValid(predicted, desired, worldPos, world);
+        }
+    }
+
+    /** Value name of the property called {@code name} on {@code state}, or null when it has none. */
+    public static String valueOf(BlockState state, String name) {
+        Property<?> p = state.getBlock().getStateDefinition().getProperty(name);
+        return p == null ? null : valueName(state, p);
+    }
+
+    private static <T extends Comparable<T>> BlockState otherValue(BlockState state, Property<T> prop) {
+        T now = state.getValue(prop);
+        for (T v : prop.getPossibleValues()) {
+            if (!v.equals(now)) {
+                return state.setValue(prop, v);
+            }
+        }
+        return null;
+    }
+
+    // ---- exact placement simulation ----------------------------------------------------------------------------
+
+    /**
+     * Vanilla {@code Block.getStateForPlacement} for an ordinary click, at an arbitrary look and sneak state and without
+     * touching the live player: the look-dependent queries of {@link BlockPlaceContext} are answered from
+     * {@code yaw}/{@code pitch}/{@code sneaking}. Returns null when the block cannot be placed there.
+     */
+    public static BlockState simulatePlacement(Level level, Player player, Block block, BlockHitResult hit,
+                                               float yaw, float pitch, boolean sneaking) {
+        if (level == null || block == null || hit == null) {
+            return null;
+        }
+        ItemStack stack = new ItemStack(block.asItem());
+        SimPlaceContext sim = new SimPlaceContext(level, player, stack, hit, yaw, pitch, sneaking);
+        if (!sim.canPlace()) {
+            return null;
+        }
+        return block.getStateForPlacement(sim);
+    }
+
+    /** {@code Direction.orderedByNearest} for a look given as yaw and pitch (degrees). */
+    public static Direction[] orderedByNearest(float yaw, float pitch) {
+        float pitchRad = pitch * ((float) Math.PI / 180F);
+        float yawRad = -yaw * ((float) Math.PI / 180F);
+        float sinP = Mth.sin((double) pitchRad);
+        float cosP = Mth.cos((double) pitchRad);
+        float sinY = Mth.sin((double) yawRad);
+        float cosY = Mth.cos((double) yawRad);
+        boolean east = sinY > 0.0F;
+        boolean up = sinP < 0.0F;
+        boolean south = cosY > 0.0F;
+        float ax = east ? sinY : -sinY;
+        float ay = up ? -sinP : sinP;
+        float az = south ? cosY : -cosY;
+        float bx = ax * cosP;
+        float bz = az * cosP;
+        Direction dx = east ? Direction.EAST : Direction.WEST;
+        Direction dy = up ? Direction.UP : Direction.DOWN;
+        Direction dz = south ? Direction.SOUTH : Direction.NORTH;
+        if (ax > az) {
+            if (ay > bx) {
+                return lookArray(dy, dx, dz);
+            }
+            return bz > ay ? lookArray(dx, dz, dy) : lookArray(dx, dy, dz);
+        }
+        if (ay > bz) {
+            return lookArray(dy, dz, dx);
+        }
+        return bx > ay ? lookArray(dz, dx, dy) : lookArray(dz, dy, dx);
+    }
+
+    private static Direction[] lookArray(Direction a, Direction b, Direction c) {
+        return new Direction[]{a, b, c, c.getOpposite(), b.getOpposite(), a.getOpposite()};
+    }
+
+    private static final class SimPlaceContext extends BlockPlaceContext {
+        private final float yaw;
+        private final float pitch;
+        private final boolean sneaking;
+
+        SimPlaceContext(Level level, Player player, ItemStack stack, BlockHitResult hit, float yaw, float pitch,
+                        boolean sneaking) {
+            super(level, player, InteractionHand.MAIN_HAND, stack, hit);
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.sneaking = sneaking;
+        }
+
+        @Override
+        public Direction getHorizontalDirection() {
+            return Direction.fromYRot(yaw);
+        }
+
+        @Override
+        public boolean isSecondaryUseActive() {
+            return sneaking;
+        }
+
+        @Override
+        public float getRotation() {
+            return yaw;
+        }
+
+        @Override
+        public Direction getNearestLookingDirection() {
+            return orderedByNearest(yaw, pitch)[0];
+        }
+
+        @Override
+        public Direction getNearestLookingVerticalDirection() {
+            return pitch < 0.0F ? Direction.UP : Direction.DOWN;
+        }
+
+        @Override
+        public Direction[] getNearestLookingDirections() {
+            Direction[] order = orderedByNearest(yaw, pitch);
+            if (this.replaceClicked) {
+                return order;
+            }
+            Direction clicked = getClickedFace();
+            int i = 0;
+            while (i < order.length && order[i] != clicked.getOpposite()) {
+                i++;
+            }
+            if (i > 0 && i < order.length) {
+                System.arraycopy(order, 0, order, 1, i);
+                order[0] = clicked.getOpposite();
+            }
+            return order;
         }
     }
 }

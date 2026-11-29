@@ -198,6 +198,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
         this.name = name;
         this.schematic = schematic;
+        this.blueprintSource = schematic instanceof BlueprintStateHelper.BlueprintSchematic bp ? bp : null;
         this.realSchematic = null;
         boolean buildingSelectionSchematic = schematic instanceof SelectionSchematic;
         if (!Baritone.settings().buildSubstitutes.value.isEmpty()) {
@@ -982,6 +983,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                     OptionalInt hotbar = hasAnyItemThatWouldPlace(toPlace, result, actualRot, hitFracY);
                     if (hotbar.isPresent()) {
                         boolean strict = BlueprintStateHelper.needsOrientedStand(toPlace)
+                                || (blueprintSchematic() != null && BlueprintStateHelper.isSimulatedFamily(toPlace.getBlock()))
                                 || toPlace.getBlock() instanceof SlabBlock
                                 || toPlace.getBlock() instanceof RotatedPillarBlock
                                 || toPlace.getBlock() instanceof StairBlock;
@@ -1009,6 +1011,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
 
     private OptionalInt hasAnyItemThatWouldPlace(BlockState desired, HitResult result, Rotation rot, double hitFracY) {
         BlockHitResult bhr = (BlockHitResult) result;
+        BlockPos targetPos = bhr.getBlockPos().relative(bhr.getDirection());
+        boolean blueprint = blueprintSchematic() != null;
         float originalYaw = ctx.entity().getYRot();
         float originalPitch = ctx.entity().getXRot();
         boolean aligned = Math.abs(net.minecraft.util.Mth.wrapDegrees(rot.getYaw() - originalYaw)) <= 1.5f
@@ -1019,11 +1023,24 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 continue;
             }
             Block itemBlock = blockItem.getBlock();
+            if (blueprint && BlueprintStateHelper.isSimulatedFamily(itemBlock)) {
+                // Ostinato: doors, chests, repeaters, pistons...: the exact vanilla placement state for this click, at this aim,
+                // sneaking (the builder sneaks while it places), without turning or mutating the live player.
+                if (itemBlock != desired.getBlock()) {
+                    continue;
+                }
+                BlockState simulated = BlueprintStateHelper.simulatePlacement(
+                        ctx.world(), ctx.player(), itemBlock, bhr, rot.getYaw(), rot.getPitch(), true);
+                if (simulated != null && placeMatches(simulated, desired, targetPos)) {
+                    return OptionalInt.of(i);
+                }
+                continue;
+            }
             // Ostinato: predict ordinary placement state for oriented blocks (logs, slabs, stairs) without
             // mutating the live player or clobbering lookBehavior inside the face-search loop.
             BlockState predicted = BlueprintStateHelper.predictPlacementState(itemBlock, bhr.getDirection(), hitFracY, rot.getYaw());
             if (predicted != null) {
-                if (!valid(predicted, desired, true)) {
+                if (!placeMatches(predicted, desired, targetPos)) {
                     continue;
                 }
                 if (aligned) {
@@ -1035,7 +1052,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                             bhr
                     ) {});
                     BlockState wouldBePlaced = itemBlock.getStateForPlacement(meme);
-                    if (wouldBePlaced == null || !meme.canPlace() || !valid(wouldBePlaced, desired, true)) {
+                    if (wouldBePlaced == null || !meme.canPlace() || !placeMatches(wouldBePlaced, desired, targetPos)) {
                         continue;
                     }
                 }
@@ -1063,7 +1080,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             if (!meme.canPlace()) {
                 continue;
             }
-            if (valid(wouldBePlaced, desired, true)) {
+            if (placeMatches(wouldBePlaced, desired, targetPos)) {
                 return OptionalInt.of(i);
             }
         }
@@ -1283,9 +1300,14 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                     BlockHitResult liveHit = (BlockHitResult) ctx.objectMouseOver();
                     int targetY = toPlace.get().placeAgainst.relative(toPlace.get().side).getY();
                     double liveFracY = liveHit.getLocation().y - targetY;
-                    BlockState livePred = BlueprintStateHelper.predictPlacementState(
-                            toPlace.get().desired.getBlock(), liveHit.getDirection(), liveFracY, ctx.entity().getYRot());
-                    readyToClick = livePred != null && valid(livePred, toPlace.get().desired, true);
+                    BlockState livePred = (blueprintSchematic() != null
+                            && BlueprintStateHelper.isSimulatedFamily(toPlace.get().desired.getBlock()))
+                            ? BlueprintStateHelper.simulatePlacement(ctx.world(), ctx.player(), toPlace.get().desired.getBlock(),
+                                    liveHit, ctx.entity().getYRot(), ctx.entity().getXRot(), true)
+                            : BlueprintStateHelper.predictPlacementState(
+                                    toPlace.get().desired.getBlock(), liveHit.getDirection(), liveFracY, ctx.entity().getYRot());
+                    readyToClick = livePred != null && placeMatches(livePred, toPlace.get().desired,
+                            toPlace.get().placeAgainst.relative(toPlace.get().side));
                 } else {
                     readyToClick = false;
                 }
@@ -1579,7 +1601,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         for (BetterBlockPos pos : byDistance) {
             BlockState desired = bcc.getSchematic(pos.x, pos.y, pos.z, bcc.bsi.get0(pos));
             if (targets.size() < max && desired != null && placementPlausible(pos, desired)
-                    && !BlueprintStateHelper.needsOrientedStand(desired)) {
+                    && !BlueprintStateHelper.needsOrientedStand(desired)
+                    && !(blueprintSchematic() != null && BlueprintStateHelper.isSimulatedFamily(desired.getBlock()))) {
                 targets.add(new Cadenza.Target(Cadenza.Kind.PLACE, pos, reach, eye, false));
             } else {
                 extras.add(placementGoal(pos, bcc));
@@ -1716,8 +1739,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         // Ostinato: when the target block requires an oriented ordinary placement (stair facing/half, horizontal log
         // axis, top slab), stand where a feasible support face can be clicked with the required yaw instead of any
         // arbitrary adjacent cell.
-        if (plausible && desired != null && BlueprintStateHelper.needsOrientedStand(desired)) {
-            List<BlockPos> orientedStands = BlueprintStateHelper.feasibleOrientationStands(ctx, bcc.bsi, pos, desired);
+        BlueprintStateHelper.BlueprintSchematic liveBp = blueprintSchematic();
+        java.util.function.Predicate<BlockState> simulatedTest = plausible && desired != null && liveBp != null
+                && BlueprintStateHelper.isSimulatedFamily(desired.getBlock())
+                ? liveBp.placementTest(desired, pos, ctx.world()) : null;
+        if (plausible && desired != null && (BlueprintStateHelper.needsOrientedStand(desired) || simulatedTest != null)) {
+            List<BlockPos> orientedStands = BlueprintStateHelper.feasibleOrientationStands(ctx, bcc.bsi, pos, desired, simulatedTest);
             if (!orientedStands.isEmpty()) {
                 return new GoalComposite(orientedStands.stream().map(GoalBlock::new).toArray(Goal[]::new));
             }
@@ -1909,12 +1936,36 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 );
             if (itemState != null) {
                 result.add(itemState);
+            } else if (blueprintSchematic() != null && BlueprintStateHelper.isSimulatedFamily(((BlockItem) stack.getItem()).getBlock())) {
+                // Ostinato: a lever or button has nothing to attach to at the feet, but the item is in hand
+                result.add(((BlockItem) stack.getItem()).getBlock().defaultBlockState());
             } else {
                 result.add(Blocks.AIR.defaultBlockState());
             }
             // </toxic cloud>
         }
         return result;
+    }
+
+    /** Ostinato: the live blueprint schematic being built, or null for any other build. */
+    private BlueprintStateHelper.BlueprintSchematic blueprintSchematic() {
+        // build() wraps what it is given (mask, mirror, rotation), so the schematic it was given is remembered separately
+        return schematic == null ? null : blueprintSource;
+    }
+
+    private BlueprintStateHelper.BlueprintSchematic blueprintSource;
+
+    /**
+     * Ostinato: does the state an ordinary click would produce satisfy {@code desired} at {@code target}? A live
+     * blueprint compares only the placement properties its cell states (repeater delay, stair shape, powered... are
+     * settled after placement); every other build keeps the stock comparison.
+     */
+    private boolean placeMatches(BlockState predicted, BlockState desired, BlockPos target) {
+        BlueprintStateHelper.BlueprintSchematic bs = blueprintSchematic();
+        if (bs != null) {
+            return bs.placementValid(predicted, desired, target, ctx.world());
+        }
+        return valid(predicted, desired, true);
     }
 
     private static boolean sameBlockstate(BlockState first, BlockState second) {

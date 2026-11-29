@@ -25,6 +25,8 @@ import baritone.api.utils.Helper;
 import baritone.swarm.center.feed.CenterFeed;
 import baritone.swarm.center.host.CenterFeedService;
 import baritone.swarm.lease.BotLeaseGuard;
+import baritone.process.BlueprintAdjustProcess;
+import baritone.swarm.rts.BlockStateSpec;
 import baritone.swarm.rts.Blueprint;
 import baritone.swarm.rts.BlueprintRepairSession;
 import baritone.swarm.rts.RoleOrder;
@@ -138,13 +140,20 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             bp = bp.part(part);
         }
         BlueprintRepairSession.Comparison cmp = compareWorld(bp);
-        lastComparison = cmp;
-        placed = cmp.matched().size();
-        note = BlueprintRepairSession.summaryNote(cmp, baritone.getBuilderProcess().isActive(), repairSession);
-        writeStatusFile(targetName, bp, cmp, note, repairSession);
+        // a repair of another blueprint says nothing about this one
+        BlueprintRepairSession own = repairSession != null && targetName.equals(repairSession.blueprintName()) ? repairSession : null;
+        if (targetName.equals(watching)) {
+            lastComparison = cmp;
+            placed = cmp.matched().size();
+        }
+        note = BlueprintRepairSession.summaryNote(cmp, baritone.getBuilderProcess().isActive(), own);
+        writeStatusFile(targetName, bp, cmp, note, own);
         StringBuilder sb = new StringBuilder();
         sb.append(targetName).append(" v").append(bp.version()).append(": ")
                 .append(cmp.matched().size()).append('/').append(bp.size()).append(" matched");
+        if (cmp.transientIgnored() > 0) {
+            sb.append(" (").append(cmp.transientIgnored()).append(" cells carry runtime states such as powered/lit, ignored)");
+        }
         if (!cmp.discrepancies().isEmpty()) {
             sb.append(", ").append(cmp.discrepancies().size()).append(" discrepancies (")
                     .append(note).append(')');
@@ -436,6 +445,7 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             if (watching != null && baritone.getBuilderProcess().isActive()) {
                 baritone.getBuilderProcess().onLostControl();
             }
+            baritone.getBlueprintAdjustProcess().stop();
             if (watching != null && current != null && ctx.world() != null) {
                 BlueprintRepairSession.Comparison cmp = compareWorld(current);
                 writeStatusFile(watching, current, cmp,
@@ -553,7 +563,8 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             }
             boolean building = baritone.getBuilderProcess().isActive();
             boolean paused = building && baritone.getBuilderProcess().isPaused();
-            BlueprintRepairSession.Action act = repairSession.tick(worldReader(), building, paused);
+            BlueprintRepairSession.Action act = repairSession.tick(worldReader(), building, paused,
+                    baritone.getBlueprintAdjustProcess().isActive());
             applyRepairAction(b, act);
             // Ostinato: a builder that searches forever never trips the retry count; no cell reaching its approved
             // state for DEFAULT_STALL_TICKS fails what is left and stops the builder.
@@ -565,6 +576,7 @@ public final class BlueprintBehavior extends Behavior implements Helper {
                 } else if (tick - repairProgressTick >= BlueprintRepairSession.DEFAULT_STALL_TICKS) {
                     logDirect("blueprint: " + name + " made no progress for " + BlueprintRepairSession.DEFAULT_STALL_TICKS / 20
                             + " s; giving up on the remaining cells");
+                    baritone.getBlueprintAdjustProcess().stop();
                     applyRepairAction(b, repairSession.failStalled(
                             "no progress for " + BlueprintRepairSession.DEFAULT_STALL_TICKS / 20 + " s (no route or no materials)",
                             baritone.getBuilderProcess().isActive()));
@@ -577,6 +589,7 @@ public final class BlueprintBehavior extends Behavior implements Helper {
                 note = BlueprintRepairSession.summaryNote(cmp, baritone.getBuilderProcess().isActive(), repairSession);
                 writeStatusFile(name, b, cmp, note, repairSession);
                 if (!repairSession.isActive()) {
+                    baritone.getBlueprintAdjustProcess().stop();
                     logDirect("blueprint: " + name + " " + repairSession.statusNote());
                     beginCleanup(name);
                     generation++;
@@ -620,11 +633,44 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             return;
         }
         if (act.kind() == BlueprintRepairSession.ActionKind.START_BUILDER) {
-            restart(b, act.targetCells());
+            baritone.getBlueprintAdjustProcess().stop();
+            restart(b, act.targetCells(), act.replaceCells());
+        }
+        if (act.kind() == BlueprintRepairSession.ActionKind.ADJUST) {
+            startAdjust(b, act.targetCells());
         }
     }
 
+    /** Right-clicks the cells whose repeater delay, comparator mode or door / trapdoor / gate open still differs. */
+    private void startAdjust(Blueprint b, Set<Long> keys) {
+        List<BlueprintAdjustProcess.Job> jobs = new ArrayList<>();
+        for (Blueprint.Cell c : b.cells()) {
+            if (!keys.contains(Blueprint.cellKey(c.x(), c.y(), c.z()))) {
+                continue;
+            }
+            Map<String, String> want = BlockStateSpec.propsOfKind(c.block(), c.properties(), BlockStateSpec.PropKind.ADJUST);
+            if (!want.isEmpty()) {
+                jobs.add(new BlueprintAdjustProcess.Job(Blueprint.cellKey(c.x(), c.y(), c.z()),
+                        new BlockPos(c.x(), c.y(), c.z()), c.block(), want));
+            }
+        }
+        if (jobs.isEmpty()) {
+            return;
+        }
+        if (baritone.getBuilderProcess().isActive()) {
+            baritone.getBuilderProcess().onLostControl();
+        }
+        baritone.getBlueprintAdjustProcess().start(jobs);
+        note = "adjusting " + jobs.size();
+        logDirect("blueprint: " + b.name() + " v" + b.version() + " right-clicking " + jobs.size()
+                + " cells (repeater delay, comparator mode, open)");
+    }
+
     private void restart(Blueprint b, Set<Long> scopeKeys) {
+        restart(b, scopeKeys, Set.of());
+    }
+
+    private void restart(Blueprint b, Set<Long> scopeKeys, Set<Long> replaceKeys) {
         restartedMs = System.currentTimeMillis();
         if (b.size() == 0 || (scopeKeys != null && scopeKeys.isEmpty())) {
             if (baritone.getBuilderProcess().isActive()) {
@@ -634,14 +680,15 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             return;
         }
         int[] o = b.origin();
-        ISchematic schem = BlueprintStateHelper.toSchematic(b, scopeKeys);
+        ISchematic schem = BlueprintStateHelper.toSchematic(b, scopeKeys, replaceKeys);
         int supportedCount = 0;
         int unsupportedCount = 0;
         for (Blueprint.Cell c : b.cells()) {
             if (scopeKeys != null && !scopeKeys.contains(Blueprint.cellKey(c.x(), c.y(), c.z()))) {
                 continue;
             }
-            if (BlueprintStateHelper.validateAgainstRegistry(c) != null) {
+            if (BlueprintStateHelper.validateAgainstRegistry(c) != null
+                    || !BlueprintRepairSession.cellProblems(b, c).isEmpty()) {
                 unsupportedCount++;
             } else {
                 supportedCount++;
