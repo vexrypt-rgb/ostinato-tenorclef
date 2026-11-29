@@ -40,15 +40,17 @@ an upper door half without a lower half below it, a double-chest half without it
 6. Retries are bounded per cell, a repair that makes no progress for 60 s gives up, `#blueprint stop` cancels, and a
    live edit of the blueprint file drops or rewrites the affected pending targets at once.
 
-`#blueprint live` places; `#blueprint repair` (or the editor's Repair button) is what adjusts delays, modes and `open`.
+`#blueprint live` places, and once the builder has nothing left to place it right-clicks cells whose block and placement
+are right but whose delay, mode or `open` differ (at most 3 times per cell, so a cell that will not turn cannot loop).
+`#blueprint repair` (or the editor's Repair button) does the same inside a settle-verified session.
 
 ## Requirements and known limits
 
-- `#set allowInventory true` when the repair needs more kinds of block than the hotbar holds; the builder only swaps
-  items up from the inventory with that setting on (it is off by default and the repair does not change it).
-- The builder's nine-slot hotbar management is the practical ceiling: in a live run with about ten distinct kinds of block
-  that all had to be placed again plus two tools, the bot stood on a valid stand holding the wrong item until the 60 s
-  no-progress limit failed the rest. Cells that only need a right-click or are merely neighbour-derived are not affected.
+- The builder keeps its items in the nine hotbar slots. With about ten kinds of block to place again plus tools it stood
+  on a valid stand holding the wrong item until the 60 s stall limit, so a repair hands the builder at most
+  `MAX_KINDS_PER_BATCH` (5) kinds at a time and moves to the next kinds once a batch is confirmed or failed.
+- The builder only swaps items up from the main inventory with `allowInventory`, so a repair turns it on while it runs
+  (and logs that) and puts the old value back when it ends, is stopped or is cancelled.
 - Carry an axe / pickaxe in the hotbar; hand-breaking a furnace takes about 17 s and a stall-breaker has to finish it.
 - Orientation relies on the exact vanilla `getStateForPlacement` run at the aim and sneak state the builder will use, so a
   cell is only placed from a stand where that state comes out right (a door's facing and hinge, a chest's merge, a
@@ -57,6 +59,6 @@ an upper door half without a lower half below it, a double-chest half without it
 ## Live fixture
 
 `scripts/blueprinttest-launch.ps1 -tag <tag>` runs `BlueprintStateLiveTest` on the real 26.3 client: a contraption room
-with 13 wrong cells (a live edit lands mid-repair) and a running observer clock, then the legacy / Phase 2.1 /
-unsupported cases, all judged from the integrated server's own block states. Results:
-`fabric/run/client/bpstate-result.txt`. `-Dostinato.blueprinttest.only=main,legacy,odd` picks the cases.
+with 16 wrong cells across nine kinds that must be placed again (a live edit lands mid-repair) and a running observer clock, then the legacy / Phase 2.1 /
+unsupported cases and a `#blueprint live` right-click case, all judged from the integrated server's own block states. Results:
+`fabric/run/client/bpstate-result.txt`. `-Dostinato.blueprinttest.only=main,legacy,odd,live` picks the cases.

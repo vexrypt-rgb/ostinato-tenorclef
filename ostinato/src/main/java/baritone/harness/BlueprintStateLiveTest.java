@@ -87,7 +87,7 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
 
     private enum State {
         TITLE, WAIT_WORLD, BUILD, WAIT_SYNC, MAIN_VERIFY, MAIN_REPAIR, MAIN_WAIT, MAIN_CHECK, SOAK,
-        EDGE_LEGACY, EDGE_ODD, ODD_WAIT, DONE
+        EDGE_LEGACY, EDGE_ODD, ODD_WAIT, LIVE_ADJ, DONE
     }
 
     private record Spec(int dx, int dy, int dz, String spec) {}
@@ -116,7 +116,7 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
     private BlueprintStateLiveTest(Baritone baritone) {
         this.baritone = baritone;
         this.world = System.getProperty("ostinato.blueprinttest.world", "bpstate_fixture");
-        this.only = System.getProperty("ostinato.blueprinttest.only", "main,legacy,odd");
+        this.only = System.getProperty("ostinato.blueprinttest.only", "main,legacy,odd,live");
     }
 
     public static void install(Baritone b) {
@@ -225,8 +225,10 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
         w.add(new Spec(5, 1, 3, "repeater[delay=1,facing=east,locked=false,powered=false]"));
         w.add(new Spec(5, 1, 5, "repeater[delay=2,facing=east,locked=false,powered=false]"));
         w.add(new Spec(6, 1, 4, "comparator[facing=north,mode=compare,powered=false]"));
-        // (the lever and the furnace stay right: the builder's nine-slot hotbar cannot juggle more than about seven
-        //  kinds of block that all need placing again, which is a builder limit, not a state one)
+        // nine kinds that must be placed again plus two tools: more than the hotbar holds, so the repair has to batch
+        w.add(new Spec(6, 1, 2, "lever[face=floor,facing=west,powered=false]"));
+        w.add(new Spec(6, 1, 6, "furnace[facing=north,lit=false]"));
+        w.add(new Spec(2, 1, 5, "sticky_piston[extended=false,facing=west]"));
         return w;
     }
 
@@ -365,17 +367,22 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
             case EDGE_LEGACY -> edgeLegacy(mc, level);
             case EDGE_ODD -> edgeOdd(mc, level);
             case ODD_WAIT -> oddWait(mc, level);
+            case LIVE_ADJ -> liveAdjust(mc, level);
             default -> {
             }
         }
     }
 
     private State nextAfterMain() {
-        return only.contains("legacy") ? State.EDGE_LEGACY : only.contains("odd") ? State.EDGE_ODD : State.DONE;
+        return only.contains("legacy") ? State.EDGE_LEGACY : nextAfterLegacy();
     }
 
     private State nextAfterLegacy() {
-        return only.contains("odd") ? State.EDGE_ODD : State.DONE;
+        return only.contains("odd") ? State.EDGE_ODD : nextAfterOdd();
+    }
+
+    private State nextAfterOdd() {
+        return only.contains("live") ? State.LIVE_ADJ : State.DONE;
     }
 
     // ---- title / world -------------------------------------------------------------------------------------------
@@ -534,7 +541,7 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
         liveEditDone = false;
         ticks = 0;
         repairStartMs = System.currentTimeMillis();
-        cmd("set allowInventory true"); // the room needs more kinds of block than the hotbar holds; a player allows the bot to move them
+        cmd("set allowInventory false"); // the default: the repair must turn it on itself and put it back
         cmd("blueprint repair room wrong-state");
         BlueprintRepairSession s = baritone.getBlueprintBehavior().repairSession();
         check(s != null && s.isActive(), "a scoped repair session started (" + (s == null ? "none" : s.state()) + ")");
@@ -655,6 +662,10 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
         check("north".equals(BlueprintStateHelper.valueOf(level.getBlockState(at(new Spec(1, 1, 5, ""))), "facing")), "server: piston faces north after the live edit");
         check("north".equals(BlueprintStateHelper.valueOf(level.getBlockState(at(new Spec(3, 1, 5, ""))), "facing")), "server: observer faces north");
         check("wall".equals(BlueprintStateHelper.valueOf(level.getBlockState(at(new Spec(6, 1, 2, ""))), "face")), "server: lever on the wall");
+        check("west".equals(BlueprintStateHelper.valueOf(level.getBlockState(at(new Spec(6, 1, 2, ""))), "facing")), "server: lever faces west");
+        check("south".equals(BlueprintStateHelper.valueOf(level.getBlockState(at(new Spec(6, 1, 6, ""))), "facing")), "server: furnace faces south");
+        check("east".equals(BlueprintStateHelper.valueOf(level.getBlockState(at(new Spec(2, 1, 5, ""))), "facing")), "server: sticky piston faces east");
+        check(!Baritone.settings().allowInventory.value, "allowInventory is back to off after the repair");
         // the live edit erased the repeater: it must NOT have been restored or touched
         BlockState erased = level.getBlockState(at(new Spec(5, 1, 5, "")));
         check(erased.is(Blocks.REPEATER) && "east".equals(BlueprintStateHelper.valueOf(erased, "facing")),
@@ -855,6 +866,59 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
                 "repair of only-unsupported cells ends PARTIAL, nothing to build (" + (s == null ? "no session" : s.state()) + ")");
         check(!baritone.getBuilderProcess().isActive() && !baritone.getBlueprintAdjustProcess().isActive(), "no builder or adjuster started for unsupported cells");
         check(snapshotOdd.equals(oddSnapshot(level, Z0 + 18)), "server: the blocks of the unsupported cells were not touched");
+        if (nextAfterOdd() == State.DONE) {
+            finish(mc);
+            return;
+        }
+        stage = 0;
+        state = State.LIVE_ADJ;
+    }
+
+    // ---- live build: right-click adjustments without a repair ----------------------------------------------------------------
+
+    private void liveAdjust(Minecraft mc, ServerLevel level) {
+        int oz = Z0 + 24;
+        BlockPos rep = new BlockPos(X0 + 1, floorY + 1, oz);
+        BlockPos cmpPos = new BlockPos(X0 + 3, floorY + 1, oz);
+        BlockPos trap = new BlockPos(X0 + 5, floorY + 1, oz);
+        if (stage == 0) {
+            List<Spec> cells = new ArrayList<>();
+            cells.add(new Spec(1, 0, 0, "repeater[delay=4,facing=east,locked=false,powered=false]"));
+            cells.add(new Spec(3, 0, 0, "comparator[facing=north,mode=subtract,powered=false]"));
+            cells.add(new Spec(5, 0, 0, "oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]"));
+            writeBlueprint(blueprintOf("lv", cells, X0, floorY + 1, oz));
+            mc.getSingleplayerServer().submit(() -> {
+                for (int dx = 0; dx <= 6; dx++) {
+                    put(level, new BlockPos(X0 + dx, floorY, oz), Blocks.STONE_BRICKS.defaultBlockState());
+                }
+                // the right blocks, placed right, with only the right-click state wrong
+                put(level, rep, stateOf("repeater[delay=1,facing=east,locked=false,powered=false]"));
+                put(level, cmpPos, stateOf("comparator[facing=north,mode=compare,powered=false]"));
+                put(level, trap, stateOf("oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]"));
+            }).join();
+            restartWait();
+            stage = 1;
+            return;
+        }
+        if (stage == 1) {
+            if (!waited(30)) {
+                return;
+            }
+            cmd("blueprint live lv");
+            ticks = 0;
+            stage = 2;
+            return;
+        }
+        boolean right = "4".equals(BlueprintStateHelper.valueOf(level.getBlockState(rep), "delay"))
+                && "subtract".equals(BlueprintStateHelper.valueOf(level.getBlockState(cmpPos), "mode"))
+                && "true".equals(BlueprintStateHelper.valueOf(level.getBlockState(trap), "open"));
+        if (!right && ++ticks < 1200) {
+            return;
+        }
+        log("live adjust: " + ticks + " ticks, repeater " + level.getBlockState(rep) + ", comparator " + level.getBlockState(cmpPos)
+                + ", trapdoor " + level.getBlockState(trap));
+        check(right, "live build: repeater delay 4, comparator subtract and trapdoor open set by right-click (" + ticks + " ticks)");
+        cmd("blueprint stop");
         finish(mc);
     }
 

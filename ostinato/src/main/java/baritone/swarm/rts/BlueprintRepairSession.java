@@ -36,6 +36,12 @@ public final class BlueprintRepairSession {
     public static final int DEFAULT_MAX_RETRIES = 3;
     /** Ticks without a single target reaching its approved state before a repair gives up (60 s). */
     public static final int DEFAULT_STALL_TICKS = 1200;
+    /**
+     * Distinct kinds of block handed to the builder at once. The builder keeps its items in the nine hotbar slots; with
+     * about ten kinds plus tools it stood on a valid stand holding the wrong item until the stall limit (live run 7),
+     * so placement goes in batches that leave room for an axe, a pickaxe and a throwaway block.
+     */
+    public static final int MAX_KINDS_PER_BATCH = 5;
 
     public record CellObservation(boolean loaded, String block, Map<String, String> properties) {
         public CellObservation {
@@ -694,6 +700,7 @@ public final class BlueprintRepairSession {
         }
 
         if (!placeReady.isEmpty()) {
+            placeReady = batchByKind(placeReady);
             boolean unfinished = !lastPlaceStart.containsAll(placeReady);
             if (needsBuilderRestart || (unfinished && builderActive && !builderPaused)) {
                 return startBuilder(placeReady, replace);
@@ -755,6 +762,32 @@ public final class BlueprintRepairSession {
 
         // Only waiting cells are left (derived cells, or cells behind a prerequisite that is still being placed).
         return Action.NONE;
+    }
+
+    /**
+     * At most {@link #MAX_KINDS_PER_BATCH} kinds of block, keeping the kinds of the running batch first so the builder
+     * is not restarted while it still works on them; the next kinds follow once a batch is confirmed or failed.
+     */
+    Set<Long> batchByKind(Set<Long> ready) {
+        Set<String> kinds = new LinkedHashSet<>();
+        for (Long key : ready) {
+            if (lastPlaceStart.contains(key)) {
+                kinds.add(targets.get(key).cell.block());
+            }
+        }
+        for (Long key : ready) {
+            if (kinds.size() >= MAX_KINDS_PER_BATCH) {
+                break;
+            }
+            kinds.add(targets.get(key).cell.block());
+        }
+        Set<Long> batch = new LinkedHashSet<>();
+        for (Long key : ready) {
+            if (kinds.contains(targets.get(key).cell.block())) {
+                batch.add(key);
+            }
+        }
+        return batch;
     }
 
     private Action startBuilder(Set<Long> cells, Set<Long> replace) {

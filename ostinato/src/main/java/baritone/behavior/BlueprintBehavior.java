@@ -81,6 +81,8 @@ public final class BlueprintBehavior extends Behavior implements Helper {
     private long lastFileSize = -1;
     private Blueprint current;
     private BlueprintRepairSession repairSession;
+    private final Map<Long, Integer> liveAdjustTries = new java.util.HashMap<>(); // Ostinato: right-clicks per cell in a live build
+    private Boolean savedAllowInventory; // Ostinato: allowInventory before the repair turned it on, or null
     private BlueprintRepairSession.Comparison lastComparison;
     private int tick;
     private String note = "";
@@ -116,6 +118,7 @@ public final class BlueprintBehavior extends Behavior implements Helper {
         repairSession = null;
         lastComparison = null;
         lastStatusWritten = null;
+        liveAdjustTries.clear();
         leased = false;
         leaseMissingSince = -1;
         generation++;
@@ -351,6 +354,7 @@ public final class BlueprintBehavior extends Behavior implements Helper {
 
     /** Puts back the guard that was there before a baseline repair; idempotent, and leaves a newer guard alone. */
     private void releaseGuard() {
+        restoreAllowInventory();
         tracker = null;
         cleaning = false;
         cleanupCells = List.of();
@@ -365,7 +369,27 @@ public final class BlueprintBehavior extends Behavior implements Helper {
         previousGuard = null;
     }
 
+    /**
+     * Ostinato: the builder only swaps items up from the main inventory with {@code allowInventory}; a repair of more
+     * kinds than the hotbar holds stalls without it, so the repair turns it on and puts the old value back when it ends.
+     */
+    private void enableAllowInventory() {
+        if (savedAllowInventory == null && !Baritone.settings().allowInventory.value) {
+            savedAllowInventory = Boolean.FALSE;
+            Baritone.settings().allowInventory.value = true;
+            logDirect("blueprint: allowInventory on for the repair (restored when it ends)");
+        }
+    }
+
+    private void restoreAllowInventory() {
+        if (savedAllowInventory != null) {
+            Baritone.settings().allowInventory.value = savedAllowInventory;
+            savedAllowInventory = null;
+        }
+    }
+
     private String beginRepair(String targetName, Blueprint bp, Set<Long> requestedKeys, boolean wrongStateOnly) {
+        enableAllowInventory();
         repairProgress = -1;
         repairProgressTick = tick;
         BlueprintRepairSession.WorldReader reader = worldReader();
@@ -611,6 +635,10 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             note = "done";
         } else if (building) {
             note = BlueprintRepairSession.summaryNote(cmp, true, null);
+        } else if (baritone.getBlueprintAdjustProcess().isActive()) {
+            note = "adjusting";
+        } else if (startLiveAdjust(b, cmp)) {
+            note = "adjusting";
         } else if (hasActionable && System.currentTimeMillis() - restartedMs > 10_000) {
             // Ostinato: the builder gave up or was taken over (a command, combat); pick the rest up again, at most
             // every 10 s so a build that cannot go on (no blocks) does not restart every second.
@@ -716,6 +744,41 @@ public final class BlueprintBehavior extends Behavior implements Helper {
 
     private BlueprintRepairSession.Comparison compareWorld(Blueprint b) {
         return BlueprintRepairSession.compare(b, worldReader(), BlueprintStateHelper::validateAgainstRegistry);
+    }
+
+    /**
+     * Ostinato: a live build places blocks but the builder cannot right-click; cells whose block and placement are
+     * right but whose repeater delay, comparator mode or open flag differ go to the adjuster, at most
+     * {@link BlueprintRepairSession#DEFAULT_MAX_RETRIES} times per cell so a cell that will not turn cannot loop.
+     */
+    private boolean startLiveAdjust(Blueprint b, BlueprintRepairSession.Comparison cmp) {
+        BlueprintRepairSession.WorldReader reader = worldReader();
+        Set<Long> keys = new java.util.LinkedHashSet<>();
+        Set<Long> wrong = new java.util.HashSet<>();
+        for (Blueprint.Discrepancy d : cmp.discrepancies()) {
+            if (d.kind() != Blueprint.DiscrepancyKind.WRONG_STATE) {
+                continue;
+            }
+            long key = Blueprint.cellKey(d.x(), d.y(), d.z());
+            wrong.add(key);
+            Blueprint.Cell c = b.at(d.x(), d.y(), d.z());
+            if (c == null || liveAdjustTries.getOrDefault(key, 0) >= BlueprintRepairSession.DEFAULT_MAX_RETRIES) {
+                continue;
+            }
+            BlueprintRepairSession.CellObservation obs = reader.read(d.x(), d.y(), d.z());
+            if (BlockStateSpec.need(c.block(), c.properties(), obs.block(), obs.properties()) == BlockStateSpec.Need.ADJUST) {
+                keys.add(key);
+            }
+        }
+        liveAdjustTries.keySet().retainAll(wrong); // a cell that came right (or was edited away) starts over
+        if (keys.isEmpty()) {
+            return false;
+        }
+        for (Long key : keys) {
+            liveAdjustTries.merge(key, 1, Integer::sum);
+        }
+        startAdjust(b, keys);
+        return baritone.getBlueprintAdjustProcess().isActive();
     }
 
     private static boolean hasActionableDiscrepancy(BlueprintRepairSession.Comparison cmp) {
