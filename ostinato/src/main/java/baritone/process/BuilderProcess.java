@@ -90,6 +90,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private final java.util.Set<BlockPos> badStands = new java.util.HashSet<>(); // Ostinato: stands ruled out for this build
     private BlockPos idleStand;
     private int idleStandTicks;
+    private int pickupTicks;
+    private BlockPos lastPickup;
 
 
     private static final Set<Property<?>> ORIENTATION_PROPS =
@@ -205,6 +207,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         this.blueprintSource = schematic instanceof BlueprintStateHelper.BlueprintSchematic bp ? bp : null;
         this.badStands.clear();
         this.idleStandTicks = 0;
+        this.pickupTicks = 0;
+        this.lastPickup = null;
         this.realSchematic = null;
         boolean buildingSelectionSchematic = schematic instanceof SelectionSchematic;
         if (!Baritone.settings().buildSubstitutes.value.isEmpty()) {
@@ -1395,12 +1399,26 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
 
         Goal goal = assemble(bcc, approxPlaceable.subList(0, 9));
         if (goal == null) {
-            goal = assemble(bcc, approxPlaceable, true); // we're far away, so assume that we have our whole inventory to recalculate placeable properly
+            BlockPos neededDrop = blueprintSchematic() != null && pickupTicks < 400 ? neededDropNearby(bcc) : null;
+            goal = assemble(bcc, approxPlaceable, neededDrop == null); // we're far away, so assume that we have our whole inventory to recalculate placeable properly
             if (goal == null) {
                 if (Baritone.settings().skipFailedLayers.value && Baritone.settings().buildInLayers.value && layer * Baritone.settings().layerHeight.value < realSchematic.heightY()) {
                     logDirect("Skipping layer that I cannot construct! Layer #" + layer);
                     layer++;
                     return onTick(calcFailed, isSafeToCancel, recursions + 1);
+                }
+                // Ostinato: wave 2 run 15. A blueprint repair breaks wrong blocks, and the drop lies where it fell;
+                // a kit of two ran out. Before giving up for missing materials, walk over a needed item on the ground.
+                if (blueprintSchematic() != null && pickupTicks < 400) { // at most 20 s of walking to drops per build
+                    BlockPos drop = neededDrop;
+                    if (drop != null) {
+                        pickupTicks++;
+                        if (!drop.equals(lastPickup)) {
+                            lastPickup = drop;
+                            logDirect("blueprint: picking up a dropped item at " + drop.toShortString());
+                        }
+                        return new PathingCommand(new GoalBlock(drop), PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH);
+                    }
                 }
                 // Ostinato: run136. After a failed dig-face approach the builder found no goal, paused silently and sat
                 // 5+ min (no log, tenorclef idle). While incorrect blocks remain, walk up to the nearest one instead.
@@ -1430,6 +1448,36 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         assembleNullRetries = 0; // Ostinato: run136
         updateMovement();
         return new PathingCommandContext(goal, PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH, bcc);
+    }
+
+    /** The nearest item on the ground within 16 blocks that places a block some still-empty cell needs, or null. */
+    private BlockPos neededDropNearby(BuilderCalculationContext bcc) {
+        java.util.Set<Block> needed = new java.util.HashSet<>();
+        for (BetterBlockPos p : incorrectPositions) {
+            BlockState here = bcc.bsi.get0(p.x, p.y, p.z);
+            if (here.getBlock() instanceof AirBlock) {
+                BlockState want = bcc.getSchematic(p.x, p.y, p.z, here);
+                if (want != null) {
+                    needed.add(want.getBlock());
+                }
+            }
+        }
+        if (needed.isEmpty()) {
+            return null;
+        }
+        BlockPos best = null;
+        double bd = Double.MAX_VALUE;
+        for (net.minecraft.world.entity.item.ItemEntity e : ctx.world().getEntitiesOfClass(
+                net.minecraft.world.entity.item.ItemEntity.class, ctx.entity().getBoundingBox().inflate(16))) {
+            if (e.getItem().getItem() instanceof BlockItem bi && needed.contains(bi.getBlock())) {
+                double d = e.distanceToSqr(ctx.entity());
+                if (d < bd) {
+                    bd = d;
+                    best = e.blockPosition();
+                }
+            }
+        }
+        return best;
     }
 
     private void updateMovement() {

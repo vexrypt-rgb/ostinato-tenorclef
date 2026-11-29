@@ -451,7 +451,7 @@ public final class BlueprintStateLiveTest implements AbstractGameEventListener {
                     new ItemStack(Items.DIAMOND_AXE), new ItemStack(Items.DIAMOND_PICKAXE),
                     new ItemStack(Items.OAK_DOOR, 2), new ItemStack(Items.SPRUCE_DOOR, 2), new ItemStack(Items.CHEST, 3),
                     new ItemStack(Items.OAK_STAIRS, 2), new ItemStack(Items.PISTON, 2), new ItemStack(Items.OBSERVER, 2),
-                    new ItemStack(Items.STONE_BRICKS, 32), new ItemStack(Items.OAK_TRAPDOOR, 2), new ItemStack(Items.STICKY_PISTON, 2),
+                    new ItemStack(Items.STONE_BRICKS, 32), new ItemStack(Items.OAK_TRAPDOOR, 2), // no sticky piston: the bot must pick up the one it breaks
                     new ItemStack(Items.REPEATER, 3), new ItemStack(Items.COMPARATOR, 2), new ItemStack(Items.LEVER, 2),
                     new ItemStack(Items.STONE_BUTTON, 2), new ItemStack(Items.FURNACE, 2), new ItemStack(Items.HOPPER, 2),
                     new ItemStack(Items.OAK_FENCE, 3), new ItemStack(Items.GLASS_PANE, 2), new ItemStack(Items.COBBLESTONE, 32),
