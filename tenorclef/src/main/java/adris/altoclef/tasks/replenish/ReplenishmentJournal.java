@@ -35,7 +35,9 @@ public final class ReplenishmentJournal {
             int consecutiveShortages,
             int consecutiveFailures,
             String lastReport,
-            ReplenishmentMetrics.Snapshot metrics) {
+            ReplenishmentMetrics.Snapshot metrics,
+            int acquiredTotal,
+            int acquireRequest) {
     }
 
     public interface Store {
@@ -107,7 +109,13 @@ public final class ReplenishmentJournal {
                         getInt(props, "m.completedRefills", 0),
                         getInt(props, "m.shortageReports", 0),
                         getInt(props, "m.interruptRecoveries", 0),
-                        getInt(props, "m.failedAttempts", 0));
+                        getInt(props, "m.failedAttempts", 0),
+                        getInt(props, "m.craftOperations", 0),
+                        getInt(props, "m.itemsCrafted", 0),
+                        getInt(props, "m.peerCovered", 0),
+                        getInt(props, "m.duplicateTravel", 0),
+                        getInt(props, "m.staleClaimsExpired", 0),
+                        getInt(props, "m.acquisitionShortages", 0));
                 return Optional.of(new Entry(
                         storedKey,
                         getLong(props, "orderId", 0L),
@@ -126,7 +134,9 @@ public final class ReplenishmentJournal {
                         getInt(props, "consecutiveShortages", 0),
                         getInt(props, "consecutiveFailures", 0),
                         props.getProperty("lastReport", ""),
-                        metrics));
+                        metrics,
+                        getInt(props, "acquiredTotal", 0),
+                        getInt(props, "acquireRequest", 0)));
             } catch (IOException | RuntimeException e) {
                 return Optional.empty();
             }
@@ -158,8 +168,16 @@ public final class ReplenishmentJournal {
                 props.setProperty("consecutiveShortages", Integer.toString(e.consecutiveShortages()));
                 props.setProperty("consecutiveFailures", Integer.toString(e.consecutiveFailures()));
                 props.setProperty("lastReport", e.lastReport() == null ? "" : e.lastReport());
+                props.setProperty("acquiredTotal", Integer.toString(e.acquiredTotal()));
+                props.setProperty("acquireRequest", Integer.toString(e.acquireRequest()));
                 ReplenishmentMetrics.Snapshot m = e.metrics();
                 if (m != null) {
+                    props.setProperty("m.craftOperations", Integer.toString(m.craftOperations()));
+                    props.setProperty("m.itemsCrafted", Integer.toString(m.itemsCrafted()));
+                    props.setProperty("m.peerCovered", Integer.toString(m.peerCovered()));
+                    props.setProperty("m.duplicateTravel", Integer.toString(m.duplicateTravel()));
+                    props.setProperty("m.staleClaimsExpired", Integer.toString(m.staleClaimsExpired()));
+                    props.setProperty("m.acquisitionShortages", Integer.toString(m.acquisitionShortages()));
                     props.setProperty("m.destChecks", Integer.toString(m.destChecks()));
                     props.setProperty("m.destOpens", Integer.toString(m.destOpens()));
                     props.setProperty("m.sourceOpens", Integer.toString(m.sourceOpens()));

@@ -1,5 +1,16 @@
 # Unreleased
 
+- **`@replenish ... craft=<cap>`, multi-courier worksite replenishment** (26.3): several couriers may run the same
+  rule (or rules sharing a home chest). They share a claim ledger (`CourierClaimLedger`, default
+  `~/.tenorclef/courier-claims.txt`, override `-Dtenorclef.courier.ledger=<file>`), so the deficit is fetched once,
+  nothing is delivered twice and the source reserve is never promised twice. A courier that stops heartbeating or stops
+  making progress loses its reservation after 15 s / 90 s and a peer covers the freshly verified deficit. When the home
+  chest cannot cover the deficit above its reserve, `craft=<cap>` lets the courier craft only the shortfall through the
+  normal catalogue crafting path from inventory plus dropped items in reach (never from the source or destination
+  chest); the cap is a lifetime budget for the rule. Missing inputs are reported exactly (`missing 13 coal, 14 stick`)
+  and the courier backs off. Cost metrics add crafts, peer-covered orders, duplicate travel and stale claims expired.
+  Live fixture: `@test worksite_replenish_v2_fixture_exit`.
+
 - **`@swarm survey`** (26.3): scouts that joined a leader survey a marked area. The area is cut into bounded regions handed out
   through the normal swarm assignment path; each scout reports the chunks its own client loaded in the survey's dimension; the
   leader merges them and shows claimed / observed / unknown / unreachable exactly (`@swarm survey status`). A scout that

@@ -33,6 +33,17 @@ class ReplenishCommandParserTest {
     }
 
     @Test
+    void parsesCraftBudgetForShortageFulfilment() {
+        ReplenishCommandParser.ParsedCommand cmd = ReplenishCommandParser.parse(
+                "torch from home to quarry below 32 target 64 reserve 16 craft=64");
+        assertEquals(64, cmd.rule().acquireCap());
+        assertEquals(0, ReplenishCommandParser.parse("torch from home to quarry below 32 target 64 reserve 16")
+                .rule().acquireCap(), "crafting is opt-in");
+        assertThrows(IllegalArgumentException.class, () -> ReplenishCommandParser.parse(
+                "torch from home to quarry below 32 target 64 reserve 16 craft=-1"));
+    }
+
+    @Test
     void parsesChestRegistrationAndControlSubcommands() {
         ReplenishCommandParser.ParsedCommand reg = ReplenishCommandParser.parse("chest home 10 64 -5");
         assertEquals(ReplenishCommandParser.Action.REGISTER_CHEST, reg.action());
