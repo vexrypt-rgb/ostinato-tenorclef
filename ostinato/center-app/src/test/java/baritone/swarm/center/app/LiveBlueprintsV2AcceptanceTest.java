@@ -67,7 +67,7 @@ public class LiveBlueprintsV2AcceptanceTest {
         cells.add(new OstSchematic.Cell(1, 1, 3, "chest[facing=north,type=left,waterlogged=false]"));
         cells.add(new OstSchematic.Cell(2, 1, 3, "chest[facing=north,type=right,waterlogged=false]"));
         // corner stairs
-        cells.add(new OstSchematic.Cell(4, 1, 3, "oak_stairs[facing=north,half=bottom,shape=inner_left,waterlogged=false]"));
+        cells.add(new OstSchematic.Cell(4, 1, 3, "oak_stairs[facing=north,half=bottom,shape=inner_right,waterlogged=false]"));
         cells.add(new OstSchematic.Cell(4, 1, 4, "oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"));
         // pistons and observer
         cells.add(new OstSchematic.Cell(1, 1, 5, "piston[extended=false,facing=up]"));
@@ -83,7 +83,7 @@ public class LiveBlueprintsV2AcceptanceTest {
         cells.add(new OstSchematic.Cell(6, 1, 6, "furnace[facing=south,lit=true]"));
         cells.add(new OstSchematic.Cell(5, 1, 6, "hopper[enabled=true,facing=down]"));
         // connected blocks
-        cells.add(new OstSchematic.Cell(0, 1, 2, "oak_fence[east=false,north=true,south=true,waterlogged=false,west=false]"));
+        cells.add(new OstSchematic.Cell(0, 1, 2, "oak_fence[east=false,north=false,south=true,waterlogged=false,west=false]"));
         cells.add(new OstSchematic.Cell(0, 1, 3, "oak_fence[east=false,north=true,south=true,waterlogged=false,west=false]"));
         cells.add(new OstSchematic.Cell(0, 1, 4, "oak_fence[east=false,north=true,south=false,waterlogged=false,west=false]"));
         cells.add(new OstSchematic.Cell(0, 1, 6, "glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]"));
@@ -442,7 +442,7 @@ public class LiveBlueprintsV2AcceptanceTest {
         assertEquals("oak_door[facing=south,half=lower,hinge=left,open=false,powered=false]", reloaded.at(OX + 1, OY + 1, OZ).spec());
         assertEquals("repeater[delay=3,facing=east,locked=false,powered=false]", reloaded.at(OX + 5, OY + 1, OZ + 3).spec());
         assertEquals("chest[facing=north,type=left,waterlogged=false]", reloaded.at(OX + 1, OY + 1, OZ + 3).spec());
-        assertEquals("oak_stairs[facing=north,half=bottom,shape=inner_left,waterlogged=false]", reloaded.at(OX + 4, OY + 1, OZ + 3).spec());
+        assertEquals("oak_stairs[facing=north,half=bottom,shape=inner_right,waterlogged=false]", reloaded.at(OX + 4, OY + 1, OZ + 3).spec());
         assertEquals("furnace[facing=south,lit=true]", reloaded.at(OX + 6, OY + 1, OZ + 6).spec());
         // the saved file is the same canonical text a second save produces
         assertEquals(reloaded.write(), Blueprint.read("room", reloaded.write()).write());
@@ -518,7 +518,7 @@ public class LiveBlueprintsV2AcceptanceTest {
         assertEquals("right", world.read(OX + 2, OY + 1, OZ + 3).properties().get("type"));
         assertEquals("south", world.read(OX + 1, OY + 1, OZ).properties().get("facing"));
         assertEquals("right", world.read(OX + 3, OY + 1, OZ).properties().get("hinge"));
-        assertEquals("inner_left", world.read(OX + 4, OY + 1, OZ + 3).properties().get("shape"));
+        assertEquals("inner_right", world.read(OX + 4, OY + 1, OZ + 3).properties().get("shape"));
 
         Files.writeString(statusFile, Blueprint.writeStatus(reloaded.version(), BlueprintRepairSession.compare(reloaded, world::read).matched(),
                 reloaded.size(), "done", List.of()));

@@ -198,6 +198,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
         this.name = name;
         this.schematic = schematic;
+        this.blueprintSource = schematic instanceof BlueprintStateHelper.BlueprintSchematic bp ? bp : null;
         this.realSchematic = null;
         boolean buildingSelectionSchematic = schematic instanceof SelectionSchematic;
         if (!Baritone.settings().buildSubstitutes.value.isEmpty()) {
@@ -1948,8 +1949,11 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
 
     /** Ostinato: the live blueprint schematic being built, or null for any other build. */
     private BlueprintStateHelper.BlueprintSchematic blueprintSchematic() {
-        return schematic instanceof BlueprintStateHelper.BlueprintSchematic bs ? bs : null;
+        // build() wraps what it is given (mask, mirror, rotation), so the schematic it was given is remembered separately
+        return schematic == null ? null : blueprintSource;
     }
+
+    private BlueprintStateHelper.BlueprintSchematic blueprintSource;
 
     /**
      * Ostinato: does the state an ordinary click would produce satisfy {@code desired} at {@code target}? A live

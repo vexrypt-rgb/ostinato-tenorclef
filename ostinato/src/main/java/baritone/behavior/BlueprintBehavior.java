@@ -140,10 +140,14 @@ public final class BlueprintBehavior extends Behavior implements Helper {
             bp = bp.part(part);
         }
         BlueprintRepairSession.Comparison cmp = compareWorld(bp);
-        lastComparison = cmp;
-        placed = cmp.matched().size();
-        note = BlueprintRepairSession.summaryNote(cmp, baritone.getBuilderProcess().isActive(), repairSession);
-        writeStatusFile(targetName, bp, cmp, note, repairSession);
+        // a repair of another blueprint says nothing about this one
+        BlueprintRepairSession own = repairSession != null && targetName.equals(repairSession.blueprintName()) ? repairSession : null;
+        if (targetName.equals(watching)) {
+            lastComparison = cmp;
+            placed = cmp.matched().size();
+        }
+        note = BlueprintRepairSession.summaryNote(cmp, baritone.getBuilderProcess().isActive(), own);
+        writeStatusFile(targetName, bp, cmp, note, own);
         StringBuilder sb = new StringBuilder();
         sb.append(targetName).append(" v").append(bp.version()).append(": ")
                 .append(cmp.matched().size()).append('/').append(bp.size()).append(" matched");

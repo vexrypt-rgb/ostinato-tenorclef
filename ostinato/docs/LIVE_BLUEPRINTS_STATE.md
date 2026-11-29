@@ -1,0 +1,62 @@
+# Live blueprints: block states (wave 2)
+
+A blueprint cell is a block name plus optional explicit state, `oak_door[facing=south,half=lower,hinge=left,open=false]`.
+A name-only cell (`oak_door`) still matches any state of that block, and Phase 2.1 files (logs, slabs, stairs) load and
+verify exactly as before. The model lives in `BlockStateSpec` (pure JDK, shared with the command center); the bot
+(`BlueprintRepairSession`, `BlueprintBehavior`, `BlueprintAdjustProcess`) only uses client-visible state and ordinary
+clicks.
+
+## Property kinds
+
+| Kind | What it is | What the bot does |
+|---|---|---|
+| placement | fixed when the block is placed: log axis, slab type, facing, half, hinge, lever/button face | breaks and places again, aiming so vanilla produces that state |
+| adjust | changed after placement by a right-click: repeater `delay`, comparator `mode`, door / trapdoor / gate `open` | walks up, aims, right-clicks, rereads after every click |
+| derived | computed by the game from neighbours: stair `shape`, wall / fence / pane connections, gate `in_wall`, double-chest `type` | waits until the neighbours match, then judges; never places for it |
+| dynamic | runtime state: `powered`, `lit`, `triggered`, `extended`, `locked`, `enabled`, barrel `open`, iron door `open` | kept in the file, never compared, never repaired |
+
+Because dynamic state is ignored, a running circuit cannot start a repair loop. Everything else is compared.
+
+## Families
+
+Logs / pillars, slabs, stairs (straight and corner), doors, trapdoors, fence gates, chests (single and double), barrels,
+furnaces / blast furnaces / smokers, hoppers, dispensers / droppers, pistons, observers, repeaters, comparators, levers,
+buttons, walls, fences, panes / bars. Dry blocks only: `waterlogged=true` is unsupported.
+
+## Still unresolved on purpose
+
+An unknown property or value (`repeater[delay=7]`), a block with no state model (`oak_sign[rotation=3]`), a wet block,
+an upper door half without a lower half below it, a double-chest half without its other half. These show as
+`UNSUPPORTED` in verify, in the status file and in the editor, are never built, and are never counted as placed.
+
+## Repair order
+
+1. Cells wait for the cell they stand on or hang from (repeater, comparator, door, lever, button).
+2. Placement first (the builder, support first); the upper door half is placed with the lower half.
+3. Then right-click adjustments.
+4. Derived state is read last, after its neighbours settle. Two unmerged single chests are broken and placed again once.
+5. Every cell must read right for 5 ticks; at the end every confirmed cell is read once more, so a neighbour update that
+   undid one is repaired instead of reported as success.
+6. Retries are bounded per cell, a repair that makes no progress for 60 s gives up, `#blueprint stop` cancels, and a
+   live edit of the blueprint file drops or rewrites the affected pending targets at once.
+
+`#blueprint live` places; `#blueprint repair` (or the editor's Repair button) is what adjusts delays, modes and `open`.
+
+## Requirements and known limits
+
+- `#set allowInventory true` when the repair needs more kinds of block than the hotbar holds; the builder only swaps
+  items up from the inventory with that setting on (it is off by default and the repair does not change it).
+- The builder's nine-slot hotbar management is the practical ceiling: in a live run with about ten distinct kinds of block
+  that all had to be placed again plus two tools, the bot stood on a valid stand holding the wrong item until the 60 s
+  no-progress limit failed the rest. Cells that only need a right-click or are merely neighbour-derived are not affected.
+- Carry an axe / pickaxe in the hotbar; hand-breaking a furnace takes about 17 s and a stall-breaker has to finish it.
+- Orientation relies on the exact vanilla `getStateForPlacement` run at the aim and sneak state the builder will use, so a
+  cell is only placed from a stand where that state comes out right (a door's facing and hinge, a chest's merge, a
+  piston's or observer's facing).
+
+## Live fixture
+
+`scripts/blueprinttest-launch.ps1 -tag <tag>` runs `BlueprintStateLiveTest` on the real 26.3 client: a contraption room
+with 13 wrong cells (a live edit lands mid-repair) and a running observer clock, then the legacy / Phase 2.1 /
+unsupported cases, all judged from the integrated server's own block states. Results:
+`fabric/run/client/bpstate-result.txt`. `-Dostinato.blueprinttest.only=main,legacy,odd` picks the cases.

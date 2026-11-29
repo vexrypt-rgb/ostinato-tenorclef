@@ -470,9 +470,17 @@ public final class BlueprintStateHelper {
                         }
                         if (sim) {
                             Rotation aim = RotationUtils.calcRotationFromVec3d(eye, cand.point, new Rotation(0, 0));
-                            BlockState got = simulatePlacement(ctx.world(), ctx.player(), block, hit,
-                                    aim.getYaw(), aim.getPitch(), true);
-                            if (got == null || !simulated.test(got)) {
+                            // the state must hold with the aim a few degrees off, or a stand on a facing boundary flips
+                            boolean robust = true;
+                            for (float[] d : new float[][]{{0, 0}, {4, 0}, {-4, 0}, {0, 4}, {0, -4}}) {
+                                BlockState got = simulatePlacement(ctx.world(), ctx.player(), block, hit,
+                                        aim.getYaw() + d[0], Mth.clamp(aim.getPitch() + d[1], -90f, 90f), true);
+                                if (got == null || !simulated.test(got)) {
+                                    robust = false;
+                                    break;
+                                }
+                            }
+                            if (!robust) {
                                 continue;
                             }
                         }
