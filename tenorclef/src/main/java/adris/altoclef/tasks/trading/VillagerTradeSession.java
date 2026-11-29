@@ -259,6 +259,11 @@ public final class VillagerTradeSession {
         return openAttempts <= maxOpenAttempts;
     }
 
+    /** Open attempts are budgeted per merchant visit (survey visits many merchants), not per order. */
+    public void resetOpenAttempts() {
+        openAttempts = 0;
+    }
+
     public boolean recordSelectAttempt() {
         selectAttempts++;
         return selectAttempts <= maxSelectAttempts;

@@ -874,7 +874,7 @@ public class TaskCatalogue {
     }
 
     public static ResourceTask getItemTask(ItemTarget target) {
-        if (target != null && (target.hasStackFilter() || target.hasEmeraldCap() || target.hasPreferredMerchant())) {
+        if (target != null && (target.hasStackFilter() || target.hasEmeraldCap() || target.hasPreferredMerchant() || target.hasTradeOptions())) {
             return new TradeWithVillagerTask(target);
         }
         if (target.isCatalogueItem()) {

@@ -4,7 +4,10 @@ import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
 import adris.altoclef.headless.BotClientBridge;
 import adris.altoclef.tasks.ResourceTask;
+import adris.altoclef.tasks.construction.DestroyBlockTask;
+import adris.altoclef.tasks.construction.PlaceBlockTask;
 import adris.altoclef.tasks.movement.GetToEntityTask;
+import adris.altoclef.tasks.movement.PickupDroppedItemTask;
 import adris.altoclef.tasksystem.FailureReason;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.ItemComponentReader;
@@ -25,8 +28,10 @@ import net.minecraft.item.Items;
 import net.minecraft.screen.MerchantScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +39,13 @@ import java.util.Optional;
 
 /**
  * Acquires an exact item (including enchantment/component requirements and an optional total
- * emerald budget cap) from a known accessible villager using ordinary player actions only.
+ * emerald budget cap) from villagers using ordinary player actions only.
+ * <p>
+ * Wave 2: the task surveys reachable merchants within {@link VillagerTradeOptions#searchRadius()}, lets
+ * {@link VillagerTradePlanner} pick the cheapest eligible one, optionally waits (bounded, no polling) for a
+ * sold-out best merchant to restock, and - only when the order opts in with {@code reroll=<n>} - breaks and
+ * replaces the lectern of an unlocked novice librarian to regenerate its offers. Every purchase still goes
+ * through the Phase 1.1 reconcile / live recheck / single-click commit path below.
  * <p>
  * Key safety invariants:
  * <ul>
@@ -65,7 +76,26 @@ public class TradeWithVillagerTask extends ResourceTask {
     private final TimerGame interactCooldown = new TimerGame(0.4);
     private final TimerGame slotActionTimer = new TimerGame(0.15);
 
-    private MerchantEntity lockedMerchant = null;
+    private enum Phase { DECIDE, INSPECT, TRADE, WAIT, REROLL, RESTORE }
+
+    private static final long RESTORE_TIMEOUT_TICKS = 2400L;
+
+    private final VillagerTradePlanner planner;
+    private Phase phase = Phase.DECIDE;
+    private String activeMerchantId = null;
+    private String screenMerchantId = null;
+    private long wakeTick = -1L;
+
+    private LecternRerollCycle cycle = null;
+    private BlockPos rerollLecternPos = null;
+    private boolean cycleResumePending = false;
+    private boolean rerollGuardsActive = false;
+    private Task rerollSubTask = null;
+    private LecternRerollCycle.Command rerollSubTaskCommand = null;
+
+    private WorkstationRestoreLedger.Entry restoreEntry = null;
+    private long restoreStartTick = -1L;
+
     private TradeOfferSnapshot plannedOffer = null;
     private long openSentTick = -1L;
     private long screenOpenedTick = -1L;
@@ -92,8 +122,10 @@ public class TradeWithVillagerTask extends ResourceTask {
                 spec,
                 target.getTargetCount(),
                 target.getMaxEmeraldCost(),
-                target.getPreferredMerchantId());
+                target.getPreferredMerchantId(),
+                target.getTradeOptions());
         this.session = new VillagerTradeSession(request);
+        this.planner = new VillagerTradePlanner(request, this::resolveRerollVerdict);
     }
 
     public VillagerTradeRequest getRequest() {
@@ -102,6 +134,11 @@ public class TradeWithVillagerTask extends ResourceTask {
 
     public VillagerTradeOutcome getOutcome() {
         return session.outcome();
+    }
+
+    /** Exposed for tests and diagnostics: the multi-merchant survey/selection state. */
+    public VillagerTradePlanner getPlanner() {
+        return planner;
     }
 
     /** Exposed for tests and diagnostics: returns the persistent order/reconciliation ledger. */
@@ -155,6 +192,12 @@ public class TradeWithVillagerTask extends ResourceTask {
         screenOpenedTick = -1L;
         selectSentTick = -1L;
         reEvaluateCount = 0;
+        screenMerchantId = null;
+        rerollSubTask = null;
+        rerollSubTaskCommand = null;
+        if (cycle != null && !cycle.isTerminal()) {
+            cycleResumePending = true;
+        }
         interactCooldown.forceElapse();
         slotActionTimer.forceElapse();
     }
@@ -175,18 +218,33 @@ public class TradeWithVillagerTask extends ResourceTask {
         if (mod != null && !behaviourPushed) {
             mod.getBehaviour().push();
             behaviourPushed = true;
-            mod.getBehaviour().addProtectedItems(Items.EMERALD, Items.BOOK, Items.ENCHANTED_BOOK);
+            mod.getBehaviour().addProtectedItems(Items.EMERALD, Items.BOOK, Items.ENCHANTED_BOOK, Items.LECTERN);
             mod.getBehaviour().addProtectedItems(target.getMatches());
         }
         resetTransientInteractionState();
         if (mod != null && mod.getPlayer() != null) {
             session.initBaselineIfNeeded(snapshotInventory(mod, null));
+            if (restoreEntry == null && cycle == null) {
+                // A previous order was cancelled mid-reroll: put the lectern back before doing anything else.
+                for (WorkstationRestoreLedger.Entry entry : WorkstationRestoreLedger.pendingFor(VillagerWorld.worldKey(mod))) {
+                    restoreEntry = entry;
+                    restoreStartTick = -1L;
+                    phase = Phase.RESTORE;
+                    Debug.logMessage("VillagerTrade: restoring lectern removed by an earlier cancelled reroll at "
+                            + entry.x() + "," + entry.y() + "," + entry.z());
+                    break;
+                }
+            }
         }
     }
 
     @Override
     protected void onStop(Task interruptTask) {
         AltoClef mod = AltoClef.getInstance();
+        if (rerollGuardsActive && mod != null) {
+            mod.getBehaviour().pop();
+            rerollGuardsActive = false;
+        }
         if (behaviourPushed && mod != null) {
             mod.getBehaviour().pop();
             behaviourPushed = false;
@@ -198,6 +256,12 @@ public class TradeWithVillagerTask extends ResourceTask {
             TradeInventorySnapshot snap = (mod != null && mod.getPlayer() != null)
                     ? snapshotInventory(mod, null) : null;
             session.markCancelled(snap, "cancelled by stop/interrupt");
+            if (cycle != null && !cycle.isTerminal() && rerollLecternPos != null) {
+                Debug.logWarning("VillagerTrade cancelled mid-reroll (phase " + cycle.phase() + "): lectern at "
+                        + rerollLecternPos.toShortString() + (cycle.lecternWasBroken()
+                        ? " is removed and held in the inventory; the next villager order restores it first"
+                        : " was never broken"));
+            }
         }
     }
 
@@ -218,6 +282,7 @@ public class TradeWithVillagerTask extends ResourceTask {
             screenOpenedTick = -1L;
             plannedOffer = null;
             selectSentTick = -1L;
+            screenMerchantId = null;
         } else if (screenOpenedTick < 0) {
             screenOpenedTick = tick;
         }
@@ -262,7 +327,11 @@ public class TradeWithVillagerTask extends ResourceTask {
                 plannedOffer = null;
                 selectSentTick = -1L;
                 session.resetSelectAttempts();
-                // Continue into next purchase below.
+                if (activeMerchantId != null) {
+                    // The purchase changed this merchant's stock and XP: look at it again before buying more.
+                    planner.recordTradeSucceeded(activeMerchantId);
+                    phase = Phase.INSPECT;
+                }
             }
             case RETRY_NO_EFFECT -> {
                 Debug.logWarning("VillagerTrade retry: " + rec.detail());
@@ -278,32 +347,124 @@ public class TradeWithVillagerTask extends ResourceTask {
             }
         }
 
-        // Step 2: If merchant screen is NOT open, locate known accessible villager, approach, and interact.
-        if (merchantHandler == null) {
-            return tickApproachAndOpen(mod, invSnap, tick);
-        }
-
-        // Step 3: Merchant screen IS open — inspect actual offers, select, recheck before commit, and execute.
-        return tickMerchantScreen(mod, merchantHandler, invSnap, tick);
+        return switch (phase) {
+            case RESTORE -> tickRestore(mod, tick);
+            case DECIDE -> tickDecide(mod, invSnap, tick);
+            case WAIT -> tickWait(mod, tick);
+            case REROLL -> tickReroll(mod, invSnap, tick);
+            case INSPECT, TRADE -> tickVisit(mod, merchantHandler, invSnap, tick);
+        };
     }
 
-    private Task tickApproachAndOpen(AltoClef mod, TradeInventorySnapshot invSnap, long tick) {
-        Optional<MerchantEntity> merchantOpt = resolveKnownMerchant(mod);
-        if (merchantOpt.isEmpty()) {
-            session.fail(
-                    VillagerTradeOutcome.Status.VILLAGER_UNAVAILABLE,
-                    FailureReason.TARGET_UNAVAILABLE,
-                    request.hasPreferredMerchant()
-                            ? "villager-unavailable: merchant '" + request.preferredMerchantId() + "' not found or unreachable"
-                            : "villager-unavailable: no accessible villager/merchant found",
-                    invSnap,
-                    -1);
-            return terminateWithSessionFailure();
+    // ---------------------------------------------------------------- survey & decision
+
+    private Task tickDecide(AltoClef mod, TradeInventorySnapshot invSnap, long tick) {
+        closeMerchantScreenIfOpen();
+        refreshSurvey(mod);
+        VillagerTradePlanner.Step step = planner.next(invSnap, session.emeraldsSpent(), tick);
+        switch (step.type()) {
+            case INSPECT -> {
+                beginVisit(step.merchantId(), Phase.INSPECT);
+                setDebugState(step.detail());
+            }
+            case TRADE -> {
+                Debug.logMessage("VillagerTrade: " + step.detail());
+                planner.recordTradeAttempt(step.merchantId());
+                beginVisit(step.merchantId(), Phase.TRADE);
+                setDebugState(step.detail());
+            }
+            case WAIT_RESTOCK -> {
+                if (phase != Phase.WAIT) {
+                    Debug.logMessage("VillagerTrade: " + step.detail());
+                }
+                activeMerchantId = step.merchantId();
+                wakeTick = step.wakeTick();
+                phase = Phase.WAIT;
+            }
+            case REROLL -> {
+                Debug.logMessage("VillagerTrade: " + step.detail());
+                startReroll(mod, step.merchantId(), tick);
+            }
+            case FAIL -> {
+                session.fail(step.failStatus(), step.failReason(), step.detail(), invSnap, step.cheapestSeen());
+                return terminateWithSessionFailure();
+            }
         }
+        return null;
+    }
 
-        MerchantEntity merchant = merchantOpt.get();
-        lockedMerchant = merchant;
+    private void beginVisit(String merchantId, Phase next) {
+        activeMerchantId = merchantId;
+        phase = next;
+        openSentTick = -1L;
+        plannedOffer = null;
+        selectSentTick = -1L;
+        reEvaluateCount = 0;
+        session.resetOpenAttempts();
+        session.resetSelectAttempts();
+    }
 
+    /** Offers every merchant in range (nearest first) to the planner; the planner caps and filters. */
+    private void refreshSurvey(AltoClef mod) {
+        double radius = request.options().searchRadius();
+        double radiusSq = radius * radius;
+        List<MerchantEntity> found = new ArrayList<>();
+        for (Entity entity : BotClientBridge.entities()) {
+            if (entity instanceof MerchantEntity m && m.isAlive() && !m.isBaby()) {
+                if (request.hasPreferredMerchant() && !VillagerWorld.matchesPreferredId(m, request.preferredMerchantId())) {
+                    continue;
+                }
+                if (m.squaredDistanceTo(mod.getPlayer()) <= radiusSq) {
+                    found.add(m);
+                }
+            }
+        }
+        found.sort(Comparator.comparingDouble(m -> m.squaredDistanceTo(mod.getPlayer())));
+        for (MerchantEntity m : found) {
+            MerchantRecord rec = planner.observe(VillagerWorld.id(m), VillagerWorld.label(m),
+                    Math.sqrt(m.squaredDistanceTo(mod.getPlayer())), VillagerWorld.profession(m), VillagerWorld.level(m));
+            if (rec != null && !rec.isInspected() && !mod.getEntityTracker().isEntityReachable(m)) {
+                planner.markUnreachable(rec.id(), "no reachable path");
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- restock wait
+
+    private Task tickWait(AltoClef mod, long tick) {
+        closeMerchantScreenIfOpen();
+        if (tick >= wakeTick) {
+            phase = Phase.DECIDE;
+            return null;
+        }
+        MerchantRecord rec = activeMerchantId != null ? planner.merchant(activeMerchantId) : null;
+        setDebugState("Waiting for " + (rec != null ? rec.label() : "merchant") + " to restock ("
+                + (wakeTick - tick) + " ticks until recheck)");
+        return null;
+    }
+
+    // ---------------------------------------------------------------- visit: approach, open, inspect or trade
+
+    private Task tickVisit(AltoClef mod, MerchantScreenHandler handler, TradeInventorySnapshot invSnap, long tick) {
+        MerchantEntity merchant = VillagerWorld.find(activeMerchantId);
+        if (merchant == null || merchant.isBaby()) {
+            closeMerchantScreenIfOpen();
+            planner.markUnreachable(activeMerchantId, "villager no longer visible");
+            phase = Phase.DECIDE;
+            return null;
+        }
+        if (handler == null) {
+            return tickApproachAndOpen(mod, merchant, invSnap, tick);
+        }
+        if (!activeMerchantId.equals(screenMerchantId)) {
+            // A screen we did not open for this visit (stale or foreign): close and start the visit properly.
+            closeMerchantScreenIfOpen();
+            return null;
+        }
+        return tickMerchantScreen(mod, handler, invSnap, tick);
+    }
+
+    private Task tickApproachAndOpen(AltoClef mod, MerchantEntity merchant, TradeInventorySnapshot invSnap, long tick) {
         if (openSentTick >= 0 && (tick - openSentTick) < OPEN_WAIT_TICKS) {
             setDebugState("Waiting for merchant screen");
             return null;
@@ -337,17 +498,16 @@ public class TradeWithVillagerTask extends ResourceTask {
         }
 
         if (!session.recordOpenAttempt()) {
-            session.fail(
-                    VillagerTradeOutcome.Status.INTERACTION_FAILED,
-                    FailureReason.TIMEOUT,
-                    "failed to open merchant screen after " + (session.openAttempts() - 1) + " attempt(s)",
-                    invSnap,
-                    -1);
-            return terminateWithSessionFailure();
+            String why = "failed to open merchant screen after " + (session.openAttempts() - 1) + " attempt(s)";
+            Debug.logWarning("VillagerTrade: " + VillagerWorld.label(merchant) + ": " + why);
+            planner.markUnreachable(activeMerchantId, why);
+            phase = Phase.DECIDE;
+            return null;
         }
 
         interactCooldown.reset();
         openSentTick = tick;
+        screenMerchantId = activeMerchantId;
         setDebugState("Opening villager merchant screen");
         mod.getController().interactEntity(mod.getPlayer(), merchant, Hand.MAIN_HAND);
         return null;
@@ -365,13 +525,12 @@ public class TradeWithVillagerTask extends ResourceTask {
                 setDebugState("Waiting for villager offers");
                 return null;
             }
-            session.fail(
-                    VillagerTradeOutcome.Status.OFFER_UNAVAILABLE,
-                    FailureReason.TARGET_UNAVAILABLE,
-                    "offer-unavailable: merchant screen opened with no trade offers",
-                    invSnap,
-                    -1);
-            return terminateWithSessionFailure();
+            // A merchant with no offers is a result, not an error: the planner reports it per merchant.
+            return finishVisit(mod, handler, offers, tick, "merchant screen opened with no trade offers");
+        }
+
+        if (phase == Phase.INSPECT) {
+            return finishVisit(mod, handler, offers, tick, "inspected");
         }
 
         // If we haven't selected an offer yet, inspect all offers and choose the best valid one.
@@ -379,8 +538,7 @@ public class TradeWithVillagerTask extends ResourceTask {
             VillagerTradePolicy.OfferEvaluation eval = VillagerTradePolicy.evaluateOffers(
                     request, offers, invSnap, session.emeraldsSpent());
             if (eval.decision() != VillagerTradePolicy.OfferEvaluation.Decision.SELECT_OFFER) {
-                session.failFromEvaluation(eval, invSnap);
-                return terminateWithSessionFailure();
+                return finishVisit(mod, handler, offers, tick, "live offers no longer buyable: " + eval.detail());
             }
 
             if (!session.recordSelectAttempt()) {
@@ -438,23 +596,10 @@ public class TradeWithVillagerTask extends ResourceTask {
                 succeed();
                 return null;
             }
-            case OVER_BUDGET -> {
-                session.fail(VillagerTradeOutcome.Status.OVER_BUDGET,
-                        FailureReason.PRECONDITION_FAILED, preCheck.detail(), invSnap,
-                        liveAtIndex != null ? liveAtIndex.emeraldCost() : -1);
-                return terminateWithSessionFailure();
-            }
-            case SOLD_OUT -> {
-                session.fail(VillagerTradeOutcome.Status.SOLD_OUT,
-                        FailureReason.TARGET_UNAVAILABLE, preCheck.detail(), invSnap,
-                        liveAtIndex != null ? liveAtIndex.emeraldCost() : -1);
-                return terminateWithSessionFailure();
-            }
-            case INVENTORY_FULL -> {
-                session.fail(VillagerTradeOutcome.Status.INVENTORY_FULL,
-                        FailureReason.INVENTORY_FULL, preCheck.detail(), invSnap,
-                        liveAtIndex != null ? liveAtIndex.emeraldCost() : -1);
-                return terminateWithSessionFailure();
+            case OVER_BUDGET, SOLD_OUT, INVENTORY_FULL -> {
+                // Nothing was bought. Hand the fresh live offers to the planner: it falls back to another
+                // merchant, waits, or reports the specific exhaustion (over-budget / sold-out / inventory-full).
+                return finishVisit(mod, handler, offers, tick, "pre-commit recheck: " + preCheck.detail());
             }
             case RE_EVALUATE -> {
                 reEvaluateCount++;
@@ -506,6 +651,203 @@ public class TradeWithVillagerTask extends ResourceTask {
         return null;
     }
 
+    /**
+     * Records what the open merchant screen shows (offers, trader XP/level, workstation access) with the planner,
+     * closes the screen (returning any auto-filled payment slots to the inventory) and goes back to deciding.
+     */
+    private Task finishVisit(AltoClef mod,
+                             MerchantScreenHandler handler,
+                             List<TradeOfferSnapshot> offers,
+                             long tick,
+                             String why) {
+        MerchantEntity merchant = VillagerWorld.find(activeMerchantId);
+        boolean workstation = merchant != null && VillagerWorld.hasWorkstationAccess(mod, merchant);
+        int xp = VillagerWorld.traderXp(handler);
+        int level = VillagerWorld.traderLevel(handler);
+        planner.recordInspection(activeMerchantId, offers, xp, level, workstation, tick);
+        if (phase == Phase.TRADE) {
+            planner.recordTradeAborted(activeMerchantId);
+        }
+        MerchantRecord rec = planner.merchant(activeMerchantId);
+        Debug.logInternal("VillagerTrade survey " + (rec != null ? rec.label() : activeMerchantId) + " xp=" + xp
+                + " level=" + level + " workstation=" + workstation + " (" + why + "): " + offers);
+        plannedOffer = null;
+        selectSentTick = -1L;
+        closeMerchantScreenIfOpen();
+        phase = Phase.DECIDE;
+        return null;
+    }
+
+    private void closeMerchantScreenIfOpen() {
+        if (StorageHelper.isMerchantOpen()) {
+            StorageHelper.closeScreen();
+        }
+        screenMerchantId = null;
+    }
+
+    // ---------------------------------------------------------------- reroll
+
+    private LecternSafetyPolicy.Verdict resolveRerollVerdict(MerchantRecord rec) {
+        AltoClef mod = AltoClef.getInstance();
+        MerchantEntity m = VillagerWorld.find(rec.id());
+        if (mod == null || m == null) {
+            return LecternSafetyPolicy.Verdict.unsafe(rec.label() + " is not visible");
+        }
+        List<LecternSafetyPolicy.Neighbor> others = new ArrayList<>();
+        for (MerchantEntity other : VillagerWorld.allVillagers()) {
+            String otherId = VillagerWorld.id(other);
+            if (otherId.equals(rec.id())) {
+                continue;
+            }
+            MerchantRecord known = planner.merchant(otherId);
+            others.add(new LecternSafetyPolicy.Neighbor(otherId, VillagerWorld.label(other),
+                    VillagerWorld.positionOf(other), known != null && known.isLocked()));
+        }
+        return LecternSafetyPolicy.evaluate(rec, VillagerWorld.positionOf(m),
+                VillagerWorld.lecternsNear(mod, m, 6), others);
+    }
+
+    private void startReroll(AltoClef mod, String merchantId, long tick) {
+        MerchantRecord rec = planner.merchant(merchantId);
+        LecternSafetyPolicy.Verdict verdict = rec != null ? rec.rerollVerdict() : null;
+        if (verdict == null || !verdict.safe()) {
+            phase = Phase.DECIDE;
+            return;
+        }
+        activeMerchantId = merchantId;
+        rerollLecternPos = new BlockPos(verdict.x(), verdict.y(), verdict.z());
+        cycle = new LecternRerollCycle();
+        cycleResumePending = false;
+        planner.recordRerollStarted(merchantId);
+        WorkstationRestoreLedger.markBroken(new WorkstationRestoreLedger.Entry(
+                VillagerWorld.worldKey(mod), verdict.x(), verdict.y(), verdict.z(), VillagerWorld.LECTERN_BLOCK_ID, merchantId));
+        phase = Phase.REROLL;
+    }
+
+    private void ensureRerollGuards(AltoClef mod) {
+        if (rerollGuardsActive || rerollLecternPos == null) {
+            return;
+        }
+        final BlockPos only = rerollLecternPos;
+        mod.getBehaviour().push();
+        // The reroll may break and place exactly one block: the lectern it was cleared to replace.
+        mod.getBehaviour().avoidBlockBreaking(p -> !p.equals(only));
+        mod.getBehaviour().avoidBlockPlacing(p -> !p.equals(only));
+        mod.getBehaviour().addProtectedItems(Items.LECTERN);
+        rerollGuardsActive = true;
+    }
+
+    private void releaseRerollGuards(AltoClef mod) {
+        if (rerollGuardsActive) {
+            mod.getBehaviour().pop();
+            rerollGuardsActive = false;
+        }
+        rerollSubTask = null;
+        rerollSubTaskCommand = null;
+    }
+
+    private int lecternItemCount(AltoClef mod) {
+        return mod.getItemStorage().getItemCount(Items.LECTERN);
+    }
+
+    private Task tickReroll(AltoClef mod, TradeInventorySnapshot invSnap, long tick) {
+        closeMerchantScreenIfOpen();
+        if (cycle == null || rerollLecternPos == null) {
+            phase = Phase.DECIDE;
+            return null;
+        }
+        ensureRerollGuards(mod);
+        if (cycleResumePending) {
+            cycle.onResume(tick);
+            cycleResumePending = false;
+        }
+        MerchantEntity villager = VillagerWorld.find(activeMerchantId);
+        LecternRerollCycle.Observation obs = new LecternRerollCycle.Observation(
+                VillagerWorld.isLecternAt(mod, rerollLecternPos),
+                lecternItemCount(mod),
+                villager == null ? null : VillagerWorld.profession(villager));
+        LecternRerollCycle.Decision d = cycle.step(obs, tick);
+        if (obs.lecternPresent()) {
+            WorkstationRestoreLedger.markRestored(VillagerWorld.worldKey(mod),
+                    rerollLecternPos.getX(), rerollLecternPos.getY(), rerollLecternPos.getZ());
+        } else {
+            WorkstationRestoreLedger.markBroken(new WorkstationRestoreLedger.Entry(VillagerWorld.worldKey(mod),
+                    rerollLecternPos.getX(), rerollLecternPos.getY(), rerollLecternPos.getZ(),
+                    VillagerWorld.LECTERN_BLOCK_ID, activeMerchantId));
+        }
+        setDebugState("Reroll " + planner.rerollsStarted() + "/" + request.options().maxRerolls() + ": " + d.detail());
+
+        switch (d.command()) {
+            case DONE -> {
+                Debug.logMessage("VillagerTrade reroll #" + planner.rerollsStarted() + " complete: " + d.detail());
+                planner.recordRerollFinished(activeMerchantId);
+                releaseRerollGuards(mod);
+                cycle = null;
+                rerollLecternPos = null;
+                phase = Phase.DECIDE;
+                return null;
+            }
+            case FAIL -> {
+                Debug.logWarning("VillagerTrade reroll failed: " + d.detail());
+                releaseRerollGuards(mod);
+                session.fail(VillagerTradeOutcome.Status.REROLL_FAILED, FailureReason.PRECONDITION_FAILED,
+                        "reroll-failed: " + d.detail() + (d.workstationPresent() ? "" : " [workstation NOT restored]"),
+                        invSnap, -1);
+                return terminateWithSessionFailure();
+            }
+            case WAIT -> {
+                rerollSubTask = null;
+                rerollSubTaskCommand = null;
+                return null;
+            }
+            default -> {
+                if (rerollSubTask == null || rerollSubTaskCommand != d.command()) {
+                    rerollSubTaskCommand = d.command();
+                    rerollSubTask = switch (d.command()) {
+                        case BREAK -> new DestroyBlockTask(rerollLecternPos);
+                        case PICKUP -> new PickupDroppedItemTask(new ItemTarget(Items.LECTERN, 1), false);
+                        default -> new PlaceBlockTask(rerollLecternPos, net.minecraft.block.Blocks.LECTERN);
+                    };
+                }
+                return rerollSubTask;
+            }
+        }
+    }
+
+    private Task tickRestore(AltoClef mod, long tick) {
+        closeMerchantScreenIfOpen();
+        if (restoreEntry == null) {
+            phase = Phase.DECIDE;
+            return null;
+        }
+        BlockPos pos = new BlockPos(restoreEntry.x(), restoreEntry.y(), restoreEntry.z());
+        if (restoreStartTick < 0) {
+            restoreStartTick = tick;
+        }
+        if (VillagerWorld.isLecternAt(mod, pos)) {
+            WorkstationRestoreLedger.markRestored(restoreEntry.worldKey(), restoreEntry.x(), restoreEntry.y(), restoreEntry.z());
+            Debug.logMessage("VillagerTrade: lectern at " + pos.toShortString() + " is back in place");
+            restoreEntry = null;
+            releaseRerollGuards(mod);
+            phase = Phase.DECIDE;
+            return null;
+        }
+        if (lecternItemCount(mod) <= 0 || tick - restoreStartTick > RESTORE_TIMEOUT_TICKS) {
+            Debug.logWarning("VillagerTrade: could not restore lectern at " + pos.toShortString()
+                    + (lecternItemCount(mod) <= 0 ? " (no lectern item in inventory)" : " (timed out)")
+                    + "; continuing the order");
+            WorkstationRestoreLedger.markRestored(restoreEntry.worldKey(), restoreEntry.x(), restoreEntry.y(), restoreEntry.z());
+            restoreEntry = null;
+            releaseRerollGuards(mod);
+            phase = Phase.DECIDE;
+            return null;
+        }
+        rerollLecternPos = pos;
+        ensureRerollGuards(mod);
+        setDebugState("Restoring lectern at " + pos.toShortString());
+        return new PlaceBlockTask(pos, net.minecraft.block.Blocks.LECTERN);
+    }
+
     private Task terminateWithSessionFailure() {
         if (StorageHelper.isMerchantOpen()) {
             StorageHelper.closeScreen();
@@ -555,51 +897,6 @@ public class TradeWithVillagerTask extends ResourceTask {
                 }
             }
         }
-    }
-
-    private Optional<MerchantEntity> resolveKnownMerchant(AltoClef mod) {
-        if (lockedMerchant != null && lockedMerchant.isAlive() && !lockedMerchant.isBaby()
-                && mod.getEntityTracker().isEntityReachable(lockedMerchant)) {
-            if (!request.hasPreferredMerchant() || matchesPreferredId(lockedMerchant, request.preferredMerchantId())) {
-                return Optional.of(lockedMerchant);
-            }
-        }
-
-        if (request.hasPreferredMerchant()) {
-            String wanted = request.preferredMerchantId();
-            for (Entity entity : BotClientBridge.entities()) {
-                if (entity instanceof MerchantEntity m && m.isAlive() && !m.isBaby()
-                        && matchesPreferredId(m, wanted)
-                        && mod.getEntityTracker().isEntityReachable(m)) {
-                    return Optional.of(m);
-                }
-            }
-            return Optional.empty();
-        }
-
-        MerchantEntity best = null;
-        double bestDistSq = Double.POSITIVE_INFINITY;
-        for (Entity entity : BotClientBridge.entities()) {
-            if (entity instanceof MerchantEntity m && m.isAlive() && !m.isBaby()
-                    && mod.getEntityTracker().isEntityReachable(m)) {
-                double dSq = m.squaredDistanceTo(mod.getPlayer());
-                if (dSq < bestDistSq) {
-                    bestDistSq = dSq;
-                    best = m;
-                }
-            }
-        }
-        return Optional.ofNullable(best);
-    }
-
-    private static boolean matchesPreferredId(MerchantEntity merchant, String wanted) {
-        if (wanted == null || wanted.isBlank()) {
-            return true;
-        }
-        if (merchant.getUuid() != null && merchant.getUuid().toString().equalsIgnoreCase(wanted)) {
-            return true;
-        }
-        return Integer.toString(merchant.getId()).equals(wanted);
     }
 
     private Optional<ItemEntity> findNearbyMatchingDrop(AltoClef mod) {

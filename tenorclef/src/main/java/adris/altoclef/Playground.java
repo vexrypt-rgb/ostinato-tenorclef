@@ -121,6 +121,12 @@ public class Playground {
             case "villager_trade_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.VillagerTradeFixture.start(mod));
                 break;
+            case "villager_trade_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.VillagerTradeV2Fixture.start(mod, false));
+                break;
+            case "villager_trade_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.VillagerTradeV2Fixture.start(mod, true));
+                break;
             case "worksite_replenish_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentFixture.start(mod, false));
                 break;

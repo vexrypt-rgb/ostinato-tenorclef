@@ -22,16 +22,26 @@ public final class TradeRequestParser {
     public record ParsedItemToken(String baseName, ItemComponentSpec componentSpec) {
     }
 
-    public record ParsedModifiers(int maxEmeralds, String preferredMerchantId, int tokensConsumed) {
+    public record ParsedModifiers(int maxEmeralds, String preferredMerchantId, int tokensConsumed,
+                                  VillagerTradeOptions options) {
+        public ParsedModifiers(int maxEmeralds, String preferredMerchantId, int tokensConsumed) {
+            this(maxEmeralds, preferredMerchantId, tokensConsumed, VillagerTradeOptions.DEFAULT);
+        }
     }
 
     public record ParsedGetTarget(String baseName,
                                   ItemComponentSpec componentSpec,
                                   int count,
                                   int maxEmeralds,
-                                  String preferredMerchantId) {
+                                  String preferredMerchantId,
+                                  VillagerTradeOptions options) {
+        public ParsedGetTarget(String baseName, ItemComponentSpec componentSpec, int count, int maxEmeralds,
+                               String preferredMerchantId) {
+            this(baseName, componentSpec, count, maxEmeralds, preferredMerchantId, VillagerTradeOptions.DEFAULT);
+        }
+
         public VillagerTradeRequest toTradeRequest() {
-            return new VillagerTradeRequest(baseName, componentSpec, count, maxEmeralds, preferredMerchantId);
+            return new VillagerTradeRequest(baseName, componentSpec, count, maxEmeralds, preferredMerchantId, options);
         }
     }
 
@@ -64,11 +74,15 @@ public final class TradeRequestParser {
 
     /**
      * Parses recognized trailing {@code key=value} modifiers from {@code tokens} starting at {@code startIndex}.
-     * Stops at the first unrecognized token without consuming it.
+     * Stops at the first unrecognized token without consuming it. Recognized keys:
+     * {@code max_emeralds=}/{@code budget=}, {@code villager=}/{@code merchant=},
+     * {@code search=<blocks>} (survey radius), {@code wait=<seconds>} (restock patience, default 0 = none),
+     * {@code reroll=<n>} (opt-in librarian rerolls, default 0 = none).
      */
     public static ParsedModifiers parseModifiers(List<String> tokens, int startIndex) {
         int maxEmeralds = VillagerTradeRequest.UNCAPPED_EMERALDS;
         String preferredMerchant = null;
+        VillagerTradeOptions options = VillagerTradeOptions.DEFAULT;
         int consumed = 0;
         if (tokens != null) {
             for (int i = startIndex; i < tokens.size(); i++) {
@@ -97,12 +111,38 @@ public final class TradeRequestParser {
                     }
                     preferredMerchant = val;
                     consumed++;
+                } else if (tok.startsWith("search=")) {
+                    options = options.withSearchRadius(parseNonNegativeInt(tok, "search radius"));
+                    consumed++;
+                } else if (tok.startsWith("wait=")) {
+                    options = options.withRestockWaitSeconds(parseNonNegativeInt(tok, "restock wait seconds"));
+                    consumed++;
+                } else if (tok.startsWith("reroll=")) {
+                    options = options.withMaxRerolls(parseNonNegativeInt(tok, "reroll limit"));
+                    consumed++;
                 } else {
                     break;
                 }
             }
         }
-        return new ParsedModifiers(maxEmeralds, preferredMerchant, consumed);
+        return new ParsedModifiers(maxEmeralds, preferredMerchant, consumed, options);
+    }
+
+    private static int parseNonNegativeInt(String tok, String what) {
+        String val = tok.substring(tok.indexOf('=') + 1).trim();
+        if (val.isEmpty()) {
+            throw new IllegalArgumentException("Missing integer value in '" + tok + "'");
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(val);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid " + what + " '" + val + "' in '" + tok + "'", e);
+        }
+        if (parsed < 0) {
+            throw new IllegalArgumentException(what + " must be >= 0, got " + parsed);
+        }
+        return parsed;
     }
 
     /** Convenience parser for a full space-separated item-target expression (used in tests and tooling). */
@@ -131,6 +171,6 @@ public final class TradeRequestParser {
             throw new IllegalArgumentException("Unexpected token '" + tokens.get(idx + mods.tokensConsumed()) + "'");
         }
         return new ParsedGetTarget(itemTok.baseName(), itemTok.componentSpec(), count,
-                mods.maxEmeralds(), mods.preferredMerchantId());
+                mods.maxEmeralds(), mods.preferredMerchantId(), mods.options());
     }
 }

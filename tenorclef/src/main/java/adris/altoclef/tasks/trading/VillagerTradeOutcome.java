@@ -19,7 +19,17 @@ public final class VillagerTradeOutcome {
         VILLAGER_UNAVAILABLE,
         INVENTORY_FULL,
         INTERACTION_FAILED,
-        CANCELLED
+        CANCELLED,
+        /** Surveyed several merchants and none was eligible for mixed reasons (see detail). */
+        NO_ELIGIBLE_MERCHANT,
+        /** The best merchant stayed sold out for the whole restock patience window. */
+        RESTOCK_TIMEOUT,
+        /** Reroll was opted into but the limit was reached without the target offer appearing. */
+        REROLL_EXHAUSTED,
+        /** Reroll was opted into but no villager/lectern pair passed the safety rules. */
+        REROLL_REFUSED,
+        /** A reroll cycle could not be completed (lectern, profession or rebind did not behave). */
+        REROLL_FAILED
     }
 
     private final Status status;

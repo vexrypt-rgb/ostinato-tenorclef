@@ -82,6 +82,9 @@ public class ItemTargetArg extends Arg<ItemTarget> {
         if (modifiers.preferredMerchantId() != null) {
             target = target.withPreferredMerchantId(modifiers.preferredMerchantId());
         }
+        if (!modifiers.options().isDefault()) {
+            target = target.withTradeOptions(modifiers.options());
+        }
         return target;
     }
 

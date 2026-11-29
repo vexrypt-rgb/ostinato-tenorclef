@@ -18,12 +18,22 @@ public final class VillagerTradeRequest {
     private final int targetCount;
     private final int maxEmeralds;
     private final String preferredMerchantId;
+    private final VillagerTradeOptions options;
 
     public VillagerTradeRequest(String outputItemId,
                                 ItemComponentSpec componentSpec,
                                 int targetCount,
                                 int maxEmeralds,
                                 String preferredMerchantId) {
+        this(outputItemId, componentSpec, targetCount, maxEmeralds, preferredMerchantId, VillagerTradeOptions.DEFAULT);
+    }
+
+    public VillagerTradeRequest(String outputItemId,
+                                ItemComponentSpec componentSpec,
+                                int targetCount,
+                                int maxEmeralds,
+                                String preferredMerchantId,
+                                VillagerTradeOptions options) {
         if (outputItemId == null || outputItemId.isBlank()) {
             throw new IllegalArgumentException("outputItemId is required");
         }
@@ -39,6 +49,7 @@ public final class VillagerTradeRequest {
         this.maxEmeralds = maxEmeralds;
         this.preferredMerchantId = (preferredMerchantId == null || preferredMerchantId.isBlank())
                 ? null : preferredMerchantId.trim();
+        this.options = options == null ? VillagerTradeOptions.DEFAULT : options;
     }
 
     public static String normalizeItemId(String raw) {
@@ -74,12 +85,17 @@ public final class VillagerTradeRequest {
         return preferredMerchantId != null;
     }
 
+    public VillagerTradeOptions options() {
+        return options;
+    }
+
     public String describeTarget() {
         String base = outputItemId.startsWith("minecraft:")
                 ? outputItemId.substring("minecraft:".length()) : outputItemId;
         String spec = componentSpec.isEmpty() ? "" : componentSpec.formatBraceSpec();
         String budget = hasEmeraldCap() ? " (max_emeralds=" + maxEmeralds + ")" : "";
-        return base + spec + " x" + targetCount + budget;
+        String opts = options.isDefault() ? "" : " [" + options + "]";
+        return base + spec + " x" + targetCount + budget + opts;
     }
 
     @Override
@@ -90,12 +106,13 @@ public final class VillagerTradeRequest {
                 && maxEmeralds == that.maxEmeralds
                 && Objects.equals(outputItemId, that.outputItemId)
                 && Objects.equals(componentSpec, that.componentSpec)
-                && Objects.equals(preferredMerchantId, that.preferredMerchantId);
+                && Objects.equals(preferredMerchantId, that.preferredMerchantId)
+                && Objects.equals(options, that.options);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(outputItemId, componentSpec, targetCount, maxEmeralds, preferredMerchantId);
+        return Objects.hash(outputItemId, componentSpec, targetCount, maxEmeralds, preferredMerchantId, options);
     }
 
     @Override

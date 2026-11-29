@@ -38,6 +38,7 @@ public class ItemTarget {
     private ItemComponentSpec componentSpec = null;
     private int maxEmeraldCost = -1;
     private String preferredMerchantId = null;
+    private adris.altoclef.tasks.trading.VillagerTradeOptions tradeOptions = null;
 
     public ItemTarget(Item[] items, int targetCount) {
         itemMatches = items;
@@ -78,6 +79,7 @@ public class ItemTarget {
         componentSpec = toCopy.componentSpec;
         maxEmeraldCost = toCopy.maxEmeraldCost;
         preferredMerchantId = toCopy.preferredMerchantId;
+        tradeOptions = toCopy.tradeOptions;
     }
 
     public static boolean nullOrEmpty(ItemTarget target) {
@@ -176,6 +178,21 @@ public class ItemTarget {
         return copy;
     }
 
+    /** Non-default survey/restock/reroll options for villager acquisition, or null when none were requested. */
+    public adris.altoclef.tasks.trading.VillagerTradeOptions getTradeOptions() {
+        return tradeOptions;
+    }
+
+    public boolean hasTradeOptions() {
+        return tradeOptions != null && !tradeOptions.isDefault();
+    }
+
+    public ItemTarget withTradeOptions(adris.altoclef.tasks.trading.VillagerTradeOptions options) {
+        ItemTarget copy = new ItemTarget(this, targetCount);
+        copy.tradeOptions = (options == null || options.isDefault()) ? null : options;
+        return copy;
+    }
+
     public boolean isCatalogueItem() {
         return catalogueName != null;
     }
@@ -196,6 +213,7 @@ public class ItemTarget {
             if (maxEmeraldCost != other.maxEmeraldCost) return false;
             if (!Objects.equals(componentSpec, other.componentSpec)) return false;
             if (!Objects.equals(preferredMerchantId, other.preferredMerchantId)) return false;
+            if (!Objects.equals(tradeOptions, other.tradeOptions)) return false;
             if ((other.itemMatches == null) != (itemMatches == null)) return false;
             if (itemMatches != null) {
                 if (itemMatches.length != other.itemMatches.length) return false;
@@ -254,6 +272,9 @@ public class ItemTarget {
         }
         if (hasPreferredMerchant()) {
             result.append(" (villager=").append(preferredMerchantId).append(")");
+        }
+        if (hasTradeOptions()) {
+            result.append(" (").append(tradeOptions).append(")");
         }
 
         return result.toString();
