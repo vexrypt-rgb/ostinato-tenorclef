@@ -18,6 +18,8 @@
 package baritone.process;
 
 import baritone.Baritone;
+import baritone.api.pathing.goals.Goal;
+import baritone.api.pathing.goals.GoalGetToBlock;
 import baritone.api.pathing.goals.GoalNear;
 import baritone.api.process.PathingCommand;
 import baritone.api.process.PathingCommandType;
@@ -52,6 +54,8 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
     private static final int MAX_JOB_TICKS = 20 * 45;
     private static final int EXTRA_CLICKS = 3;
     private static final int WAIT_TICKS = 8;
+    /** Ticks the crosshair may rest on something else (a door in the way) before the bot walks right up to the cell. */
+    private static final int AIM_TICKS = 15;
 
     private enum Stage { WALK, AIM, WAIT }
 
@@ -62,6 +66,8 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
     private int waitTicks;
     private int clicks;
     private int clickBudget;
+    private int aimTicks;
+    private boolean closeIn; // Ostinato: the ray from the first stand hit another block; stand next to the cell instead
     private Map<String, String> beforeClick = Map.of();
     private String note = "";
 
@@ -100,7 +106,7 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
             return null;
         }
         if (current == null) {
-            current = queue.pollFirst();
+            current = pollNearest();
             if (current == null) {
                 return null;
             }
@@ -123,15 +129,17 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
         double reach = ctx.playerController().getBlockReachDistance();
         switch (stage) {
             case WALK -> {
+                Goal goal = closeIn ? new GoalGetToBlock(current.pos()) : new GoalNear(current.pos(), 2);
                 Optional<Rotation> rot = RotationUtils.reachable(ctx, current.pos(), reach);
-                if (rot.isPresent() && ctx.player().onGround()) {
+                if (rot.isPresent() && ctx.player().onGround() && (!closeIn || goal.isInGoal(ctx.playerFeet()))) {
                     stage = Stage.AIM;
+                    aimTicks = 0;
                     return pause;
                 }
                 if (calcFailed && jobTicks > 40) {
                     return next("no route to " + current.pos().toShortString(), pause);
                 }
-                return new PathingCommand(new GoalNear(current.pos(), 2), PathingCommandType.SET_GOAL_AND_PATH);
+                return new PathingCommand(goal, PathingCommandType.SET_GOAL_AND_PATH);
             }
             case AIM -> {
                 Optional<Rotation> rot = RotationUtils.reachable(ctx, current.pos(), reach);
@@ -147,6 +155,9 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
                     clicks++;
                     waitTicks = 0;
                     stage = Stage.WAIT;
+                } else if (++aimTicks >= AIM_TICKS && !closeIn) {
+                    closeIn = true; // something else is under the crosshair: walk right up to the cell
+                    stage = Stage.WALK;
                 }
                 return pause;
             }
@@ -162,12 +173,31 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
         return pause;
     }
 
+    /** The queued job closest to the player, so the bot does not cross the room and back between cells. */
+    private Job pollNearest() {
+        Job best = null;
+        double bd = Double.MAX_VALUE;
+        for (Job j : queue) {
+            double d = ctx.player() == null ? 0 : j.pos().distToCenterSqr(ctx.player().position());
+            if (d < bd) {
+                bd = d;
+                best = j;
+            }
+        }
+        if (best != null) {
+            queue.remove(best);
+        }
+        return best;
+    }
+
     private Map<String, String> adjustable(Map<String, String> props) {
         return BlockStateSpec.propsOfKind(current.block(), props, BlockStateSpec.PropKind.ADJUST);
     }
 
     private void begin() {
         stage = Stage.WALK;
+        closeIn = false;
+        aimTicks = 0;
         jobTicks = 0;
         waitTicks = 0;
         clicks = 0;
@@ -184,7 +214,7 @@ public final class BlueprintAdjustProcess extends BaritoneProcessHelper {
             note = why;
             logDirect("blueprint adjust: " + why);
         }
-        current = queue.pollFirst();
+        current = pollNearest();
         if (current != null) {
             begin();
         }

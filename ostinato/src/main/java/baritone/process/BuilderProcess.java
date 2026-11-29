@@ -1329,13 +1329,13 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
         // Ostinato: wave 2 run 9. The oriented stand search accepted a stand that the click check (reach, ray) then
         // rejected, so the bot stood in its goal with nothing placeable until the repair's 60 s stall limit. Standing
-        // still on the ground for 2 s with nothing to place rules that stand out for this build.
+        // still on the ground for 1 s with nothing to place rules that stand out for this build.
         if (blueprintSchematic() != null && toPlace.isEmpty() && isSafeToCancel && ctx.entity().onGround() && ticks <= 0) {
             BlockPos feet = new BlockPos(ctx.playerFeet().getX(), ctx.playerFeet().getY(), ctx.playerFeet().getZ());
             if (!feet.equals(idleStand)) {
                 idleStand = feet;
                 idleStandTicks = 0;
-            } else if (++idleStandTicks == 40) {
+            } else if (++idleStandTicks == 20) {
                 badStands.add(feet);
                 logDebug("blueprint: nothing placeable from stand " + feet + "; trying another");
             }
