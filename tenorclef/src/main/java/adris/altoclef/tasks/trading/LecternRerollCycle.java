@@ -27,16 +27,31 @@ public final class LecternRerollCycle {
         PICKUP,
         WAIT,
         PLACE,
+        /** The player stands inside the empty lectern spot; walk to a free neighbouring block first. */
+        STEP_AWAY,
         DONE,
         FAIL
     }
 
     public record Timeouts(long breakTicks, long pickupTicks, long unemployedTicks, long placeTicks, long rebindTicks) {
-        public static final Timeouts DEFAULT = new Timeouts(600L, 400L, 600L, 900L, 2400L);
+        public static final Timeouts DEFAULT = new Timeouts(1200L, 400L, 600L, 900L, 2400L);
     }
 
-    /** What the client can currently observe. {@code profession} is null when the villager is not visible. */
-    public record Observation(boolean lecternPresent, int lecternItems, String profession) {
+    /**
+     * What the client can currently observe. {@code profession} is null when the villager is not visible;
+     * {@code spotOccupied} is true while a villager stands inside the (empty) lectern block space, which makes
+     * placing impossible until it walks away.
+     */
+    public record Observation(boolean lecternPresent, int lecternItems, String profession, boolean spotOccupied,
+                              boolean playerInSpot) {
+        public Observation(boolean lecternPresent, int lecternItems, String profession) {
+            this(lecternPresent, lecternItems, profession, false, false);
+        }
+
+        public Observation(boolean lecternPresent, int lecternItems, String profession, boolean spotOccupied) {
+            this(lecternPresent, lecternItems, profession, spotOccupied, false);
+        }
+
         boolean villagerVisible() {
             return profession != null;
         }
@@ -55,7 +70,10 @@ public final class LecternRerollCycle {
 
     private final Timeouts timeouts;
     private Phase phase = Phase.BREAKING;
+    private static final long NO_ITEM_GRACE_TICKS = 60L;
+
     private long phaseStartTick = -1L;
+    private long noItemSinceTick = -1L;
     private String failure = "";
     private boolean lecternEverBroken;
 
@@ -153,15 +171,29 @@ public final class LecternRerollCycle {
                     return step(obs, tick);
                 }
                 if (obs.lecternItems() <= 0) {
+                    // A placement the server rejects leaves the client's stack at 0 until the inventory resyncs.
+                    if (noItemSinceTick < 0) {
+                        noItemSinceTick = tick;
+                    }
+                    if (tick - noItemSinceTick <= NO_ITEM_GRACE_TICKS) {
+                        return new Decision(Command.WAIT, "waiting for the lectern item to reappear in the inventory", false);
+                    }
                     phase = Phase.FAILED;
                     failure = failure.isEmpty() ? "no lectern item available to place back" : failure + "; no lectern item to place back";
                     return new Decision(Command.FAIL, failure, false);
                 }
+                noItemSinceTick = -1L;
                 if (inPhase > timeouts.placeTicks()) {
                     phase = Phase.FAILED;
                     failure = (failure.isEmpty() ? "" : failure + "; ") + "could not place the lectern back within "
                             + timeouts.placeTicks() + " ticks (it stays in the inventory)";
                     return new Decision(Command.FAIL, failure, false);
+                }
+                if (obs.playerInSpot()) {
+                    return new Decision(Command.STEP_AWAY, "stepping out of the lectern spot", false);
+                }
+                if (obs.spotOccupied()) {
+                    return new Decision(Command.WAIT, "waiting for a villager to leave the lectern spot", false);
                 }
                 return new Decision(Command.PLACE, phase == Phase.RESTORING ? "restoring lectern" : "placing lectern", false);
             }

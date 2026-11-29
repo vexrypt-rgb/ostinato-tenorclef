@@ -413,6 +413,19 @@ public class MultiMerchantPlannerTest {
     }
 
     @Test
+    void villagerIdlingAFewBlocksFromItsOwnLecternIsStillRecognised() {
+        MerchantRecord v = inspectedNovice("v");
+        LecternSafetyPolicy.Verdict verdict = LecternSafetyPolicy.evaluate(v, at(5.5, 64, 0.5),
+                List.of(new LecternSafetyPolicy.Lectern(1, 64, 0, false)),
+                List.of(new LecternSafetyPolicy.Neighbor("n", "lib-n", at(-9.5, 64, 0.5), true)));
+        Assertions.assertTrue(verdict.safe(), verdict.reason());
+        // The same distance is refused when a locked neighbour is just as close to that lectern.
+        Assertions.assertFalse(LecternSafetyPolicy.evaluate(v, at(5.5, 64, 0.5),
+                List.of(new LecternSafetyPolicy.Lectern(1, 64, 0, false)),
+                List.of(new LecternSafetyPolicy.Neighbor("n", "lib-n", at(-2.5, 64, 0.5), true))).safe());
+    }
+
+    @Test
     void ambiguousLecternsAreRefused() {
         MerchantRecord v = inspectedNovice("v");
         LecternSafetyPolicy.Verdict verdict = LecternSafetyPolicy.evaluate(v, at(0.5, 64, 0.5),
@@ -479,6 +492,30 @@ public class MultiMerchantPlannerTest {
     }
 
     @Test
+    void placingWaitsWhileAVillagerStandsInTheLecternSpot() {
+        LecternRerollCycle c = new LecternRerollCycle();
+        c.step(obs(true, 0, "minecraft:librarian"), 0);
+        c.step(obs(false, 1, "minecraft:librarian"), 10);
+        Assertions.assertEquals(LecternRerollCycle.Command.PLACE, c.step(obs(false, 1, "minecraft:none"), 40).command());
+        LecternRerollCycle.Decision blocked = c.step(new LecternRerollCycle.Observation(false, 1, "minecraft:none", true), 50);
+        Assertions.assertEquals(LecternRerollCycle.Command.WAIT, blocked.command());
+        Assertions.assertEquals(LecternRerollCycle.Command.PLACE, c.step(obs(false, 1, "minecraft:none"), 60).command());
+    }
+
+    @Test
+    void placingStepsAwayWhenThePlayerStandsInTheLecternSpot() {
+        LecternRerollCycle c = new LecternRerollCycle();
+        c.step(obs(true, 0, "minecraft:librarian"), 0);
+        c.step(obs(false, 1, "minecraft:librarian"), 10);
+        LecternRerollCycle.Decision d = c.step(new LecternRerollCycle.Observation(false, 1, "minecraft:none", false, true), 40);
+        Assertions.assertEquals(LecternRerollCycle.Command.STEP_AWAY, d.command());
+        // Player out of the way and a villager inside the spot: wait, then place.
+        Assertions.assertEquals(LecternRerollCycle.Command.WAIT,
+                c.step(new LecternRerollCycle.Observation(false, 1, "minecraft:none", true, false), 50).command());
+        Assertions.assertEquals(LecternRerollCycle.Command.PLACE, c.step(obs(false, 1, "minecraft:none"), 60).command());
+    }
+
+    @Test
     void vanishedVillagerStillRestoresTheWorkstation() {
         LecternRerollCycle c = new LecternRerollCycle();
         c.step(obs(true, 0, "minecraft:librarian"), 0);
@@ -486,6 +523,29 @@ public class MultiMerchantPlannerTest {
         LecternRerollCycle.Decision d = c.step(obs(false, 1, null), 20);
         Assertions.assertEquals(LecternRerollCycle.Command.PLACE, d.command());
         Assertions.assertEquals(LecternRerollCycle.Command.FAIL, c.step(obs(true, 0, null), 30).command());
+    }
+
+    @Test
+    void transientZeroLecternCountDuringPlacementIsRidden() {
+        LecternRerollCycle c = new LecternRerollCycle();
+        c.step(obs(true, 0, "minecraft:librarian"), 0);
+        c.step(obs(false, 1, "minecraft:librarian"), 10);
+        Assertions.assertEquals(LecternRerollCycle.Command.PLACE, c.step(obs(false, 1, "minecraft:none"), 20).command());
+        // The server rejected a predicted placement: the stack reads 0 for a few ticks, then resyncs.
+        Assertions.assertEquals(LecternRerollCycle.Command.WAIT, c.step(obs(false, 0, "minecraft:none"), 30).command());
+        Assertions.assertEquals(LecternRerollCycle.Command.WAIT, c.step(obs(false, 0, "minecraft:none"), 50).command());
+        Assertions.assertEquals(LecternRerollCycle.Command.PLACE, c.step(obs(false, 1, "minecraft:none"), 60).command());
+        Assertions.assertEquals(LecternRerollCycle.Phase.PLACING, c.phase());
+    }
+
+    @Test
+    void persistentlyMissingLecternItemStillFailsAfterTheGrace() {
+        LecternRerollCycle c = new LecternRerollCycle();
+        c.step(obs(true, 0, "minecraft:librarian"), 0);
+        c.step(obs(false, 1, "minecraft:librarian"), 10);
+        c.step(obs(false, 1, "minecraft:none"), 20);
+        Assertions.assertEquals(LecternRerollCycle.Command.WAIT, c.step(obs(false, 0, "minecraft:none"), 30).command());
+        Assertions.assertEquals(LecternRerollCycle.Command.FAIL, c.step(obs(false, 0, "minecraft:none"), 100).command());
     }
 
     @Test

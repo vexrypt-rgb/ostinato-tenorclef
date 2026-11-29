@@ -5,7 +5,7 @@ import adris.altoclef.Debug;
 import adris.altoclef.headless.BotClientBridge;
 import adris.altoclef.tasks.ResourceTask;
 import adris.altoclef.tasks.construction.DestroyBlockTask;
-import adris.altoclef.tasks.construction.PlaceBlockTask;
+import adris.altoclef.tasks.movement.GetToBlockTask;
 import adris.altoclef.tasks.movement.GetToEntityTask;
 import adris.altoclef.tasks.movement.PickupDroppedItemTask;
 import adris.altoclef.tasksystem.FailureReason;
@@ -62,7 +62,8 @@ import java.util.Optional;
  */
 public class TradeWithVillagerTask extends ResourceTask {
 
-    private static final double INTERACT_APPROACH_DISTANCE = 2.5;
+    // The follow goal settles about 0.7 block beyond this distance, and the server only accepts a click within 3 blocks.
+    private static final double INTERACT_APPROACH_DISTANCE = 1.5;
     private static final double DROPPED_OUTPUT_RECOVERY_RANGE = 6.0;
     private static final long OFFERS_POPULATE_WAIT_TICKS = 30L;
     private static final long OPEN_WAIT_TICKS = 20L;
@@ -79,6 +80,9 @@ public class TradeWithVillagerTask extends ResourceTask {
     private enum Phase { DECIDE, INSPECT, TRADE, WAIT, REROLL, RESTORE }
 
     private static final long RESTORE_TIMEOUT_TICKS = 2400L;
+    private static final int MAX_OPEN_FAILURES_PER_MERCHANT = 3;
+    private static final long OPEN_RETRY_BACKOFF_TICKS = 40L;
+    private final Map<String, Integer> openFailures = new LinkedHashMap<>();
 
     private final VillagerTradePlanner planner;
     private Phase phase = Phase.DECIDE;
@@ -88,6 +92,7 @@ public class TradeWithVillagerTask extends ResourceTask {
 
     private LecternRerollCycle cycle = null;
     private BlockPos rerollLecternPos = null;
+    private String rerollLecternFacing = "";
     private boolean cycleResumePending = false;
     private boolean rerollGuardsActive = false;
     private Task rerollSubTask = null;
@@ -420,6 +425,16 @@ public class TradeWithVillagerTask extends ResourceTask {
             }
         }
         found.sort(Comparator.comparingDouble(m -> m.squaredDistanceTo(mod.getPlayer())));
+        if (found.isEmpty() && planner.merchants().isEmpty()) {
+            StringBuilder around = new StringBuilder();
+            for (MerchantEntity v : VillagerWorld.allVillagers()) {
+                around.append(VillagerWorld.id(v), 0, 8).append('/').append(VillagerWorld.profession(v)).append('@')
+                        .append(Math.round(Math.sqrt(v.squaredDistanceTo(mod.getPlayer())))).append(' ');
+            }
+            Debug.logHarness("VillagerTrade survey found no merchant (wanted "
+                    + (request.hasPreferredMerchant() ? request.preferredMerchantId() : "any") + ", radius " + radius
+                    + "); villagers known to the client: " + (around.length() == 0 ? "none" : around));
+        }
         for (MerchantEntity m : found) {
             MerchantRecord rec = planner.observe(VillagerWorld.id(m), VillagerWorld.label(m),
                     Math.sqrt(m.squaredDistanceTo(mod.getPlayer())), VillagerWorld.profession(m), VillagerWorld.level(m));
@@ -470,11 +485,18 @@ public class TradeWithVillagerTask extends ResourceTask {
             return null;
         }
 
-        double reach = mod.getModSettings().getEntityReachRange();
+        // The server accepts entity interaction within 3 blocks (plus a little hitbox slack): click only inside that.
+        double reach = Math.min(mod.getModSettings().getEntityReachRange(), 3.0);
         double distSq = merchant.squaredDistanceTo(mod.getPlayer());
         boolean inRange = mod.getControllerExtras().inRange(merchant) && distSq <= reach * reach;
         if (!inRange) {
             openSentTick = -1L;
+            if (tick % 20 == 0) {
+                Debug.logHarness("VillagerTrade approach " + VillagerWorld.label(merchant) + " dist=" + String.format("%.2f", Math.sqrt(distSq))
+                        + " reach=" + reach + " villager=" + merchant.getBlockPos().toShortString()
+                        + " player=" + mod.getPlayer().getBlockPos().toShortString() + " extrasInRange=" + mod.getControllerExtras().inRange(merchant)
+                        + " pathing=" + mod.getClientBaritone().getPathingBehavior().isPathing());
+            }
             setDebugState("Approaching villager");
             return new GetToEntityTask(merchant, INTERACT_APPROACH_DISTANCE);
         }
@@ -500,14 +522,25 @@ public class TradeWithVillagerTask extends ResourceTask {
         if (!session.recordOpenAttempt()) {
             String why = "failed to open merchant screen after " + (session.openAttempts() - 1) + " attempt(s)";
             Debug.logWarning("VillagerTrade: " + VillagerWorld.label(merchant) + ": " + why);
-            planner.markUnreachable(activeMerchantId, why);
-            phase = Phase.DECIDE;
+            int failures = openFailures.merge(activeMerchantId, 1, Integer::sum);
+            if (failures >= MAX_OPEN_FAILURES_PER_MERCHANT) {
+                planner.markUnreachable(activeMerchantId, why);
+                phase = Phase.DECIDE;
+            } else {
+                // A villager that was walking or turning can swallow the clicks: back off briefly, then look again.
+                wakeTick = tick + OPEN_RETRY_BACKOFF_TICKS;
+                phase = Phase.WAIT;
+            }
             return null;
         }
 
         interactCooldown.reset();
         openSentTick = tick;
         screenMerchantId = activeMerchantId;
+        Debug.logHarness("VillagerTrade open attempt " + session.openAttempts() + " " + VillagerWorld.label(merchant)
+                + " dist=" + String.format("%.2f", Math.sqrt(distSq)) + " reach=" + reach + " villager=" + merchant.getBlockPos().toShortString()
+                + " player=" + mod.getPlayer().getBlockPos().toShortString() + " sleeping=" + merchant.isSleeping()
+                + " heldItem=" + mod.getPlayer().getMainHandStack().getItem());
         setDebugState("Opening villager merchant screen");
         mod.getController().interactEntity(mod.getPlayer(), merchant, Hand.MAIN_HAND);
         return null;
@@ -716,11 +749,13 @@ public class TradeWithVillagerTask extends ResourceTask {
         }
         activeMerchantId = merchantId;
         rerollLecternPos = new BlockPos(verdict.x(), verdict.y(), verdict.z());
+        rerollLecternFacing = VillagerWorld.lecternFacing(mod, rerollLecternPos);
         cycle = new LecternRerollCycle();
         cycleResumePending = false;
         planner.recordRerollStarted(merchantId);
         WorkstationRestoreLedger.markBroken(new WorkstationRestoreLedger.Entry(
-                VillagerWorld.worldKey(mod), verdict.x(), verdict.y(), verdict.z(), VillagerWorld.LECTERN_BLOCK_ID, merchantId));
+                VillagerWorld.worldKey(mod), verdict.x(), verdict.y(), verdict.z(), VillagerWorld.LECTERN_BLOCK_ID, merchantId,
+                rerollLecternFacing));
         phase = Phase.REROLL;
     }
 
@@ -765,15 +800,29 @@ public class TradeWithVillagerTask extends ResourceTask {
         LecternRerollCycle.Observation obs = new LecternRerollCycle.Observation(
                 VillagerWorld.isLecternAt(mod, rerollLecternPos),
                 lecternItemCount(mod),
-                villager == null ? null : VillagerWorld.profession(villager));
+                villager == null ? null : VillagerWorld.profession(villager),
+                VillagerWorld.villagerOccupies(rerollLecternPos),
+                VillagerWorld.playerOccupies(mod, rerollLecternPos));
         LecternRerollCycle.Decision d = cycle.step(obs, tick);
+        if (tick % 40 == 0) {
+            Debug.logHarness("VillagerTrade reroll " + cycle.phase() + ": " + d.command() + " lecternBlock=" + obs.lecternPresent()
+                    + " lecternItems=" + obs.lecternItems() + " spotOccupied=" + obs.spotOccupied()
+                    + " villager=" + (villager == null ? "none" : villager.getBlockPos().toShortString())
+                    + " player=" + mod.getPlayer().getBlockPos().toShortString()
+                    + " lectern=" + rerollLecternPos.toShortString()
+                    + " builderActive=" + mod.getClientBaritone().getBuilderProcess().isActive()
+                    + " droppedLecterns=" + mod.getEntityTracker().getDroppedItems().stream()
+                    .filter(e -> e.getStack().getItem() == Items.LECTERN)
+                    .map(e -> e.getBlockPos().toShortString() + (e.isAlive() ? "" : "(dead)")).toList()
+                    + " subTask=" + (rerollSubTask == null ? "none" : rerollSubTask.getClass().getSimpleName()));
+        }
         if (obs.lecternPresent()) {
             WorkstationRestoreLedger.markRestored(VillagerWorld.worldKey(mod),
                     rerollLecternPos.getX(), rerollLecternPos.getY(), rerollLecternPos.getZ());
         } else {
             WorkstationRestoreLedger.markBroken(new WorkstationRestoreLedger.Entry(VillagerWorld.worldKey(mod),
                     rerollLecternPos.getX(), rerollLecternPos.getY(), rerollLecternPos.getZ(),
-                    VillagerWorld.LECTERN_BLOCK_ID, activeMerchantId));
+                    VillagerWorld.LECTERN_BLOCK_ID, activeMerchantId, rerollLecternFacing));
         }
         setDebugState("Reroll " + planner.rerollsStarted() + "/" + request.options().maxRerolls() + ": " + d.detail());
 
@@ -803,11 +852,19 @@ public class TradeWithVillagerTask extends ResourceTask {
             default -> {
                 if (rerollSubTask == null || rerollSubTaskCommand != d.command()) {
                     rerollSubTaskCommand = d.command();
+                    BlockPos away = d.command() == LecternRerollCycle.Command.STEP_AWAY
+                            ? VillagerWorld.standableNeighbor(mod, rerollLecternPos, VillagerWorld.directionByName(rerollLecternFacing)) : null;
                     rerollSubTask = switch (d.command()) {
+                        case STEP_AWAY -> away != null ? new GetToBlockTask(away, false) : null;
                         case BREAK -> new DestroyBlockTask(rerollLecternPos);
                         case PICKUP -> new PickupDroppedItemTask(new ItemTarget(Items.LECTERN, 1), false);
-                        default -> new PlaceBlockTask(rerollLecternPos, net.minecraft.block.Blocks.LECTERN);
+                        default -> new PlaceHeldBlockTask(rerollLecternPos, net.minecraft.block.Blocks.LECTERN, Items.LECTERN,
+                                VillagerWorld.directionByName(rerollLecternFacing));
                     };
+                }
+                if (rerollSubTask == null) {
+                    // STEP_AWAY with no free neighbour: let the cycle's own place timeout end it cleanly.
+                    rerollSubTaskCommand = null;
                 }
                 return rerollSubTask;
             }
@@ -825,6 +882,15 @@ public class TradeWithVillagerTask extends ResourceTask {
             restoreStartTick = tick;
         }
         if (VillagerWorld.isLecternAt(mod, pos)) {
+            // The workstation is back. Give its villager time to rebind before the order looks at it again.
+            MerchantEntity owner = VillagerWorld.find(restoreEntry.merchantId());
+            boolean waitingForRebind = owner != null && !VillagerWorld.profession(owner).equals(MerchantRecord.PROFESSION_LIBRARIAN)
+                    && tick - restoreStartTick <= RESTORE_TIMEOUT_TICKS;
+            if (waitingForRebind) {
+                releaseRerollGuards(mod);
+                setDebugState("Lectern restored; waiting for " + VillagerWorld.label(owner) + " to rebind");
+                return null;
+            }
             WorkstationRestoreLedger.markRestored(restoreEntry.worldKey(), restoreEntry.x(), restoreEntry.y(), restoreEntry.z());
             Debug.logMessage("VillagerTrade: lectern at " + pos.toShortString() + " is back in place");
             restoreEntry = null;
@@ -843,9 +909,22 @@ public class TradeWithVillagerTask extends ResourceTask {
             return null;
         }
         rerollLecternPos = pos;
+        rerollLecternFacing = restoreEntry.facing();
         ensureRerollGuards(mod);
+        if (VillagerWorld.playerOccupies(mod, pos)) {
+            BlockPos away = VillagerWorld.standableNeighbor(mod, pos, VillagerWorld.directionByName(rerollLecternFacing));
+            if (away != null) {
+                setDebugState("Stepping out of the lectern spot at " + pos.toShortString());
+                return new GetToBlockTask(away, false);
+            }
+        }
+        if (VillagerWorld.villagerOccupies(pos)) {
+            setDebugState("Waiting for a villager to leave the lectern spot at " + pos.toShortString());
+            return null;
+        }
         setDebugState("Restoring lectern at " + pos.toShortString());
-        return new PlaceBlockTask(pos, net.minecraft.block.Blocks.LECTERN);
+        return new PlaceHeldBlockTask(pos, net.minecraft.block.Blocks.LECTERN, Items.LECTERN,
+                VillagerWorld.directionByName(rerollLecternFacing));
     }
 
     private Task terminateWithSessionFailure() {

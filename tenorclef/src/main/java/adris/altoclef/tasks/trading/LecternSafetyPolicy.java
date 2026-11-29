@@ -16,8 +16,8 @@ import java.util.List;
  */
 public final class LecternSafetyPolicy {
 
-    /** Lectern must be within this many blocks of the villager's position. */
-    public static final double MAX_LECTERN_DISTANCE = 3.0;
+    /** Sanity bound only: ownership comes from the nearest-lectern / nearest-villager margins below (villagers idle several blocks from their lectern). */
+    public static final double MAX_LECTERN_DISTANCE = 6.0;
     /** The next-nearest lectern to the villager must be at least this much farther than the chosen one. */
     public static final double LECTERN_AMBIGUITY_MARGIN = 2.0;
     /** The next-nearest villager to the lectern must be at least this much farther than the target. */

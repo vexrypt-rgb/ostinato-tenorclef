@@ -6,6 +6,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.passive.MerchantEntity;
 import net.minecraft.screen.MerchantScreenHandler;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -212,6 +213,67 @@ public final class VillagerWorld {
             }
         }
         return result;
+    }
+
+    /** True when any villager's bounding box overlaps the block space at {@code pos} (placing there would fail). */
+    public static boolean villagerOccupies(BlockPos pos) {
+        for (MerchantEntity m : allVillagers()) {
+            if (m.getBoundingBox().intersects(pos.getX(), pos.getY(), pos.getZ(), pos.getX() + 1.0, pos.getY() + 1.0, pos.getZ() + 1.0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True when the player's own bounding box overlaps the block space at {@code pos}. */
+    public static boolean playerOccupies(AltoClef mod, BlockPos pos) {
+        return mod.getPlayer().getBoundingBox().intersects(pos.getX(), pos.getY(), pos.getZ(), pos.getX() + 1.0, pos.getY() + 1.0, pos.getZ() + 1.0);
+    }
+
+    /** Horizontal facing of the lectern at {@code pos} as its direction name ("north", ...), or "" when unknown. */
+    public static String lecternFacing(AltoClef mod, BlockPos pos) {
+        var state = mod.getWorld().getBlockState(pos);
+        if (state.getBlock() instanceof net.minecraft.block.LecternBlock && state.contains(net.minecraft.block.LecternBlock.FACING)) {
+            return state.get(net.minecraft.block.LecternBlock.FACING).toString();
+        }
+        return "";
+    }
+
+    public static Direction directionByName(String name) {
+        return name == null || name.isBlank() ? null : Direction.byName(name);
+    }
+
+    /**
+     * A block two or three steps from {@code pos} (same level) the player can stand on without overlapping the spot:
+     * air at feet and head height, solid ground below, no villager in it. A lectern faces the player who places it,
+     * so {@code preferred} (the facing to reproduce) is tried first. Null when none is free.
+     */
+    public static BlockPos standableNeighbor(AltoClef mod, BlockPos pos, Direction preferred) {
+        java.util.List<Direction> order = new java.util.ArrayList<>();
+        if (preferred != null) {
+            order.add(preferred);
+        }
+        for (Direction d : new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH}) {
+            if (!order.contains(d)) {
+                order.add(d);
+            }
+        }
+        for (int dist = 2; dist <= 3; dist++) {
+            for (Direction d : order) {
+                BlockPos c = pos.offset(d, dist);
+                var feet = mod.getWorld().getBlockState(c);
+                var head = mod.getWorld().getBlockState(c.up());
+                var ground = mod.getWorld().getBlockState(c.down());
+                if (feet.isAir() && head.isAir() && ground.isSolidBlock(mod.getWorld(), c.down()) && !villagerOccupies(c)) {
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static BlockPos standableNeighbor(AltoClef mod, BlockPos pos) {
+        return standableNeighbor(mod, pos, null);
     }
 
     /** Normalizes ids typed by a player ({@code villager=<uuid|entityId>}) for comparison. */

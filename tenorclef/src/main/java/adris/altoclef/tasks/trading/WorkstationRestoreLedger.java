@@ -14,7 +14,11 @@ import java.util.Map;
  */
 public final class WorkstationRestoreLedger {
 
-    public record Entry(String worldKey, int x, int y, int z, String block, String merchantId) {
+    public record Entry(String worldKey, int x, int y, int z, String block, String merchantId, String facing) {
+        public Entry(String worldKey, int x, int y, int z, String block, String merchantId) {
+            this(worldKey, x, y, z, block, merchantId, "");
+        }
+
         String key() {
             return worldKey + "@" + x + "," + y + "," + z;
         }

@@ -315,7 +315,10 @@ public final class VillagerTradeV2Fixture {
 //$$                             } else if (System.currentTimeMillis() - firstInspectMs.get() >= 9_000L) {
 //$$                                 c.server.submit(() -> {
 //$$                                     Villager v = (Villager) c.server.overworld().getEntity(ids.get(0));
-//$$                                     v.restock();
+//$$                                     // Only reset uses: Villager.restock() also raises demand, which reprices a sold-out offer far over budget.
+//$$                                     for (MerchantOffer o : v.getOffers()) {
+//$$                                         o.resetUses();
+//$$                                     }
 //$$                                     return null;
 //$$                                 }).get();
 //$$                                 restockedAt.set(System.currentTimeMillis());
@@ -331,11 +334,11 @@ public final class VillagerTradeV2Fixture {
 //$$                     int usesBackup = hasBackup ? usesOfMending(c, ids.get(1)) : -1;
 //$$                     int bestInspections = c.task().getPlanner().merchant(ids.get(0).toString()).inspections();
 //$$                     long seconds = (c.finishedMs - c.startedMs) / 1000L;
-//$$                     c.note("best uses=" + usesBest + " backup uses=" + usesBackup + " inspections(best)=" + bestInspections
+//$$                     c.note("best uses=" + usesBest + " backup uses=" + usesBackup + " commits=" + c.task().getSession().commitAttempts() + " inspections(best)=" + bestInspections
 //$$                             + " rechecks=" + c.task().getPlanner().restockRechecks() + " seconds=" + seconds);
 //$$                     if (restock) {
 //$$                         return restockedAt.get() != null && a.mending() == 1 && a.emeralds() == 28 && a.plainBooks() == 2
-//$$                                 && usesBest == 13 - 12 + 0 + 0 + 1 - 1 + 1 - 1 + 1 - 1 + 1 // restocked to 0 then bought once = 1
+//$$                                 && usesBest == 1 // restocked to 0 by the world, then bought exactly once
 //$$                                 && usesBackup == 0 && c.result() == TaskResult.SUCCESS
 //$$                                 && o.status() == VillagerTradeOutcome.Status.SUCCESS && o.emeraldsSpent() == 12
 //$$                                 && c.task().getSession().commitAttempts() == 1
@@ -469,7 +472,7 @@ public final class VillagerTradeV2Fixture {
 //$$     }
 //$$
 //$$     private static boolean lockedNeighbourIntact(Ctx c) throws Exception {
-//$$         UUID locked = c.villagers.get(1);
+//$$         UUID locked = c.villagers.get(0);
 //$$         return c.server.submit(() -> {
 //$$             Villager v = (Villager) c.server.overworld().getEntity(locked);
 //$$             return v != null && v.getVillagerData().profession().is(VillagerProfession.LIBRARIAN)
@@ -490,12 +493,8 @@ public final class VillagerTradeV2Fixture {
 //$$         AtomicInteger phaseFlag = new AtomicInteger();
 //$$         return run(ctx, name, 40, 3,
 //$$                 (level, player, spawned) -> {
-//$$                     // R: AI villager with no profession next to a lectern; it claims the lectern by itself.
-//$$                     Villager r = spawnVillager(level, R_X, R_Z, VillagerProfession.NONE, 1, 0, List.of(), false);
-//$$                     spawned.add(r);
-//$$                     level.setBlockAndUpdate(rerollLecternPos(), Blocks.LECTERN.defaultBlockState());
-//$$                     // L: locked librarian (level 1, 10 XP) that must never be disturbed.
-//$$                     spawned.add(spawnLibrarianXp(level, L_X, L_Z, 10, List.of(mending(40, 0)), true));
+//$$                     // L: becomes a locked librarian once it has CLAIMED its own lectern (see claimPhase in run()).
+//$$                     spawned.add(spawnVillager(level, L_X, L_Z, VillagerProfession.NONE, 1, 0, List.of(), false));
 //$$                     level.setBlockAndUpdate(new BlockPos(AX + L_X + 1, AY, AZ + L_Z), Blocks.LECTERN.defaultBlockState());
 //$$                 },
 //$$                 "@get enchanted_book{mending} 1 max_emeralds=24 reroll=" + rerollLimit + " villager=%R%", 420_000L,
@@ -511,7 +510,7 @@ public final class VillagerTradeV2Fixture {
 //$$                                         boolean cancelWhenHeld,
 //$$                                         boolean interruptWhenBroken,
 //$$                                         AtomicInteger phaseFlag) throws Exception {
-//$$         UUID rid = c.villagers.get(0);
+//$$         UUID rid = c.villagers.get(1);
 //$$         BlockPos lecternPos = rerollLecternPos();
 //$$         boolean[] state = c.server.submit(() -> {
 //$$             ServerLevel level = c.server.overworld();
@@ -629,12 +628,37 @@ public final class VillagerTradeV2Fixture {
 //$$         }).get();
 //$$         Debug.logHarness("VILLAGER_V2_FIXTURE " + name + " setup done, villagers=" + c.villagers);
 //$$
-//$$         // Reroll arenas: wait for the AI villager to claim its lectern (real brain), then script its first offers.
+//$$         // Reroll arenas: 1) the locked neighbour L claims ITS lectern with a real brain and is then locked with trader XP,
+//$$         // so its workstation is genuinely taken; 2) only then does R appear next to its own free lectern and claim it.
 //$$         if (name.startsWith("C") || name.startsWith("E") || name.startsWith("F")) {
-//$$             if (!awaitLibrarian(c, c.villagers.get(0), 120_000L)) {
+//$$             UUID lid = c.villagers.get(0);
+//$$             if (!awaitLibrarian(c, lid, 120_000L)) {
+//$$                 return new Report(name, false, "locked neighbour never claimed its lectern (arena setup)");
+//$$             }
+//$$             c.server.submit(() -> {
+//$$                 ServerLevel level = c.server.overworld();
+//$$                 Villager l = (Villager) level.getEntity(lid);
+//$$                 l.setVillagerXp(10);
+//$$                 l.setOffers(buildOffers(level, List.of(mending(40, 0))));
+//$$                 // A fence pen (7x7 interior) around R's lectern, like a trading cell: R cannot roam off to other lecterns.
+//$$                 for (int x = R_X - 3; x <= R_X + 5; x++) {
+//$$                     level.setBlockAndUpdate(new BlockPos(AX + x, AY, AZ + R_Z - 4), Blocks.OAK_FENCE.defaultBlockState());
+//$$                     level.setBlockAndUpdate(new BlockPos(AX + x, AY, AZ + R_Z + 4), Blocks.OAK_FENCE.defaultBlockState());
+//$$                 }
+//$$                 for (int z = R_Z - 3; z <= R_Z + 3; z++) {
+//$$                     level.setBlockAndUpdate(new BlockPos(AX + R_X - 3, AY, AZ + z), Blocks.OAK_FENCE.defaultBlockState());
+//$$                     level.setBlockAndUpdate(new BlockPos(AX + R_X + 5, AY, AZ + z), Blocks.OAK_FENCE.defaultBlockState());
+//$$                 }
+//$$                 c.server.getPlayerList().getPlayers().get(0).teleportTo(AX + R_X + 3.5, AY, AZ + R_Z + 1.5);
+//$$                 level.setBlockAndUpdate(rerollLecternPos(), Blocks.LECTERN.defaultBlockState());
+//$$                 Villager r = spawnVillager(level, R_X, R_Z, VillagerProfession.NONE, 1, 0, List.of(), false);
+//$$                 c.villagers.add(r.getUUID());
+//$$                 return null;
+//$$             }).get();
+//$$             UUID rid = c.villagers.get(1);
+//$$             if (!awaitLibrarian(c, rid, 120_000L)) {
 //$$                 return new Report(name, false, "villager never acquired the lectern profession (arena setup)");
 //$$             }
-//$$             UUID rid = c.villagers.get(0);
 //$$             c.server.submit(() -> {
 //$$                 Villager v = (Villager) c.server.overworld().getEntity(rid);
 //$$                 v.setOffers(buildOffers(c.server.overworld(), List.of(lookAlike(9))));
@@ -643,7 +667,7 @@ public final class VillagerTradeV2Fixture {
 //$$         }
 //$$         Thread.sleep(800L);
 //$$
-//$$         String cmd = command.replace("%R%", c.villagers.get(0).toString());
+//$$         String cmd = command.replace("%R%", c.villagers.get(c.villagers.size() - 1).toString());
 //$$         pendingCommand = cmd;
 //$$         c.blocksBefore = blockHash(c);
 //$$         c.startedMs = System.currentTimeMillis();
