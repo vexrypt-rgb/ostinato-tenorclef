@@ -1015,6 +1015,23 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return getFromHistory(pos) != null;
     }
 
+    /**
+     * Ostinato: wave 2 run 15. A piston, observer or chest faces the nearest look direction at the moment of the click;
+     * an aim on the diagonal between two directions flips with a degree of drift, so a sticky piston was placed wrong,
+     * broken, placed wrong again and the kit ran out. A click point only counts when the state holds 4 degrees off.
+     */
+    private boolean holdsOffAim(Block block, BlockHitResult bhr, Rotation rot, BlockState desired, BlockPos targetPos) {
+        for (int d = 0; d < 4; d++) {
+            float dy = d == 0 ? 4 : d == 1 ? -4 : 0, dp = d == 2 ? 4 : d == 3 ? -4 : 0;
+            BlockState off = BlueprintStateHelper.simulatePlacement(ctx.world(), ctx.player(), block, bhr,
+                    rot.getYaw() + dy, Math.max(-90, Math.min(90, rot.getPitch() + dp)), true);
+            if (off == null || !placeMatches(off, desired, targetPos)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private OptionalInt hasAnyItemThatWouldPlace(BlockState desired, HitResult result, Rotation rot, double hitFracY) {
         BlockHitResult bhr = (BlockHitResult) result;
         BlockPos targetPos = bhr.getBlockPos().relative(bhr.getDirection());
@@ -1037,7 +1054,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 }
                 BlockState simulated = BlueprintStateHelper.simulatePlacement(
                         ctx.world(), ctx.player(), itemBlock, bhr, rot.getYaw(), rot.getPitch(), true);
-                if (simulated != null && placeMatches(simulated, desired, targetPos)) {
+                if (simulated != null && placeMatches(simulated, desired, targetPos)
+                        && holdsOffAim(itemBlock, bhr, rot, desired, targetPos)) {
                     return OptionalInt.of(i);
                 }
                 continue;
