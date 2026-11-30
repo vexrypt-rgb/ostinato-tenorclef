@@ -28,6 +28,14 @@ import static org.junit.Assert.fail;
 public class EveryBlockItemTest {
 
     @Test
+    public void jobBlocksResolveFromBareRegistryPaths() {
+        CollectableCatalog.fromRegistry(); // boots Minecraft registries once, as a live client already has
+        org.junit.Assert.assertNotNull(RaceCollectProcess.block("coal_ore"));
+        org.junit.Assert.assertNotNull(RaceCollectProcess.block("stone"));
+        org.junit.Assert.assertNull(RaceCollectProcess.block("coal"));
+    }
+
+    @Test
     public void stagesAndScoreMath() throws Exception {
         assertEquals(List.of("items", "blocks", "enchant", "netherite", "interact"), RaceStages.ORDER);
         assertEquals(List.of("enchanting_table", "bookshelves", "lapis", "levels", "enchant"), RaceStages.ENCHANT_STEPS);
@@ -157,12 +165,8 @@ public class EveryBlockItemTest {
         assertTrue(settings.contains("trainingTasks = new Setting<>(\"log-planks,stone-step,night-listen,compass-hunt\")"));
         assertFalse(Arrays.asList(TrainingWorld.suiteIds()).contains(RaceCircuit.ID));
         assertFalse(TrainingSuite.INSTANCE.circuits().contains(RaceCircuit.ID));
-        try {
-            TrainingWorld.circuitForSeed("71006");
-            fail("seed");
-        } catch (IllegalArgumentException expected) {
-            assertEquals("71006", expected.getMessage());
-        }
+        // Ostinato: 71006 is now the authored collect-yard layout, still outside the default suite.
+        assertEquals("collect-yard", TrainingWorld.circuitForSeed("71006"));
 
         Path out = Files.createTempDirectory("ostinato-race-off");
         try {
@@ -276,7 +280,8 @@ public class EveryBlockItemTest {
             assertEquals(RaceCircuit.SEED, raced.seed);
             assertFalse(raced.gearScored);
             assertFalse(raced.success);
-            assertEquals(65, raced.totalTicks);
+            // Ostinato: 65 stone-step ticks plus the three authored checklist layouts (131).
+            assertEquals(196, raced.totalTicks);
             assertEquals(10, raced.mineTicks);
             assertEquals(41, raced.craftTicks);
             assertEquals(65, raced.placeTicks);
@@ -284,11 +289,11 @@ public class EveryBlockItemTest {
             assertEquals(0, raced.pathFailures);
             assertTrue(raced.actions.contains("items=0/"));
             assertTrue(raced.actions.contains("blocks=0/"));
-            assertTrue(raced.actions.contains("enchant=0/5"));
-            assertTrue(raced.actions.contains("netherite=0/5"));
-            assertTrue(raced.actions.contains("interact=1/21"));
+            assertTrue(raced.actions.contains("enchant=5/5"));
+            assertTrue(raced.actions.contains("netherite=5/5"));
+            assertTrue(raced.actions.contains("interact=21/21"));
             assertTrue(raced.actions.contains("failures=0"));
-            assertTrue(raced.actions.contains("time=65"));
+            assertTrue(raced.actions.contains("time=196"));
             assertFalse(Files.exists(out.resolve("runs.jsonl")));
 
             TrainingMain.main(new String[]{out.toString(), RaceCircuit.ID});
@@ -298,12 +303,13 @@ public class EveryBlockItemTest {
         }
         String printed = buffer.toString(StandardCharsets.UTF_8);
         assertTrue(printed.contains("progress="));
-        assertTrue(printed.contains("interact=1/21"));
+        assertTrue(printed.contains("interact=21/21"));
         String races = Files.readString(out.resolve("races.jsonl"), StandardCharsets.UTF_8);
         assertTrue(races.contains("\"runId\":\"every_block_item-71006-FULL-heuristic\""));
         assertTrue(races.contains("\"hypothesis\":\"collect every block and every item\""));
-        assertTrue(races.contains("\"stage.interact\":\"1/21\""));
-        assertTrue(races.contains("\"credited\":\"crafting.use\""));
+        assertTrue(races.contains("\"stage.interact\":\"21/21\""));
+        assertTrue(races.contains("\"credited\":\"enchanting_table,"));
+        assertTrue(races.contains("crafting.use"));
         assertTrue(races.contains("\"outcome\":\"incomplete\""));
         assertFalse(races.contains("apiKey"));
         assertEquals(2, races.strip().split("\\R").length);

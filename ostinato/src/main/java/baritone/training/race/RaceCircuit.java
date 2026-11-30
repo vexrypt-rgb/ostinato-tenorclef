@@ -1,22 +1,24 @@
 package baritone.training.race;
 
 // Ostinato: opt-in every_block_item circuit. Off, nothing here runs and pathing is unchanged.
-// Plays the existing stone-step circuit for the one wired interaction, then records a RaceRun.
+// Plays stone-step plus three authored checklist layouts, then records a RaceRun.
 
 import baritone.agent.JsonlRaceRecorder;
 import baritone.api.training.ITrainingModel;
 import baritone.api.training.TrainingResult;
 import baritone.training.CircuitRunner;
+import baritone.training.RaceWorldScript;
 import baritone.training.TrainingModels;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 
 public final class RaceCircuit {
 
     public static final String ID = "every_block_item";
 
-    /** Recorded on the race row. Not a TrainingWorld layout and not part of the default suite. */
+    /** Recorded on the race row; seed 71006 is now the authored collect-yard layout, not part of the suite. */
     public static final long SEED = 71006L;
 
     /** Headless opt-in. In game the setting {@code raceEveryBlockItem} is the switch. */
@@ -29,20 +31,14 @@ public final class RaceCircuit {
     }
 
     /**
-     * Enumerates the registry, plays stone-step, and credits {@code crafting.use} when that craft happened.
-     * Does not write {@code races.jsonl}. The overnight recorder writes its own line when it opts in.
-     * TODO: enchant (15 bookshelves, level 30, one enchant), netherite upgrade, and the other interactions
-     * stay at 0 until {@link RaceProgress} hooks fill them. The overnight runner does not collect those.
+     * Enumerates the registry, plays stone-step and the three checklist layouts, and credits what each
+     * world actually did. Does not write {@code races.jsonl}; the recorder writes its own line when it opts in.
      */
     public static RaceScore scoreCircuit(boolean legit, String modelId, Path modelFile) throws IOException {
         return play(legit, modelId, modelFile).score;
     }
 
-    /**
-     * Enumerates the registry, plays stone-step, and credits {@code crafting.use} when that craft happened.
-     * TODO: enchant (15 bookshelves, level 30, one enchant), netherite upgrade, and the other interactions
-     * stay at 0 until {@link RaceProgress} hooks fill them.
-     */
+    /** Same play as {@link #scoreCircuit}, plus one JSON line in {@code races.jsonl}. */
     public static TrainingResult execute(boolean legit, String modelId, Path modelFile, Path outDir) throws IOException {
         Played played = play(legit, modelId, modelFile);
         String mode = legit ? "LEGIT" : "FULL";
@@ -66,9 +62,28 @@ public final class RaceCircuit {
         for (String step : RaceStages.fromTraining(stone)) {
             progress.complete(RaceStages.INTERACT, step);
         }
-        progress.addFailures(stone.pathFailures);
-        progress.addFailures(stone.deaths);
-        progress.setTimeTicks(stone.totalTicks);
+        // Ostinato: the authored layouts score the checklist steps through the same world actions the harness records.
+        long ticks = stone.totalTicks;
+        int failures = stone.pathFailures + stone.deaths;
+        for (String circuit : List.of(RaceWorldScript.ENCHANT, RaceWorldScript.NETHERITE, RaceWorldScript.INTERACT)) {
+            RaceWorldScript.Outcome outcome = RaceWorldScript.run(circuit);
+            for (String token : outcome.steps) {
+                int dot = token.indexOf('.');
+                if (dot > 0) {
+                    progress.complete(token.substring(0, dot), token.substring(dot + 1));
+                }
+            }
+            ticks += outcome.ticks;
+            failures += outcome.failures;
+        }
+        progress.addFailures(failures);
+        progress.setTimeTicks(ticks);
+        // Ostinato: a live collection run in this world is the longer race; its score replaces the 65-tick slice.
+        RaceCollectProcess live = RaceCollectProcess.instance();
+        if (live != null && (live.jobsDone() > 0 || !live.givesLeft().isEmpty() || live.running())) {
+            live.drain();
+            return new Played(live.score(), stone, model);
+        }
         return new Played(progress.score(), stone, model);
     }
 

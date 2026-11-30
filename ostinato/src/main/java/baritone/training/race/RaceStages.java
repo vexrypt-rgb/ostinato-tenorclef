@@ -1,7 +1,6 @@
 package baritone.training.race;
 
-// Ostinato: stage list for every_block_item. Checklist steps are score hooks.
-// TODO: enchant, netherite, and the other interactions stay at 0. The overnight runner can opt into this score. It does not collect them.
+// Ostinato: stage list for every_block_item. Checklist steps are scored by the four fixed-seed race layouts.
 
 import baritone.api.training.TrainingResult;
 
@@ -36,7 +35,7 @@ public final class RaceStages {
 
     public static final List<String> INTERACT_ACTIONS = List.of("place", "break", "use");
 
-    /** stone-step already crafts at a crafting table. Other interactions have no circuit yet. */
+    /** stone-step already crafts at a table; interact-race scores all 21 steps. */
     public static final String WIRED_CRAFTING_USE = "crafting.use";
 
     private static final List<String> INTERACT_STEPS = interactSteps();
@@ -57,9 +56,8 @@ public final class RaceStages {
     }
 
     /**
-     * Steps the existing harness can already score. Inventory crafts (log-planks) are not a table interaction.
-     * TODO: door, button, lever, chest, furnace, bed, and crafting place/break. Call
-     * {@link RaceProgress#complete} for those.
+     * Steps the stone-step circuit credits. Inventory crafts (log-planks) are not a table interaction; the
+     * other 20 interaction steps come from the interact-race layout.
      */
     public static List<String> fromTraining(TrainingResult result) {
         if (result != null && "stone-step".equals(result.circuitId) && result.craftTicks >= 0) {
