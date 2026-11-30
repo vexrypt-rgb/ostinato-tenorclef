@@ -1,56 +1,24 @@
 package adris.altoclef.tasks.brewing;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Pure-Java brewing policy engine.
+ * Pure-Java brewing policy engine over the 26.3 recipe graph.
  * <p>
  * Responsibilities:
  * <ol>
- *     <li>Detect unexpected items or another player's batch in the brewing stand and refuse to touch it.</li>
- *     <li>Compute exact remaining supply needs from observed stand + player inventory contents,
- *         naturally skipping Stage 1 (water + nether wart) when Awkward Potions are already brewed.</li>
+ *     <li>Detect unexpected items, off-plan potions or another player's batch in the brewing stand and refuse to touch it.</li>
+ *     <li>Compute exact remaining supply needs from observed stand + player inventory contents, counting a bottle that
+ *         already reached any stage of its chain as done (so a resumed job never pays for a stage twice).</li>
  *     <li>Plan the next single vanilla slot click or wait decision strictly from observed live components
- *         — never relying on timers or click success alone, and never double-charging ingredients.</li>
+ *         (item form and potion type of every bottle) — never relying on timers or click success alone.</li>
  * </ol>
+ * A job is an ordered list of orders; the first order whose potions are not yet all in the inventory is the active
+ * one. Progress is read from what is held, so resuming needs no remembered state.
  */
 public final class BrewingPolicy {
-
-    public record SupplyNeeds(int waterBottles,
-                              int awkwardPotions,
-                              int stage1Ingredient,
-                              int stage2Ingredient,
-                              int blazePowder,
-                              int fuelChargesNeeded) {
-        public static final SupplyNeeds NONE = new SupplyNeeds(0, 0, 0, 0, 0, 0);
-
-        public boolean isSatisfied() {
-            return waterBottles <= 0
-                    && awkwardPotions <= 0
-                    && stage1Ingredient <= 0
-                    && stage2Ingredient <= 0
-                    && blazePowder <= 0;
-        }
-
-        public boolean needsFuel() {
-            return blazePowder > 0;
-        }
-
-        public String describeMissing() {
-            StringBuilder sb = new StringBuilder();
-            if (blazePowder > 0) appendPart(sb, "blaze_powder x" + blazePowder);
-            if (waterBottles > 0) appendPart(sb, "water_bottle x" + waterBottles);
-            if (awkwardPotions > 0) appendPart(sb, "awkward_potion x" + awkwardPotions);
-            if (stage1Ingredient > 0) appendPart(sb, "nether_wart x" + stage1Ingredient);
-            if (stage2Ingredient > 0) appendPart(sb, "glistering_melon_slice x" + stage2Ingredient);
-            return sb.isEmpty() ? "none" : sb.toString();
-        }
-
-        private static void appendPart(StringBuilder sb, String part) {
-            if (!sb.isEmpty()) sb.append(", ");
-            sb.append(part);
-        }
-    }
 
     public enum DecisionKind {
         CONFLICT,
@@ -66,95 +34,107 @@ public final class BrewingPolicy {
         NONE,
         DEPOSIT_CURSOR,
         EXTRACT_OUTPUT,
+        /** Take the empty container a used reagent left in the ingredient slot (dragon's breath leaves a glass bottle). */
+        EXTRACT_REMAINDER,
         LOAD_BOTTLE,
         LOAD_FUEL,
-        LOAD_STAGE1_INGREDIENT,
-        LOAD_STAGE2_INGREDIENT
+        LOAD_REAGENT
     }
 
+    /**
+     * @param reagent for {@link ClickRole#LOAD_REAGENT}: the item id being loaded; otherwise {@code null}
+     */
     public record StandDecision(DecisionKind kind,
                                 ClickRole clickRole,
                                 BrewingStandSnapshot.ClickAction click,
                                 SupplyNeeds supplyNeeds,
-                                String detail) {
+                                String detail,
+                                String reagent) {
         public static StandDecision conflict(String detail) {
-            return new StandDecision(DecisionKind.CONFLICT, ClickRole.NONE, null, SupplyNeeds.NONE, detail);
+            return new StandDecision(DecisionKind.CONFLICT, ClickRole.NONE, null, SupplyNeeds.NONE, detail, null);
         }
 
         public static StandDecision complete(String detail) {
-            return new StandDecision(DecisionKind.COMPLETE, ClickRole.NONE, null, SupplyNeeds.NONE, detail);
+            return new StandDecision(DecisionKind.COMPLETE, ClickRole.NONE, null, SupplyNeeds.NONE, detail, null);
         }
 
         public static StandDecision click(ClickRole role, BrewingStandSnapshot.ClickAction action, String detail) {
-            return new StandDecision(DecisionKind.CLICK, role, action, SupplyNeeds.NONE, detail);
+            return new StandDecision(DecisionKind.CLICK, role, action, SupplyNeeds.NONE, detail, null);
+        }
+
+        public static StandDecision loadReagent(BrewingStandSnapshot.ClickAction action, String reagent, String detail) {
+            return new StandDecision(DecisionKind.CLICK, ClickRole.LOAD_REAGENT, action, SupplyNeeds.NONE, detail, reagent);
         }
 
         public static StandDecision waitBrewing(String detail) {
-            return new StandDecision(DecisionKind.WAIT_BREWING, ClickRole.NONE, null, SupplyNeeds.NONE, detail);
+            return new StandDecision(DecisionKind.WAIT_BREWING, ClickRole.NONE, null, SupplyNeeds.NONE, detail, null);
         }
 
         public static StandDecision waitFuelCharge(String detail) {
-            return new StandDecision(DecisionKind.WAIT_FUEL_CHARGE, ClickRole.NONE, null, SupplyNeeds.NONE, detail);
+            return new StandDecision(DecisionKind.WAIT_FUEL_CHARGE, ClickRole.NONE, null, SupplyNeeds.NONE, detail, null);
         }
 
         public static StandDecision needSupplies(SupplyNeeds needs, String detail) {
-            return new StandDecision(DecisionKind.NEED_SUPPLIES, ClickRole.NONE, null, needs, detail);
+            return new StandDecision(DecisionKind.NEED_SUPPLIES, ClickRole.NONE, null, needs, detail, null);
         }
 
         public static StandDecision inventoryFull(String detail) {
-            return new StandDecision(DecisionKind.INVENTORY_FULL, ClickRole.NONE, null, SupplyNeeds.NONE, detail);
+            return new StandDecision(DecisionKind.INVENTORY_FULL, ClickRole.NONE, null, SupplyNeeds.NONE, detail, null);
         }
     }
 
     private BrewingPolicy() {
     }
 
+    // ───────────────────────────── conflict detection ─────────────────────────────
+
     /**
      * Checks whether the brewing stand currently holds any unexpected item or incompatible batch.
      * If non-empty, callers MUST leave all stand slots untouched and report the conflict.
      */
-    public static Optional<String> inspectStandForConflict(BrewRecipe recipe, BrewingStandSnapshot stand) {
+    public static Optional<String> inspectStandForConflict(BrewJob job, BrewingStandSnapshot stand) {
         BrewItemSnapshot fuel = stand.fuelSlot();
-        if (!fuel.isEmpty() && !recipe.isFuel(fuel)) {
+        if (!fuel.isEmpty() && !BrewingRules.isFuel(fuel)) {
             return Optional.of("fuel slot 4 occupied by unexpected item " + fuel.describe());
         }
 
-        int standWater = 0;
-        int standAwkward = 0;
-        int standFinal = 0;
         for (int i = 0; i < BrewingStandSnapshot.BOTTLE_COUNT; i++) {
             BrewItemSnapshot bottle = stand.bottle(i);
             if (bottle.isEmpty()) continue;
-            int stage = recipe.bottleStage(bottle);
-            if (stage < 0) {
+            PotionState state = PotionState.of(bottle);
+            if (state == null) {
                 return Optional.of("bottle slot " + i + " occupied by unexpected item " + bottle.describe());
             }
-            if (stage == 0) standWater++;
-            else if (stage == 1) standAwkward++;
-            else standFinal++;
+            if (!job.usableByAny(state)) {
+                return Optional.of("bottle slot " + i + " holds " + PotionCatalog.displayName(state) + " (" + bottle.describe()
+                        + "), which none of the requested potions (" + job.describe() + ") can use");
+            }
         }
 
         BrewItemSnapshot ing = stand.ingredientSlot();
-        if (!ing.isEmpty()) {
-            if (recipe.isStage1Ingredient(ing)) {
-                // Stage 1 ingredient is only valid when at least one base water bottle is in the stand
-                // (and not a finished-only or empty stand).
-                if (standWater == 0) {
-                    return Optional.of("ingredient slot 3 occupied by " + ing.describe()
-                            + " with no base water bottles to brew");
-                }
-                if (standFinal > 0) {
-                    return Optional.of("ingredient slot 3 occupied by " + ing.describe()
-                            + " alongside already-finished potions");
-                }
-            } else if (recipe.isStage2Ingredient(ing)) {
-                // Stage 2 ingredient is only valid when awkward potions are present and no base water bottles remain.
-                if (standAwkward == 0 || standWater > 0) {
-                    return Optional.of("ingredient slot 3 occupied by " + ing.describe()
-                            + " incompatible with current bottles (water=" + standWater + ", awkward=" + standAwkward + ")");
-                }
-            } else {
+        if (BrewingRules.isReagentRemainder(job.reagentItems(), ing)) {
+            // The glass bottle a used dragon's breath leaves behind: nothing is brewing with it, it is simply collected.
+            if (stand.isBrewing()) {
+                return Optional.of("brewing stand is brewing with a leftover " + ing.describe() + " in the ingredient slot");
+            }
+        } else if (!ing.isEmpty()) {
+            if (!job.reagentItems().contains(ing.itemId())) {
                 return Optional.of("ingredient slot 3 occupied by unexpected item " + ing.describe());
+            }
+            boolean appliesToAny = false;
+            for (int i = 0; i < BrewingStandSnapshot.BOTTLE_COUNT; i++) {
+                PotionState st = stand.bottleState(i);
+                if (st != null && job.graph().apply(st, ing.itemId()).isPresent()) {
+                    appliesToAny = true;
+                }
+            }
+            if (!appliesToAny) {
+                return Optional.of("ingredient slot 3 occupied by " + ing.describe()
+                        + " but no bottle in the stand brews with it (" + describeBottles(stand) + ")");
+            }
+            String unsafe = unsafeAlteration(job, stand, ing.itemId(), -1);
+            if (unsafe != null) {
+                return Optional.of("ingredient slot 3 occupied by " + ing.describe() + " would " + unsafe);
             }
         } else if (stand.isBrewing()) {
             return Optional.of("brewing stand is actively brewing an unidentified batch (brewTicks=" + stand.brewTicks() + ")");
@@ -164,82 +144,122 @@ public final class BrewingPolicy {
     }
 
     /**
-     * Computes exact missing supplies needed beyond what is currently observed in the brewing stand
-     * and the player's inventory (including cursor).
+     * Describes the first stand bottle the reagent would turn into something no order wants (or, when {@code active >= 0},
+     * would change a finished potion); {@code null} when the load is safe.
      */
-    public static SupplyNeeds computeSupplyNeeds(BrewRecipe recipe,
-                                                 int targetCount,
-                                                 BrewingStandSnapshot stand,
-                                                 SupplyContainerSnapshot.SupplyCounts playerInv) {
-        int healingInStand = stand.countStandFinal(recipe);
-        int healingInInv = playerInv.exactHealingPotions();
-        int remainingToMake = Math.max(0, targetCount - (healingInStand + healingInInv));
-        if (remainingToMake == 0) {
-            return SupplyNeeds.NONE;
+    static String unsafeAlteration(BrewJob job, BrewingStandSnapshot stand, String reagent, int active) {
+        for (int i = 0; i < BrewingStandSnapshot.BOTTLE_COUNT; i++) {
+            PotionState st = stand.bottleState(i);
+            if (st == null) continue;
+            Optional<PotionState> to = job.graph().apply(st, reagent);
+            if (to.isEmpty()) continue;
+            boolean progress = false;
+            for (int j = 0; j < job.size(); j++) {
+                int before = job.distance(j, st);
+                int after = job.distance(j, to.get());
+                if (after >= 0 && before > after) {
+                    progress = true;
+                }
+            }
+            boolean touchesFinished = active >= 0 && job.distance(active, st) == 0;
+            if (!progress || touchesFinished) {
+                return "change bottle slot " + i + " from " + PotionCatalog.displayName(st) + " to "
+                        + PotionCatalog.displayName(to.get()) + ", which is not a step toward " + job.describe();
+            }
         }
+        return null;
+    }
 
-        int awkwardInStand = stand.countStandStage1(recipe);
-        int awkwardInInv = playerInv.exactAwkwardPotions();
-        int awkwardUsable = Math.min(remainingToMake, awkwardInStand + awkwardInInv);
-        int needFromWater = Math.max(0, remainingToMake - awkwardUsable);
+    private static String describeBottles(BrewingStandSnapshot stand) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < BrewingStandSnapshot.BOTTLE_COUNT; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(i).append('=').append(stand.bottle(i).describe());
+        }
+        return sb.toString();
+    }
 
-        int waterInStand = stand.countStandBase(recipe);
-        int waterInInv = playerInv.exactWaterBottles();
-        int missingWater = Math.max(0, needFromWater - (waterInStand + waterInInv));
+    // ───────────────────────────── supply accounting ─────────────────────────────
 
-        // Stage 1 batches needed for water -> awkward.
-        int stage1Batches = needFromWater == 0 ? 0 : ceilDiv(needFromWater, BrewRecipe.MAX_BOTTLES_PER_BATCH);
-        boolean stage1Loaded = recipe.isStage1Ingredient(stand.ingredientSlot()) && waterInStand > 0;
-        boolean stage1Brewing = stage1Loaded && stand.isBrewing();
-        int stage1NeededIng = Math.max(0, stage1Batches - (stage1Loaded ? 1 : 0));
-        int missingStage1 = Math.max(0, stage1NeededIng - playerInv.stage1Ingredients());
-
-        // Stage 2 batches needed for awkward -> healing.
-        int stage2Batches = ceilDiv(remainingToMake, BrewRecipe.MAX_BOTTLES_PER_BATCH);
-        boolean stage2Loaded = recipe.isStage2Ingredient(stand.ingredientSlot()) && awkwardInStand > 0;
-        boolean stage2Brewing = stage2Loaded && stand.isBrewing();
-        int stage2NeededIng = Math.max(0, stage2Batches - (stage2Loaded ? 1 : 0));
-        int missingStage2 = Math.max(0, stage2NeededIng - playerInv.stage2Ingredients());
-
-        // Fuel charges needed (an actively ticking brew already consumed its 1 fuel charge).
-        int fuelChargesNeeded = Math.max(0, stage1Batches - (stage1Brewing ? 1 : 0))
-                + Math.max(0, stage2Batches - (stage2Brewing ? 1 : 0));
-        int standFuelCharges = stand.fuelCharges()
-                + (recipe.isFuel(stand.fuelSlot()) ? stand.fuelSlot().count() * BrewRecipe.FUEL_USES_PER_BLAZE_POWDER : 0);
-        int fuelChargeDeficit = Math.max(0, fuelChargesNeeded - standFuelCharges);
-        int blazePowderNeededTotal = fuelChargeDeficit == 0 ? 0
-                : ceilDiv(fuelChargeDeficit, BrewRecipe.FUEL_USES_PER_BLAZE_POWDER);
-        int missingBlazePowder = Math.max(0, blazePowderNeededTotal - playerInv.blazePowder());
-
-        return new SupplyNeeds(missingWater, 0, missingStage1, missingStage2, missingBlazePowder, fuelChargesNeeded);
+    /** Index of the first order whose potions are not all in the inventory yet, or {@code -1} when every order is done. */
+    public static int activeOrder(BrewJob job, int[] targetTotals, BrewingStandSnapshot stand) {
+        for (int i = 0; i < job.size(); i++) {
+            if (stand.countPlayerState(job.target(i), false) < targetTotals[i]) return i;
+        }
+        return -1;
     }
 
     /**
-     * Checks whether adding supplies available across known nearby containers can satisfy
-     * {@code needs} (including exact awkward potions substituting for water + stage1 if present).
+     * Computes exact missing supplies beyond what is currently observed in the brewing stand and the player's
+     * inventory (cursor excluded). Bottles already in any stage of an order's chain count as progress, so a stage
+     * that is already done needs no reagent.
      */
-    public static SupplyNeeds subtractAvailableFromNeeds(SupplyNeeds needs,
-                                                         SupplyContainerSnapshot.SupplyCounts availableInChests) {
-        if (needs.isSatisfied()) {
-            return SupplyNeeds.NONE;
+    public static SupplyNeeds computeSupplyNeeds(BrewJob job,
+                                                 int[] targetTotals,
+                                                 BrewingStandSnapshot stand,
+                                                 SupplyCounts playerInv) {
+        Map<PotionState, Integer> standPool = new HashMap<>();
+        for (Map.Entry<PotionState, Integer> e : stand.standBottleStates().entrySet()) {
+            if (job.usableByAny(e.getKey())) standPool.put(e.getKey(), e.getValue());
         }
-        int remFuel = Math.max(0, needs.blazePowder() - availableInChests.blazePowder());
-        int remWater = Math.max(0, needs.waterBottles() - availableInChests.exactWaterBottles());
-        int remAwkward = Math.max(0, needs.awkwardPotions() - availableInChests.exactAwkwardPotions());
-        int remStage1 = Math.max(0, needs.stage1Ingredient() - availableInChests.stage1Ingredients());
-        int remStage2 = Math.max(0, needs.stage2Ingredient() - availableInChests.stage2Ingredients());
-        return new SupplyNeeds(remWater, remAwkward, remStage1, remStage2, remFuel, needs.fuelChargesNeeded());
+        Map<PotionState, Integer> invPool = new HashMap<>(playerInv.bottles());
+
+        Map<String, Integer> reagentCycles = new HashMap<>();
+        int cycles = 0;
+        int freshWater = 0;
+        for (int i = 0; i < job.size(); i++) {
+            PotionState t = job.target(i);
+            int have = standPool.getOrDefault(t, 0) + invPool.getOrDefault(t, 0);
+            int claimed = Math.min(have, targetTotals[i]);
+            int fromStand = Math.min(claimed, standPool.getOrDefault(t, 0));
+            removeFrom(standPool, t, fromStand);
+            removeFrom(invPool, t, claimed - fromStand);
+            int need = Math.max(0, targetTotals[i] - have);
+            if (need > 0) {
+                BatchPlanner.Simulation sim = BatchPlanner.simulate(job, i, standPool, invPool, need);
+                sim.reagentCycles().forEach((k, v) -> reagentCycles.merge(k, v, Integer::sum));
+                cycles += sim.cycles();
+                freshWater += sim.freshWater();
+            }
+        }
+
+        Map<String, Integer> missing = new HashMap<>();
+        BrewItemSnapshot slot3 = stand.ingredientSlot();
+        for (Map.Entry<String, Integer> e : reagentCycles.entrySet()) {
+            int available = playerInv.item(e.getKey()) + (slot3.isItem(e.getKey()) ? slot3.count() : 0);
+            missing.put(e.getKey(), e.getValue() - available);
+        }
+
+        // An actively ticking brew already consumed its fuel charge.
+        int fuelChargesNeeded = Math.max(0, cycles - (stand.isBrewing() ? 1 : 0));
+        int standFuelCharges = stand.fuelCharges()
+                + (BrewingRules.isFuel(stand.fuelSlot()) ? stand.fuelSlot().count() * BrewingRules.FUEL_USES_PER_BLAZE_POWDER : 0);
+        int deficit = Math.max(0, fuelChargesNeeded - standFuelCharges);
+        int blazeNeeded = deficit == 0 ? 0 : BrewingRules.ceilDiv(deficit, BrewingRules.FUEL_USES_PER_BLAZE_POWDER);
+        int missingBlaze = Math.max(0, blazeNeeded - playerInv.blazePowder());
+
+        return new SupplyNeeds(freshWater, missing, missingBlaze, fuelChargesNeeded);
     }
+
+    private static void removeFrom(Map<PotionState, Integer> pool, PotionState s, int n) {
+        if (n <= 0) return;
+        pool.merge(s, -n, Integer::sum);
+        if (pool.get(s) <= 0) pool.remove(s);
+    }
+
+    // ───────────────────────────── next action ─────────────────────────────
 
     /**
      * Plans the next single action on an open Brewing Stand screen strictly from live observed state.
+     *
+     * @param targetTotals for each order, how many of its potion the inventory must hold when it is done
      */
-    public static StandDecision planNextStandAction(BrewRecipe recipe,
-                                                    int targetCount,
+    public static StandDecision planNextStandAction(BrewJob job,
+                                                    int[] targetTotals,
                                                     BrewingStandSnapshot stand,
                                                     boolean standClaimed) {
         // Step 0: Conflict check FIRST — never touch an occupied/foreign stand!
-        Optional<String> conflict = inspectStandForConflict(recipe, stand);
+        Optional<String> conflict = inspectStandForConflict(job, stand);
         if (conflict.isPresent()) {
             return StandDecision.conflict(conflict.get());
         }
@@ -248,80 +268,20 @@ public final class BrewingPolicy {
                     + stand.brewTicks() + ", ingredient=" + stand.ingredientSlot().describe() + ")");
         }
 
-        int healingInInvNoCursor = stand.countPlayerFinal(recipe, false);
-        int healingInStand = stand.countStandFinal(recipe);
-        int standWater = stand.countStandBase(recipe);
-        int standAwkward = stand.countStandStage1(recipe);
-        int standEmpty = stand.countStandEmptyBottles();
-        int stillNeedToDeliver = Math.max(0, targetCount - healingInInvNoCursor);
+        int active = activeOrder(job, targetTotals, stand);
+        SupplyCounts invNoCursor = stand.playerSupplies(job, false);
 
         // Step 1: Handle any item currently held on cursor safely.
         if (!stand.cursorEmpty()) {
-            BrewItemSnapshot cur = stand.cursor();
-            // Place 1 fuel if stand has 0 fuel & empty fuel slot and we picked up blaze powder.
-            if (recipe.isFuel(cur) && stand.fuelCharges() <= 0 && stand.fuelSlot().isEmpty()) {
-                BrewingStandSnapshot.ClickAction act = cur.count() > 1
-                        ? BrewingStandSnapshot.ClickAction.rightClick(BrewingStandSnapshot.FUEL_WINDOW_SLOT, "place 1 blaze powder fuel")
-                        : BrewingStandSnapshot.ClickAction.leftClick(BrewingStandSnapshot.FUEL_WINDOW_SLOT, "place blaze powder fuel");
-                return StandDecision.click(ClickRole.LOAD_FUEL, act, "placing 1 blaze powder into fuel slot");
-            }
-            // Place 1 bottle if cursor holds a needed bottle for an empty bottle slot and not brewing.
-            int emptyBottleIdx = stand.firstEmptyBottleSlot();
-            if (!stand.isBrewing() && stand.ingredientSlot().isEmpty() && emptyBottleIdx >= 0 && stillNeedToDeliver > healingInStand) {
-                int batchTarget = Math.min(BrewRecipe.MAX_BOTTLES_PER_BATCH, Math.max(0, stillNeedToDeliver - healingInStand));
-                int activeBottles = standWater + standAwkward;
-                if (activeBottles < batchTarget) {
-                    if (recipe.isExactStage1Output(cur) && standWater == 0) {
-                        return StandDecision.click(ClickRole.LOAD_BOTTLE,
-                                BrewingStandSnapshot.ClickAction.leftClick(emptyBottleIdx, "place awkward potion into bottle slot " + emptyBottleIdx),
-                                "loading awkward potion into slot " + emptyBottleIdx);
-                    }
-                    if (recipe.isExactBaseBottle(cur)) {
-                        return StandDecision.click(ClickRole.LOAD_BOTTLE,
-                                BrewingStandSnapshot.ClickAction.leftClick(emptyBottleIdx, "place water bottle into bottle slot " + emptyBottleIdx),
-                                "loading water bottle into slot " + emptyBottleIdx);
-                    }
-                }
-            }
-            // Place 1 stage-1 ingredient ONLY when water bottles are ready, fuel is charged, slot 3 empty, not brewing.
-            if (recipe.isStage1Ingredient(cur)
-                    && standWater > 0
-                    && healingInStand == 0
-                    && stand.fuelCharges() >= 1
-                    && stand.ingredientSlot().isEmpty()
-                    && !stand.isBrewing()) {
-                BrewingStandSnapshot.ClickAction act = cur.count() > 1
-                        ? BrewingStandSnapshot.ClickAction.rightClick(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT, "place 1 nether wart")
-                        : BrewingStandSnapshot.ClickAction.leftClick(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT, "place nether wart");
-                return StandDecision.click(ClickRole.LOAD_STAGE1_INGREDIENT, act, "loading 1 nether wart into ingredient slot");
-            }
-            // Place 1 stage-2 ingredient ONLY when awkward bottles are observed, NO water bottles remain, fuel charged, slot 3 empty.
-            if (recipe.isStage2Ingredient(cur)
-                    && standAwkward > 0
-                    && standWater == 0
-                    && healingInStand == 0
-                    && stand.fuelCharges() >= 1
-                    && stand.ingredientSlot().isEmpty()
-                    && !stand.isBrewing()) {
-                BrewingStandSnapshot.ClickAction act = cur.count() > 1
-                        ? BrewingStandSnapshot.ClickAction.rightClick(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT, "place 1 glistering melon slice")
-                        : BrewingStandSnapshot.ClickAction.leftClick(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT, "place glistering melon slice");
-                return StandDecision.click(ClickRole.LOAD_STAGE2_INGREDIENT, act, "loading 1 glistering melon slice into ingredient slot");
-            }
-            // Otherwise return cursor stack to player inventory (e.g. leftover stack after placing 1 item).
-            int depositSlot = stand.findPlayerDepositSlot(cur);
-            if (depositSlot < 0) {
-                return StandDecision.inventoryFull("player inventory full while clearing cursor " + cur.describe());
-            }
-            return StandDecision.click(ClickRole.DEPOSIT_CURSOR,
-                    BrewingStandSnapshot.ClickAction.leftClick(depositSlot, "return cursor " + cur.describe() + " to inventory"),
-                    "returning cursor stack " + cur.describe() + " to inventory");
+            return planCursor(job, targetTotals, stand, active, invNoCursor);
         }
 
         // Step 2: Goal already verified in player inventory with empty cursor!
-        if (healingInInvNoCursor >= targetCount) {
-            return StandDecision.complete("verified " + healingInInvNoCursor + "/" + targetCount + " " + recipe.displayName());
+        if (active < 0) {
+            return StandDecision.complete("verified " + describeProgress(job, targetTotals, stand));
         }
+        PotionState activeTarget = job.target(active);
+        String activeName = job.orders().get(active).spec().displayName();
 
         // Step 3: If stand is actively brewing our valid stage, wait for actual observed transformation.
         if (stand.isBrewing()) {
@@ -329,84 +289,86 @@ public final class BrewingPolicy {
                     + ", ingredient=" + stand.ingredientSlot().describe() + ")");
         }
 
-        // Step 4: Extract any verified exact final potions from bottle slots into player inventory.
-        if (healingInStand > 0) {
-            for (int i = 0; i < BrewingStandSnapshot.BOTTLE_COUNT; i++) {
-                if (recipe.isExactFinalOutput(stand.bottle(i))) {
-                    if (stand.countEmptyPlayerSlots() <= 0) {
-                        return StandDecision.inventoryFull("no empty inventory slot to extract " + recipe.displayName());
-                    }
-                    return StandDecision.click(ClickRole.EXTRACT_OUTPUT,
-                            BrewingStandSnapshot.ClickAction.quickMove(i, "extract verified " + recipe.displayName() + " from slot " + i),
-                            "extracting verified " + recipe.displayName() + " from slot " + i);
+        // Step 3b: Collect the empty container a used reagent left in the ingredient slot before loading the next one.
+        if (BrewingRules.isReagentRemainder(job.reagentItems(), stand.ingredientSlot())) {
+            if (stand.findPlayerDepositSlot(stand.ingredientSlot()) < 0) {
+                return StandDecision.inventoryFull("no room to collect " + stand.ingredientSlot().describe() + " from the ingredient slot");
+            }
+            return StandDecision.click(ClickRole.EXTRACT_REMAINDER,
+                    BrewingStandSnapshot.ClickAction.quickMove(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT,
+                            "collect leftover " + BrewingRules.shortName(stand.ingredientSlot().itemId()) + " from the ingredient slot"),
+                    "collecting leftover " + BrewingRules.shortName(stand.ingredientSlot().itemId()) + " from the ingredient slot");
+        }
+
+        // Step 4: Extract any verified exact finished potions of the active order from the bottle slots.
+        for (int i = 0; i < BrewingStandSnapshot.BOTTLE_COUNT; i++) {
+            if (activeTarget.matches(stand.bottle(i))) {
+                if (stand.countEmptyPlayerSlots() <= 0) {
+                    return StandDecision.inventoryFull("no empty inventory slot to extract " + activeName);
                 }
+                return StandDecision.click(ClickRole.EXTRACT_OUTPUT,
+                        BrewingStandSnapshot.ClickAction.quickMove(i, "extract verified " + activeName + " from slot " + i),
+                        "extracting verified " + activeName + " from slot " + i);
             }
         }
 
-        // Step 5: Compute current player inventory counts and exact remaining supply needs.
-        SupplyContainerSnapshot.SupplyCounts invCounts = new SupplyContainerSnapshot.SupplyCounts(
-                stand.countPlayerBase(recipe, false),
-                stand.countPlayerStage1(recipe, false),
-                healingInInvNoCursor,
-                stand.countPlayerItem(recipe.stage1IngredientId(), false),
-                stand.countPlayerItem(recipe.stage2IngredientId(), false),
-                stand.countPlayerItem(recipe.fuelItemId(), false)
-        );
-        SupplyNeeds needs = computeSupplyNeeds(recipe, targetCount, stand, invCounts);
+        // Step 5: Exact remaining supply needs for the whole job.
+        SupplyNeeds needs = computeSupplyNeeds(job, targetTotals, stand, invNoCursor);
 
-        // Step 6: If a valid recipe ingredient is ALREADY loaded in slot 3, make sure stand has fuel and wait for brewing!
+        // Step 6: A reagent is ALREADY loaded in slot 3: make sure the stand has fuel and wait for brewing.
         if (!stand.ingredientSlot().isEmpty()) {
             if (stand.fuelCharges() <= 0) {
-                if (recipe.isFuel(stand.fuelSlot())) {
+                if (BrewingRules.isFuel(stand.fuelSlot())) {
                     return StandDecision.waitFuelCharge("waiting for fuel slot blaze powder to charge stand");
                 }
-                if (invCounts.blazePowder() > 0) {
-                    int fuelInvSlot = stand.findPlayerSlotMatching(recipe::isFuel);
+                if (invNoCursor.blazePowder() > 0) {
+                    int fuelInvSlot = stand.findPlayerSlotMatching(BrewingRules::isFuel);
                     return StandDecision.click(ClickRole.LOAD_FUEL,
                             BrewingStandSnapshot.ClickAction.leftClick(fuelInvSlot, "pick up blaze powder for fuel"),
                             "picking up blaze powder to fuel stand");
                 }
                 return StandDecision.needSupplies(needs, "need blaze powder fuel for loaded ingredient");
             }
-            return StandDecision.waitBrewing("ingredient " + stand.ingredientSlot().describe() + " loaded; waiting for brew start/completion");
+            return StandDecision.waitBrewing("ingredient " + stand.ingredientSlot().describe()
+                    + " loaded; waiting for brew start/completion");
         }
 
-        // Step 7: Before loading any fuel or ingredient, ensure we have all supplies for at least the current batch
-        // (and fuel!) — if any supply is missing from stand+playerInv, fetch from nearby supply containers FIRST!
-        // This guarantees missing-fuel fails cleanly without stranding bottles or ingredients in the stand.
+        // Step 7: Before loading any fuel or ingredient, ensure we have ALL supplies for the whole job (and fuel!).
+        // Missing anything fails cleanly without stranding bottles or ingredients in the stand.
         if (!needs.isSatisfied()) {
             return StandDecision.needSupplies(needs, "missing supplies: " + needs.describeMissing());
         }
 
-        // Step 8: All required supplies for the remaining potions are in stand + player inventory.
-        // Determine batch size up to 3 bottles.
-        int remainingToBrew = Math.max(0, targetCount - healingInInvNoCursor);
-        int desiredBatch = Math.min(BrewRecipe.MAX_BOTTLES_PER_BATCH, remainingToBrew);
-        int currentStandBottles = standWater + standAwkward;
-
-        // 8a. Load bottles FIRST before loading fuel or ingredient so all 3 bottles brew together in 1 cycle.
-        if (currentStandBottles < desiredBatch && standEmpty > 0) {
-            // Prefer loading Awkward Potions if stand has no water bottles (skips stage 1).
-            if (standWater == 0 && invCounts.exactAwkwardPotions() > 0) {
-                int slotIdx = stand.findPlayerSlotMatching(recipe::isExactStage1Output);
-                return StandDecision.click(ClickRole.LOAD_BOTTLE,
-                        BrewingStandSnapshot.ClickAction.leftClick(slotIdx, "pick up awkward potion"),
-                        "picking up awkward potion to load into stand");
+        // Step 8: All required supplies are in stand + player inventory. Work out this cycle's batch.
+        BatchPlanner.Batch batch = planBatch(job, targetTotals, stand, active, invNoCursor, BrewItemSnapshot.EMPTY);
+        if (batch.edge() == null) {
+            return StandDecision.conflict("no brewing recipe path from " + batch.lead() + " to " + activeTarget);
+        }
+        int firstEmpty = stand.firstEmptyBottleSlot();
+        if (batch.standCount() == 0 && batch.fromInventory() == 0) {
+            if (stand.countStandEmptyBottles() == 0) {
+                return StandDecision.conflict("all three bottle slots hold potions that " + activeName
+                        + " cannot use right now (" + describeBottles(stand) + ")");
             }
-            if (invCounts.exactWaterBottles() > 0) {
-                int slotIdx = stand.findPlayerSlotMatching(recipe::isExactBaseBottle);
+            return StandDecision.needSupplies(needs, "stand empty and no loadable bottles in inventory");
+        }
+
+        // 8a. Load bottles FIRST so every bottle of the batch brews together in 1 cycle.
+        if (batch.fromInventory() > 0 && firstEmpty >= 0) {
+            int slotIdx = stand.findPlayerSlotMatching(batch.lead()::matches);
+            if (slotIdx >= 0) {
                 return StandDecision.click(ClickRole.LOAD_BOTTLE,
-                        BrewingStandSnapshot.ClickAction.leftClick(slotIdx, "pick up water bottle"),
-                        "picking up water bottle to load into stand");
+                        BrewingStandSnapshot.ClickAction.leftClick(slotIdx, "pick up " + PotionCatalog.displayName(batch.lead())),
+                        "picking up " + PotionCatalog.displayName(batch.lead()) + " to load into stand");
             }
         }
 
         // 8b. Ensure stand has observed fuel charges >= 1 before placing any ingredient.
         if (stand.fuelCharges() <= 0) {
-            if (recipe.isFuel(stand.fuelSlot())) {
+            if (BrewingRules.isFuel(stand.fuelSlot())) {
                 return StandDecision.waitFuelCharge("waiting for blaze powder to convert into stand fuel charges");
             }
-            int fuelInvSlot = stand.findPlayerSlotMatching(recipe::isFuel);
+            int fuelInvSlot = stand.findPlayerSlotMatching(BrewingRules::isFuel);
             if (fuelInvSlot < 0) {
                 return StandDecision.needSupplies(needs, "missing blaze powder fuel");
             }
@@ -415,30 +377,99 @@ public final class BrewingPolicy {
                     "picking up blaze powder to charge stand");
         }
 
-        // 8c. Load the stage-appropriate ingredient ONLY after observing the bottles and charged fuel.
-        if (standWater > 0) {
-            int s1Slot = stand.findPlayerSlotMatching(recipe::isStage1Ingredient);
-            if (s1Slot < 0) {
-                return StandDecision.needSupplies(needs, "missing " + recipe.stage1IngredientId());
-            }
-            return StandDecision.click(ClickRole.LOAD_STAGE1_INGREDIENT,
-                    BrewingStandSnapshot.ClickAction.leftClick(s1Slot, "pick up nether wart for stage 1"),
-                    "picking up nether wart for stage 1 (" + standWater + " water bottle(s))");
+        // 8c. Load the reagent for this cycle ONLY after observing the bottles and charged fuel.
+        String reagent = batch.edge().reagent();
+        String unsafe = unsafeAlteration(job, stand, reagent, active);
+        if (unsafe != null) {
+            return StandDecision.conflict("loading " + BrewingRules.shortName(reagent) + " would " + unsafe);
         }
-        if (standAwkward > 0) {
-            int s2Slot = stand.findPlayerSlotMatching(recipe::isStage2Ingredient);
-            if (s2Slot < 0) {
-                return StandDecision.needSupplies(needs, "missing " + recipe.stage2IngredientId());
-            }
-            return StandDecision.click(ClickRole.LOAD_STAGE2_INGREDIENT,
-                    BrewingStandSnapshot.ClickAction.leftClick(s2Slot, "pick up glistering melon slice for stage 2"),
-                    "picking up glistering melon slice for stage 2 (" + standAwkward + " awkward potion(s))");
+        int reagentSlot = stand.findPlayerSlotMatching(s -> s.isItem(reagent));
+        if (reagentSlot < 0) {
+            return StandDecision.needSupplies(needs, "missing " + BrewingRules.shortName(reagent));
         }
-
-        return StandDecision.needSupplies(needs, "stand empty and no loadable bottles in inventory");
+        return StandDecision.loadReagent(
+                BrewingStandSnapshot.ClickAction.leftClick(reagentSlot, "pick up " + BrewingRules.shortName(reagent) + " for " + batch.edge()),
+                reagent,
+                "picking up " + BrewingRules.shortName(reagent) + " (" + PotionCatalog.displayName(batch.lead()) + " -> "
+                        + PotionCatalog.displayName(batch.edge().to()) + ", " + batch.size() + " bottle(s))");
     }
 
-    private static int ceilDiv(int num, int den) {
-        return (num + den - 1) / den;
+    private static StandDecision planCursor(BrewJob job,
+                                            int[] targetTotals,
+                                            BrewingStandSnapshot stand,
+                                            int active,
+                                            SupplyCounts invNoCursor) {
+        BrewItemSnapshot cur = stand.cursor();
+        // Place 1 fuel if stand has 0 fuel & empty fuel slot and we picked up blaze powder.
+        if (BrewingRules.isFuel(cur) && stand.fuelCharges() <= 0 && stand.fuelSlot().isEmpty()) {
+            BrewingStandSnapshot.ClickAction act = cur.count() > 1
+                    ? BrewingStandSnapshot.ClickAction.rightClick(BrewingStandSnapshot.FUEL_WINDOW_SLOT, "place 1 blaze powder fuel")
+                    : BrewingStandSnapshot.ClickAction.leftClick(BrewingStandSnapshot.FUEL_WINDOW_SLOT, "place blaze powder fuel");
+            return StandDecision.click(ClickRole.LOAD_FUEL, act, "placing 1 blaze powder into fuel slot");
+        }
+
+        if (active >= 0 && !stand.isBrewing() && stand.ingredientSlot().isEmpty()) {
+            BatchPlanner.Batch batch = planBatch(job, targetTotals, stand, active, invNoCursor, cur);
+            PotionState curState = PotionState.of(cur);
+            int emptyBottleIdx = stand.firstEmptyBottleSlot();
+            // Place 1 bottle if the cursor holds the bottle this batch still needs.
+            if (curState != null && curState.equals(batch.lead()) && emptyBottleIdx >= 0
+                    && batch.standCount() + batch.fromInventory() > stand.countStandState(curState)) {
+                return StandDecision.click(ClickRole.LOAD_BOTTLE,
+                        BrewingStandSnapshot.ClickAction.leftClick(emptyBottleIdx, "place " + PotionCatalog.displayName(curState) + " into bottle slot " + emptyBottleIdx),
+                        "loading " + PotionCatalog.displayName(curState) + " into slot " + emptyBottleIdx);
+            }
+            // Place 1 reagent ONLY when the batch is complete, fuel is charged and the load is safe.
+            if (curState == null && batch.edge() != null && cur.isItem(batch.edge().reagent())
+                    && stand.fuelCharges() >= 1
+                    && batch.standCount() > 0
+                    && batch.fromInventory() == 0
+                    && unsafeAlteration(job, stand, batch.edge().reagent(), active) == null) {
+                String name = BrewingRules.shortName(cur.itemId());
+                BrewingStandSnapshot.ClickAction act = cur.count() > 1
+                        ? BrewingStandSnapshot.ClickAction.rightClick(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT, "place 1 " + name)
+                        : BrewingStandSnapshot.ClickAction.leftClick(BrewingStandSnapshot.INGREDIENT_WINDOW_SLOT, "place " + name);
+                return StandDecision.loadReagent(act, cur.itemId(), "loading 1 " + name + " into ingredient slot");
+            }
+        }
+
+        // Otherwise return cursor stack to player inventory (e.g. leftover stack after placing 1 item).
+        int depositSlot = stand.findPlayerDepositSlot(cur);
+        if (depositSlot < 0) {
+            return StandDecision.inventoryFull("player inventory full while clearing cursor " + cur.describe());
+        }
+        return StandDecision.click(ClickRole.DEPOSIT_CURSOR,
+                BrewingStandSnapshot.ClickAction.leftClick(depositSlot, "return cursor " + cur.describe() + " to inventory"),
+                "returning cursor stack " + cur.describe() + " to inventory");
+    }
+
+    /** The batch rule applied to the live stand and inventory (plus {@code extra}, e.g. the cursor stack). */
+    private static BatchPlanner.Batch planBatch(BrewJob job,
+                                                int[] targetTotals,
+                                                BrewingStandSnapshot stand,
+                                                int active,
+                                                SupplyCounts invNoCursor,
+                                                BrewItemSnapshot extra) {
+        Map<PotionState, Integer> inv = new HashMap<>(invNoCursor.bottles());
+        PotionState extraState = PotionState.of(extra);
+        if (extraState != null && job.usableByAny(extraState)) {
+            inv.merge(extraState, extra.count(), Integer::sum);
+        }
+        int remaining = targetTotals[active] - stand.countPlayerState(job.target(active), false);
+        return BatchPlanner.plan(job, active,
+                BatchPlanner.inProgress(job, active, stand.standBottleStates()),
+                BatchPlanner.inProgress(job, active, inv),
+                stand.countStandEmptyBottles(),
+                remaining);
+    }
+
+    private static String describeProgress(BrewJob job, int[] targetTotals, BrewingStandSnapshot stand) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < job.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(stand.countPlayerState(job.target(i), false)).append('/').append(targetTotals[i])
+                    .append(' ').append(job.orders().get(i).spec().displayName());
+        }
+        return sb.toString();
     }
 }

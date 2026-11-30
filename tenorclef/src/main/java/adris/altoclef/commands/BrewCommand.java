@@ -24,18 +24,23 @@ import java.util.Optional;
 /**
  * Normal player command entry point for potion brewing:
  * <ul>
- *     <li>{@code @brew healing [count] [at <x> <y> <z>] [radius=<r>]}</li>
+ *     <li>{@code @brew <potion> [count] [+ <potion> [count] ...] [at <x> <y> <z>] [radius=<r>]}, e.g.
+ *         {@code @brew splash healing II 3 + extended fire_resistance 3}</li>
  *     <li>{@code @brew status}</li>
  *     <li>{@code @brew stop}</li>
  * </ul>
+ * The request is validated against the 26.3 brewing graph before anything starts; an impossible potion is
+ * reported with the rule it breaks and no ingredient is touched.
  */
 public class BrewCommand extends Command {
 
-    private static final int MAX_ARGS = 10;
+    private static final int MAX_ARGS = 32;
+
+    private static volatile String lastReport = "";
 
     public BrewCommand() {
         super("brew",
-                "Brew potions using stocked supplies beside a brewing stand (e.g. @brew healing 3)",
+                "Brew any standard 26.3 potion (extended, strong, splash, lingering) from supplies beside a brewing stand (e.g. @brew splash healing II 3)",
                 buildOptionalArgs());
     }
 
@@ -62,7 +67,7 @@ public class BrewCommand extends Command {
         try {
             parsed = BrewRequestParser.parseTokens(tokens);
         } catch (IllegalArgumentException e) {
-            Debug.logWarning("BREW: " + e.getMessage());
+            report(true, "rejected before brewing anything: " + e.getMessage());
             finish();
             return;
         }
@@ -80,12 +85,26 @@ public class BrewCommand extends Command {
         }
     }
 
+    /** The last thing this command told the player; lets fixtures and tools read back rejections. */
+    public static String lastReport() {
+        return lastReport;
+    }
+
+    private static void report(boolean warning, String message) {
+        lastReport = message;
+        if (warning) {
+            Debug.logWarning("BREW: " + message);
+        } else {
+            Debug.logMessage("BREW: " + message);
+        }
+    }
+
     private void handleStatus(AltoClef mod) {
         Task current = mod.getUserTaskChain().getCurrentTask();
         if (current instanceof BrewPotionTask task) {
-            Debug.logMessage("BREW: " + task.getStatusLine());
+            report(false, task.getStatusLine());
         } else {
-            Debug.logMessage("BREW: idle (no active brewing task)");
+            report(false, "idle (no active brewing task)");
         }
     }
 
@@ -94,32 +113,33 @@ public class BrewCommand extends Command {
         if (current instanceof BrewPotionTask task) {
             task.requestCancel();
             mod.cancelUserTask();
-            Debug.logMessage("BREW: stopped (" + task.getOutcome() + ")");
+            report(false, "stopped (" + task.getOutcome() + ")");
         } else {
-            Debug.logMessage("BREW: no active brewing task to stop");
+            report(false, "no active brewing task to stop");
         }
     }
 
     private void handleStart(AltoClef mod, BrewRequest request) {
         if (mod.getWorld() == null || mod.getPlayer() == null) {
-            Debug.logWarning("BREW: not in a world");
+            report(true, "not in a world");
             finish();
             return;
         }
-        BlockPos standPos = resolveBrewingStand(mod, request);
+        BlockPos standPos = resolveBrewingStand(mod, request.hasExplicitStandPos(), request.standX(), request.standY(), request.standZ());
         if (standPos == null) {
-            Debug.logWarning("BREW: no reachable brewing stand found nearby (look at a brewing stand or pass 'at <x> <y> <z>')");
+            report(true, "no reachable brewing stand found nearby (look at a brewing stand or pass 'at <x> <y> <z>')");
             finish();
             return;
         }
         BrewPotionTask task = new BrewPotionTask(request, standPos);
-        Debug.logMessage("BREW: starting " + request.describe() + " at stand " + standPos.toShortString());
+        report(false, "starting " + request.describe() + " at stand " + standPos.toShortString());
         mod.runUserTask(task, this::finish);
     }
 
-    private static BlockPos resolveBrewingStand(AltoClef mod, BrewRequest request) {
-        if (request.hasExplicitStandPos()) {
-            return new BlockPos(request.standX(), request.standY(), request.standZ());
+    /** The stand given by coordinates, else the one looked at, else the nearest reachable one; {@code null} when none. */
+    public static BlockPos resolveBrewingStand(AltoClef mod, boolean hasExplicitPos, int x, int y, int z) {
+        if (hasExplicitPos) {
+            return new BlockPos(x, y, z);
         }
         // Prefer a brewing stand the player is directly looking at ("this brewing stand").
         HitResult hit = BotClientBridge.crosshairTarget();

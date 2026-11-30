@@ -154,6 +154,12 @@ public class Playground {
             case "potion_brew_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.PotionBrewingFixture.start(mod, true));
                 break;
+            case "potion_brew_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.PotionBrewingV2Fixture.start(mod, false));
+                break;
+            case "potion_brew_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.PotionBrewingV2Fixture.start(mod, true));
+                break;
             case "teach_by_demo_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.TeachByDemoFixture.start(mod, false));
                 break;

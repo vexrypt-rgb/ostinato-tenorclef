@@ -1,20 +1,23 @@
 package adris.altoclef.tasks.brewing;
 
+import adris.altoclef.tasks.brewing.BrewValidationException.Code;
+
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java parser for the {@code @brew} command.
- * <p>
- * Supported forms:
- * <ul>
- *     <li>{@code @brew status}</li>
- *     <li>{@code @brew stop}</li>
- *     <li>{@code @brew healing [count] [at <x> <y> <z>] [radius=<r>]}</li>
- *     <li>{@code @brew potion_of_healing 3} / {@code @brew ordinary_healing 3} / {@code @brew potion{healing} 3}</li>
- * </ul>
- * Explicitly rejects unsupported potion forms/variants (splash, lingering, strong/II, other types)
- * rather than silently brewing a different potion.
+ * <pre>
+ *   @brew status | @brew stop
+ *   @brew &lt;potion words&gt; [count] [at &lt;x&gt; &lt;y&gt; &lt;z&gt;] [radius=&lt;r&gt;]
+ *   @brew splash healing II 3 + extended fire_resistance 3    several potions in one run (separated by + / and / ;)
+ *   @brew splash healing II total=6                           end up holding 6, however many are held now
+ * </pre>
+ * Every request is checked against the 26.3 brewing graph before it is returned, so an impossible potion
+ * (extended and strong together, an extended healing, a potion with no recipe) throws and nothing is ever started.
  */
 public final class BrewRequestParser {
 
@@ -26,6 +29,10 @@ public final class BrewRequestParser {
 
     public record ParsedCommand(Action action, BrewRequest request) {
     }
+
+    private static final Pattern COUNT_X = Pattern.compile("^(?:x(\\d+)|(\\d+)x)$");
+    private static final Pattern TOTAL = Pattern.compile("^total=(\\d+)$");
+    private static final Pattern COUNT_EQ = Pattern.compile("^count=(\\d+)$");
 
     private BrewRequestParser() {
     }
@@ -48,26 +55,21 @@ public final class BrewRequestParser {
             return new ParsedCommand(Action.STOP, null);
         }
 
-        int idx = 0;
-        String recipeToken = first;
-        if (recipeToken.equals("ordinary") && tokens.size() >= 2) {
-            recipeToken = "ordinary_" + tokens.get(1).trim().toLowerCase(Locale.ROOT);
-            idx = 2;
-        } else {
-            idx = 1;
-        }
-        BrewRecipe recipe = resolveSupportedRecipe(recipeToken);
-
-        int count = BrewRequest.DEFAULT_BATCH_COUNT;
-        boolean countSet = false;
         boolean hasPos = false;
         int x = 0, y = 0, z = 0;
         int radius = BrewRequest.DEFAULT_SUPPLY_RADIUS;
+        List<List<String>> segments = new ArrayList<>();
+        List<String> current = new ArrayList<>();
 
+        int idx = 0;
         while (idx < tokens.size()) {
             String tok = tokens.get(idx).trim();
             String lower = tok.toLowerCase(Locale.ROOT);
-            if (lower.equals("at")) {
+            if (lower.equals("+") || lower.equals("and") || lower.equals(";") || lower.equals("&") || lower.equals("then")) {
+                segments.add(current);
+                current = new ArrayList<>();
+                idx++;
+            } else if (lower.equals("at")) {
                 if (idx + 3 >= tokens.size()) {
                     throw new IllegalArgumentException("Expected '<x> <y> <z>' after 'at'");
                 }
@@ -79,48 +81,62 @@ public final class BrewRequestParser {
             } else if (lower.startsWith("radius=")) {
                 radius = parseInt(tok.substring("radius=".length()), "radius");
                 idx++;
-            } else if (!countSet && isInteger(tok)) {
-                count = parseInt(tok, "count");
-                countSet = true;
-                idx++;
             } else {
-                throw new IllegalArgumentException("Unexpected argument '" + tok + "'. " + usage());
+                current.add(tok);
+                idx++;
             }
         }
+        segments.add(current);
 
-        if (count <= 0) {
-            throw new IllegalArgumentException("Potion count must be >= 1, got " + count);
+        List<BrewOrder> orders = new ArrayList<>();
+        for (List<String> seg : segments) {
+            orders.add(parseSegment(seg));
         }
-        return new ParsedCommand(Action.START, new BrewRequest(recipe, count, hasPos, x, y, z, radius));
+        BrewJob job = BrewJob.of(orders);
+        return new ParsedCommand(Action.START, new BrewRequest(job, hasPos, x, y, z, radius));
     }
 
-    public static BrewRecipe resolveSupportedRecipe(String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) {
-            throw new IllegalArgumentException("Missing potion recipe name. " + usage());
-        }
-        String norm = rawToken.trim().toLowerCase(Locale.ROOT);
-        return switch (norm) {
-            case "healing",
-                 "minecraft:healing",
-                 "ordinary_healing",
-                 "potion_of_healing",
-                 "ordinary_potion_of_healing",
-                 "healing_potion",
-                 "instant_health",
-                 "potion{healing}",
-                 "potion{minecraft:healing}",
-                 "minecraft:potion{healing}",
-                 "minecraft:potion{minecraft:healing}" -> BrewRecipe.ORDINARY_HEALING;
-            default -> {
-                if (norm.contains("splash") || norm.contains("lingering")
-                        || norm.contains("strong") || norm.contains("ii") || norm.contains("2")) {
-                    throw new IllegalArgumentException("Unsupported potion variant '" + rawToken
-                            + "': only ordinary Potion of Healing (minecraft:potion[minecraft:healing]) is supported");
-                }
-                throw new IllegalArgumentException("Unsupported potion recipe '" + rawToken
-                        + "': currently supported: healing (ordinary Potion of Healing)");
+    private static BrewOrder parseSegment(List<String> seg) {
+        int count = BrewRequest.DEFAULT_BATCH_COUNT;
+        boolean countSet = false;
+        boolean absolute = false;
+        List<String> words = new ArrayList<>();
+        for (String tok : seg) {
+            String lower = tok.toLowerCase(Locale.ROOT);
+            Matcher cx = COUNT_X.matcher(lower);
+            Matcher tot = TOTAL.matcher(lower);
+            Matcher ce = COUNT_EQ.matcher(lower);
+            Integer n = null;
+            boolean abs = false;
+            if (isInteger(lower)) {
+                n = parseInt(lower, "count");
+            } else if (cx.matches()) {
+                n = parseInt(cx.group(1) != null ? cx.group(1) : cx.group(2), "count");
+            } else if (ce.matches()) {
+                n = parseInt(ce.group(1), "count");
+            } else if (tot.matches()) {
+                n = parseInt(tot.group(1), "total");
+                abs = true;
             }
-        };
+            if (n == null) {
+                words.add(tok);
+                continue;
+            }
+            if (countSet) {
+                throw new BrewValidationException(Code.BAD_COUNT,
+                        "Two counts in one potion ('" + String.join(" ", seg) + "'); give one number per potion");
+            }
+            if (n <= 0) {
+                throw new BrewValidationException(Code.BAD_COUNT, "Potion count must be >= 1, got " + n);
+            }
+            count = n;
+            countSet = true;
+            absolute = abs;
+        }
+        if (words.isEmpty()) {
+            throw new BrewValidationException(Code.EMPTY_REQUEST, "Missing potion name. " + usage());
+        }
+        return new BrewOrder(PotionSpecParser.parse(words), count, absolute);
     }
 
     private static boolean isInteger(String s) {
@@ -142,6 +158,7 @@ public final class BrewRequestParser {
     }
 
     public static String usage() {
-        return "Usage: @brew healing [count] [at <x> <y> <z>] [radius=<r>] | @brew status | @brew stop";
+        return "Usage: @brew <potion> [count] [+ <potion> [count] ...] [at <x> <y> <z>] [radius=<r>] | @brew status | @brew stop"
+                + "  (e.g. @brew splash healing II 3 + extended fire_resistance 3)";
     }
 }

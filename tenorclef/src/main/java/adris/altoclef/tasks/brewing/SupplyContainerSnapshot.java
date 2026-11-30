@@ -3,6 +3,7 @@ package adris.altoclef.tasks.brewing;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -10,27 +11,6 @@ import java.util.Objects;
  * with potion-component-aware counting and exact-count withdrawal click planning.
  */
 public final class SupplyContainerSnapshot {
-
-    public record SupplyCounts(int exactWaterBottles,
-                               int exactAwkwardPotions,
-                               int exactHealingPotions,
-                               int stage1Ingredients,
-                               int stage2Ingredients,
-                               int blazePowder) {
-        public static final SupplyCounts ZERO = new SupplyCounts(0, 0, 0, 0, 0, 0);
-
-        public SupplyCounts plus(SupplyCounts other) {
-            if (other == null) return this;
-            return new SupplyCounts(
-                    exactWaterBottles + other.exactWaterBottles,
-                    exactAwkwardPotions + other.exactAwkwardPotions,
-                    exactHealingPotions + other.exactHealingPotions,
-                    stage1Ingredients + other.stage1Ingredients,
-                    stage2Ingredients + other.stage2Ingredients,
-                    blazePowder + other.blazePowder
-            );
-        }
-    }
 
     public enum WithdrawalStatus {
         DONE,
@@ -81,43 +61,17 @@ public final class SupplyContainerSnapshot {
         return cursor.isEmpty();
     }
 
-    public SupplyCounts countContainerSupplies(BrewRecipe recipe) {
-        int water = 0, awkward = 0, healing = 0, s1 = 0, s2 = 0, fuel = 0;
+    /** What the container part of this screen holds that {@code job} can use. */
+    public SupplyCounts countContainerSupplies(BrewJob job) {
         int limit = Math.min(containerSlotCount, slots.size());
-        for (int i = 0; i < limit; i++) {
-            BrewItemSnapshot s = slots.get(i);
-            if (s.isEmpty()) continue;
-            if (recipe.isExactBaseBottle(s)) water += s.count();
-            else if (recipe.isExactStage1Output(s)) awkward += s.count();
-            else if (recipe.isExactFinalOutput(s)) healing += s.count();
-            else if (recipe.isStage1Ingredient(s)) s1 += s.count();
-            else if (recipe.isStage2Ingredient(s)) s2 += s.count();
-            else if (recipe.isFuel(s)) fuel += s.count();
-        }
-        return new SupplyCounts(water, awkward, healing, s1, s2, fuel);
+        return SupplyCounts.count(job, slots.subList(0, limit));
     }
 
-    public SupplyCounts countPlayerSupplies(BrewRecipe recipe, boolean includeCursor) {
-        int water = 0, awkward = 0, healing = 0, s1 = 0, s2 = 0, fuel = 0;
-        for (int i = containerSlotCount; i < slots.size(); i++) {
-            BrewItemSnapshot s = slots.get(i);
-            if (s.isEmpty()) continue;
-            if (recipe.isExactBaseBottle(s)) water += s.count();
-            else if (recipe.isExactStage1Output(s)) awkward += s.count();
-            else if (recipe.isExactFinalOutput(s)) healing += s.count();
-            else if (recipe.isStage1Ingredient(s)) s1 += s.count();
-            else if (recipe.isStage2Ingredient(s)) s2 += s.count();
-            else if (recipe.isFuel(s)) fuel += s.count();
-        }
-        if (includeCursor && !cursor.isEmpty()) {
-            if (recipe.isExactBaseBottle(cursor)) water += cursor.count();
-            else if (recipe.isExactStage1Output(cursor)) awkward += cursor.count();
-            else if (recipe.isExactFinalOutput(cursor)) healing += cursor.count();
-            else if (recipe.isStage1Ingredient(cursor)) s1 += cursor.count();
-            else if (recipe.isStage2Ingredient(cursor)) s2 += cursor.count();
-            else if (recipe.isFuel(cursor)) fuel += cursor.count();
-        }
-        return new SupplyCounts(water, awkward, healing, s1, s2, fuel);
+    /** What the player part of this screen holds that {@code job} can use. */
+    public SupplyCounts countPlayerSupplies(BrewJob job, boolean includeCursor) {
+        List<BrewItemSnapshot> stacks = new ArrayList<>(slots.subList(Math.min(containerSlotCount, slots.size()), slots.size()));
+        if (includeCursor) stacks.add(cursor);
+        return SupplyCounts.count(job, stacks);
     }
 
     public String stateSignature() {
@@ -135,12 +89,11 @@ public final class SupplyContainerSnapshot {
      * Plans the next single vanilla click to withdraw ONLY the exact missing supply items
      * from this open container into the player's inventory without touching any unrelated items.
      */
-    public WithdrawalDecision planNextWithdrawal(BrewRecipe recipe,
-                                                 BrewingPolicy.SupplyNeeds remainingNeeds,
+    public WithdrawalDecision planNextWithdrawal(SupplyNeeds remainingNeeds,
                                                  int lastOriginChestSlot) {
         // 1. If cursor is holding an item, either place 1 into player (if still needed) or return remainder to container.
         if (!cursor.isEmpty()) {
-            int needForCursor = remainingNeedForStack(recipe, remainingNeeds, cursor);
+            int needForCursor = remainingNeedForStack(remainingNeeds, cursor);
             if (needForCursor > 0) {
                 int playerSlot = findPlayerDepositSlot(cursor);
                 if (playerSlot < 0) {
@@ -185,27 +138,20 @@ public final class SupplyContainerSnapshot {
             return new WithdrawalDecision(WithdrawalStatus.DONE, null, -1, "all needed supplies collected");
         }
 
-        // 2. Priority order for withdrawal: fuel -> awkward potions -> water bottles -> stage1 -> stage2.
+        // 2. Priority order for withdrawal: fuel -> water bottles -> reagents (alphabetical).
         // Fuel first ensures we never pull bottles if fuel is somehow gone.
         WithdrawalDecision d;
         if (remainingNeeds.blazePowder() > 0) {
-            d = pickFromContainer(s -> recipe.isFuel(s), remainingNeeds.blazePowder(), "blaze powder");
-            if (d != null) return d;
-        }
-        if (remainingNeeds.awkwardPotions() > 0) {
-            d = pickFromContainer(s -> recipe.isExactStage1Output(s), remainingNeeds.awkwardPotions(), "awkward potion");
+            d = pickFromContainer(BrewingRules::isFuel, remainingNeeds.blazePowder(), "blaze powder");
             if (d != null) return d;
         }
         if (remainingNeeds.waterBottles() > 0) {
-            d = pickFromContainer(s -> recipe.isExactBaseBottle(s), remainingNeeds.waterBottles(), "water bottle");
+            d = pickFromContainer(PotionState.WATER::matches, remainingNeeds.waterBottles(), "water bottle");
             if (d != null) return d;
         }
-        if (remainingNeeds.stage1Ingredient() > 0) {
-            d = pickFromContainer(s -> recipe.isStage1Ingredient(s), remainingNeeds.stage1Ingredient(), "stage1 ingredient");
-            if (d != null) return d;
-        }
-        if (remainingNeeds.stage2Ingredient() > 0) {
-            d = pickFromContainer(s -> recipe.isStage2Ingredient(s), remainingNeeds.stage2Ingredient(), "stage2 ingredient");
+        for (Map.Entry<String, Integer> e : remainingNeeds.reagents().entrySet()) {
+            String item = e.getKey();
+            d = pickFromContainer(st -> st.isItem(item), e.getValue(), BrewingRules.shortName(item));
             if (d != null) return d;
         }
 
@@ -237,13 +183,10 @@ public final class SupplyContainerSnapshot {
         return null;
     }
 
-    private int remainingNeedForStack(BrewRecipe recipe, BrewingPolicy.SupplyNeeds needs, BrewItemSnapshot stack) {
-        if (recipe.isFuel(stack)) return needs.blazePowder();
-        if (recipe.isExactStage1Output(stack)) return needs.awkwardPotions();
-        if (recipe.isExactBaseBottle(stack)) return needs.waterBottles();
-        if (recipe.isStage1Ingredient(stack)) return needs.stage1Ingredient();
-        if (recipe.isStage2Ingredient(stack)) return needs.stage2Ingredient();
-        return 0;
+    private int remainingNeedForStack(SupplyNeeds needs, BrewItemSnapshot stack) {
+        if (BrewingRules.isFuel(stack)) return needs.blazePowder();
+        if (PotionState.WATER.matches(stack)) return needs.waterBottles();
+        return needs.reagent(stack.itemId());
     }
 
     private int findPlayerDepositSlot(BrewItemSnapshot stack) {

@@ -1,38 +1,34 @@
 package adris.altoclef.tasks.brewing;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
- * Pure-Java immutable brewing request parsed from the normal player command entry point.
+ * Pure-Java immutable brewing request parsed from the normal player command entry point: a validated {@link BrewJob}
+ * plus where the stand is and how far to look for supply containers.
  */
 public final class BrewRequest {
 
     public static final int DEFAULT_BATCH_COUNT = 3;
     public static final int DEFAULT_SUPPLY_RADIUS = 8;
 
-    private final BrewRecipe recipe;
-    private final int targetCount;
+    private final BrewJob job;
     private final boolean hasExplicitStandPos;
     private final int standX;
     private final int standY;
     private final int standZ;
     private final int supplySearchRadius;
 
-    public BrewRequest(BrewRecipe recipe,
-                       int targetCount,
+    public BrewRequest(BrewJob job,
                        boolean hasExplicitStandPos,
                        int standX,
                        int standY,
                        int standZ,
                        int supplySearchRadius) {
-        this.recipe = Objects.requireNonNull(recipe, "recipe");
-        if (targetCount <= 0) {
-            throw new IllegalArgumentException("targetCount must be >= 1, got " + targetCount);
-        }
+        this.job = Objects.requireNonNull(job, "job");
         if (supplySearchRadius < 1 || supplySearchRadius > 32) {
             throw new IllegalArgumentException("supplySearchRadius must be between 1 and 32, got " + supplySearchRadius);
         }
-        this.targetCount = targetCount;
         this.hasExplicitStandPos = hasExplicitStandPos;
         this.standX = standX;
         this.standY = standY;
@@ -40,16 +36,28 @@ public final class BrewRequest {
         this.supplySearchRadius = supplySearchRadius;
     }
 
-    public static BrewRequest ordinaryHealing(int count) {
-        return new BrewRequest(BrewRecipe.ORDINARY_HEALING, count, false, 0, 0, 0, DEFAULT_SUPPLY_RADIUS);
+    public static BrewRequest of(List<BrewOrder> orders) {
+        return new BrewRequest(BrewJob.of(orders), false, 0, 0, 0, DEFAULT_SUPPLY_RADIUS);
     }
 
-    public BrewRecipe recipe() {
-        return recipe;
+    /** One order for {@code count} of the potion named by {@code potionName}, e.g. {@code of("splash healing II", 3)}. */
+    public static BrewRequest of(String potionName, int count) {
+        return of(List.of(BrewOrder.of(PotionSpecParser.parse(potionName), count)));
     }
 
-    public int targetCount() {
-        return targetCount;
+    public BrewJob job() {
+        return job;
+    }
+
+    public List<BrewOrder> orders() {
+        return job.orders();
+    }
+
+    /** Total potions requested across all orders. */
+    public int totalCount() {
+        int n = 0;
+        for (BrewOrder o : job.orders()) n += o.count();
+        return n;
     }
 
     public boolean hasExplicitStandPos() {
@@ -72,9 +80,12 @@ public final class BrewRequest {
         return supplySearchRadius;
     }
 
+    public BrewRequest withStand(int x, int y, int z) {
+        return new BrewRequest(job, true, x, y, z, supplySearchRadius);
+    }
+
     public String describe() {
-        StringBuilder sb = new StringBuilder();
-        sb.append(targetCount).append("x ").append(recipe.displayName());
+        StringBuilder sb = new StringBuilder(job.describe());
         if (hasExplicitStandPos) {
             sb.append(" at (").append(standX).append(", ").append(standY).append(", ").append(standZ).append(')');
         }
@@ -85,18 +96,17 @@ public final class BrewRequest {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof BrewRequest that)) return false;
-        return targetCount == that.targetCount
-                && hasExplicitStandPos == that.hasExplicitStandPos
+        return hasExplicitStandPos == that.hasExplicitStandPos
                 && standX == that.standX
                 && standY == that.standY
                 && standZ == that.standZ
                 && supplySearchRadius == that.supplySearchRadius
-                && Objects.equals(recipe, that.recipe);
+                && Objects.equals(job.orders(), that.job.orders());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(recipe, targetCount, hasExplicitStandPos, standX, standY, standZ, supplySearchRadius);
+        return Objects.hash(job.orders(), hasExplicitStandPos, standX, standY, standZ, supplySearchRadius);
     }
 
     @Override

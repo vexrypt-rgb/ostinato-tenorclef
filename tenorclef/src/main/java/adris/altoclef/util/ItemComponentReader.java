@@ -32,6 +32,32 @@ public final class ItemComponentReader {
         //#endif
     }
 
+    private static volatile Map<String, Item> itemsById;
+
+    /** The item registered under {@code id} (e.g. {@code minecraft:redstone}), or {@link Items#AIR} when there is none. */
+    public static Item itemById(String id) {
+        Map<String, Item> map = itemsById;
+        if (map == null) {
+            Map<String, Item> built = new java.util.HashMap<>();
+            //#if MC >= 260000
+            //$$ for (Item item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
+            //#else
+            for (Item item : net.minecraft.registry.Registries.ITEM) {
+            //#endif
+                built.putIfAbsent(itemId(item), item);
+            }
+            itemsById = map = built;
+        }
+        if (id == null) {
+            return Items.AIR;
+        }
+        String key = id.trim().toLowerCase(Locale.ROOT);
+        if (key.indexOf(':') < 0) {
+            key = "minecraft:" + key;
+        }
+        return map.getOrDefault(key, Items.AIR);
+    }
+
     public static String itemId(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return "";

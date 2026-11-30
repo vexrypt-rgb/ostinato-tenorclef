@@ -1,5 +1,26 @@
 # Unreleased
 
+- **`@brew` recipe graph and `@potionkit` combat-kit restocking** (26.3): `@brew` now brews any standard 26.3 potion,
+  not just ordinary Healing: extended (redstone), strong (glowstone), corrupted (fermented spider eye), splash (gunpowder)
+  and lingering (dragon's breath), e.g. `@brew splash healing II 3 + extended fire_resistance 3`. Recipes are data, not
+  code: `brewing_recipes_26.3.tsv` is generated from the game's own `data/minecraft/recipe/brewing/*.json` (279 recipes), and
+  the live fixture proves it equals the running game's recipe manager for every (bottle, reagent) pair. A request is
+  validated against that graph before anything starts, so "extended and strong together", an extended Healing, a strong
+  Fire Resistance, or a Luck potion is rejected naming the rule, with no ingredient touched. Every stage is read back
+  from the stand (`StageVerifier`): the timer ending is not success, each bottle must be exactly the form and potion type
+  the recipe promised. Resume reads progress from what is held, so a stand left at any intermediate stage (or bottles in the
+  inventory at a later stage) is finished without paying for a completed stage again; an occupied or foreign stand is
+  refused with the slot and potion named. The supply count and the live policy share one batching rule, so what is fetched
+  up front is exactly what gets loaded, and a missing modifier ingredient is reported (`glowstone_dust x1`) before the first
+  click. Dragon's breath leaves a glass bottle in the ingredient slot; it is collected.
+  `@potionkit add <potion> below=<n> target=<m>` configures the potions a combat kit carries (stored in
+  `~/.tenorclef/combat-potion-kit.properties`, override `-Dtenorclef.kit.file`); `@potionkit stock` brews only the
+  missing batch of potions that fell below their threshold, up to their target, and stops; `@potionkit watch` keeps checking.
+  Ostinato's combat process throws splash and lingering potions from anywhere in the inventory, so holding them is
+  "stocked". Live fixture: `@test potion_brew_v2_fixture_exit` (cases A-I, report in
+  `versions/26.3/run/potion-brewing-v2-fixture-report.txt`; `-Dtenorclef.brewV2.only=A,B` picks cases).
+  Not covered: obtaining raw materials or filling bottles (supplies must be in the inventory or a nearby chest/barrel/shulker).
+
 - **`@replenish ... craft=<cap>`, multi-courier worksite replenishment** (26.3): several couriers may run the same
   rule (or rules sharing a home chest). They share a claim ledger (`CourierClaimLedger`, default
   `~/.tenorclef/courier-claims.txt`, override `-Dtenorclef.courier.ledger=<file>`), so the deficit is fetched once,
