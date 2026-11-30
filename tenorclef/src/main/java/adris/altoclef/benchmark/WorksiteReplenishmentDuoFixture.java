@@ -221,6 +221,7 @@ public final class WorksiteReplenishmentDuoFixture {
     //$$             s.setProperty("withdrawn", Integer.toString(m.itemsWithdrawn()));
     //$$             s.setProperty("deposited", Integer.toString(m.itemsDeposited()));
     //$$             s.setProperty("inputShortages", Integer.toString(m.acquisitionShortages()));
+    //$$             s.setProperty("skippedTrips", Integer.toString(m.sourceTripsSkipped()));
     //$$             s.setProperty("summary", m.summary());
     //$$         } else {
     //$$             s.setProperty("phase", "NONE");
@@ -356,6 +357,7 @@ public final class WorksiteReplenishmentDuoFixture {
     //$$     for (Scenario s : scenarios) {
     //$$         results.add(runScenario(mc, server, mod, s, leaderName, wName, dir));
     //$$     }
+    //$$     results.add(runDrySkipScenario(mc, server, mod, leaderName, wName, dir));
     //$$     results.add(runDisconnectScenario(mc, server, mod, leaderName, wName, dir));
     //$$
     //$$     mc.submit(() -> {
@@ -514,6 +516,51 @@ public final class WorksiteReplenishmentDuoFixture {
     //$$             + " worker[" + w.getProperty("summary", "-") + " phase=" + w.getProperty("phase", "-") + "]"
     //$$             + " leaderReport='" + (ls == null ? "-" : ls.lastReport()) + "' workerReport='" + w.getProperty("report", "-") + "'";
     //$$     return new Result(s.name(), ok, detail, minHome, lm, w);
+    //$$ }
+    //$$
+    //$$ /**
+    //$$  * The leader finds the home chest at its reserve first. The worker client then starts the same rule: it must not walk
+    //$$  * to the home chest just to find that out again (shared "source dry" observation in the ledger).
+    //$$  */
+    //$$ private static Result runDrySkipScenario(Minecraft mc, MinecraftServer server, AltoClef mod, String leaderName,
+    //$$                                          String workerName, Path dir) throws Exception {
+    //$$     resetBoth(mc, server, mod, leaderName, workerName, new int[]{16}, new int[]{10}, new int[]{}, 0, 0);
+    //$$     long startedAt = System.currentTimeMillis();
+    //$$     AtomicReference<ReplenishWorksiteTask> ref = new AtomicReference<>();
+    //$$     mc.submit(() -> {
+    //$$         AltoClef.getCommandExecutor().execute(String.format(CMD_BASE, "quarry") + " craft=64");
+    //$$         if (mod.getUserTaskChain().getCurrentTask() instanceof ReplenishWorksiteTask rwt) {
+    //$$             ref.set(rwt);
+    //$$         }
+    //$$         return null;
+    //$$     }).get();
+    //$$     long until = System.currentTimeMillis() + 60_000L;
+    //$$     while (System.currentTimeMillis() < until && (ref.get() == null
+    //$$             || ref.get().getSession().phase() != ReplenishmentSession.Phase.BACKOFF)) {
+    //$$         Thread.sleep(50L);
+    //$$     }
+    //$$     boolean leaderLooked = ref.get() != null && ref.get().getSession().metrics().snapshot().sourceVisits() >= 1;
+    //$$     sendToWorker(mc, String.format(CMD_BASE, "quarry") + " craft=64");
+    //$$     Properties w = new Properties();
+    //$$     long workerUntil = System.currentTimeMillis() + 30_000L;
+    //$$     while (System.currentTimeMillis() < workerUntil) {
+    //$$         Thread.sleep(150L);
+    //$$         w = readProps(dir.resolve("worker-status.properties"));
+    //$$         if (w.getProperty("phase", "NONE").equals("BACKOFF") && w.getProperty("report", "").contains("missing")) {
+    //$$             break;
+    //$$         }
+    //$$     }
+    //$$     Audit audit = auditServer(server, leaderName);
+    //$$     ReplenishmentSession ls = ref.get() == null ? null : ref.get().getSession();
+    //$$     ReplenishmentMetrics.Snapshot lm = ls == null ? new ReplenishmentMetrics().snapshot() : ls.metrics().snapshot();
+    //$$     boolean ok = leaderLooked && audit.home() == 16 && audit.quarry() == 10 && audit.leaderTorches() == 0
+    //$$             && audit.workerTorches() == 0
+    //$$             && i(w, "sourceVisits") == 0 && i(w, "skippedTrips") == 1 && i(w, "emptyTrips") == 0
+    //$$             && w.getProperty("report", "").contains("missing 14 coal, 14 stick");
+    //$$     String detail = "leaderLooked=" + leaderLooked + " audit=" + audit + " leader[" + lm.summary() + "] worker["
+    //$$             + w.getProperty("summary", "-") + " phase=" + w.getProperty("phase", "-") + "] workerReport='"
+    //$$             + w.getProperty("report", "-") + "' totalMs=" + (System.currentTimeMillis() - startedAt);
+    //$$     return new Result("duo6_peer_skips_trip_to_dry_home_chest", ok, detail, audit.home(), lm, w);
     //$$ }
     //$$
     //$$ /** The worker client is killed (process destroyed) after it withdrew the deficit and before it delivered. */

@@ -373,8 +373,7 @@ public final class ReplenishmentSession {
                 phase = Phase.DELIVER_DEST;
                 lastReport = "change event: '" + rule.destinationName() + "' has " + lastKnownDestCount
                         + " (<" + rule.triggerBelow() + "); delivering carried " + carriedForOrder;
-            } else {
-                phase = Phase.WITHDRAW_SOURCE;
+            } else if (beginWithdrawOrSkip(nowMs, liveInvCount)) {
                 lastReport = "change event: '" + rule.destinationName() + "' has " + lastKnownDestCount
                         + " (<" + rule.triggerBelow() + "); withdrawing " + plannedDeficit + " from '" + rule.sourceName() + "'";
             }
@@ -626,9 +625,10 @@ public final class ReplenishmentSession {
             }
             plannedDeficit = remDeficit;
             tripsInCurrentOrder++;
-            phase = Phase.WITHDRAW_SOURCE;
-            lastReport = "'" + rule.destinationName() + "' at " + dest + "/" + rule.targetCount()
-                    + "; fetching remaining " + remDeficit + " from '" + rule.sourceName() + "'";
+            if (beginWithdrawOrSkip(nowMs, liveInvCount)) {
+                lastReport = "'" + rule.destinationName() + "' at " + dest + "/" + rule.targetCount()
+                        + "; fetching remaining " + remDeficit + " from '" + rule.sourceName() + "'";
+            }
             persist();
             return;
         }
@@ -639,9 +639,10 @@ public final class ReplenishmentSession {
                 metrics.recordDuplicateTravel(); // walked here for an order a peer's reservation made unnecessary
                 return;
             }
-            phase = Phase.WITHDRAW_SOURCE;
-            lastReport = "'" + rule.destinationName() + "' has " + dest + " (<" + rule.triggerBelow()
-                    + "); withdrawing " + plannedDeficit + " from '" + rule.sourceName() + "'";
+            if (beginWithdrawOrSkip(nowMs, liveInvCount)) {
+                lastReport = "'" + rule.destinationName() + "' has " + dest + " (<" + rule.triggerBelow()
+                        + "); withdrawing " + plannedDeficit + " from '" + rule.sourceName() + "'";
+            }
         } else {
             // Strictly at or above threshold (e.g. 32 >= 32): MUST NOT trigger replenishment!
             consecutiveShortages = 0;
@@ -666,6 +667,7 @@ public final class ReplenishmentSession {
         int src = Math.max(0, freshSourceCount);
         lastKnownSourceCount = src;
         lastSourceCheckMs = nowMs;
+        noteSourceObservation(src, nowMs);
 
         if (phase == Phase.RETURN_SURPLUS) {
             int available = Math.min(carriedForOrder, Math.max(0, liveInvCount));
@@ -726,6 +728,7 @@ public final class ReplenishmentSession {
         int moved = Math.max(0, actualMoved);
         lastKnownSourceCount = src;
         lastSourceCheckMs = nowMs;
+        noteSourceObservation(src, nowMs);
         consecutiveFailures = 0;
 
         if (wasReturn) {
@@ -1023,6 +1026,40 @@ public final class ReplenishmentSession {
         }
     }
 
+    /**
+     * Next step once an order exists and nothing is carried: walk to the source, unless a peer observed it at its
+     * reserve within the last {@link CourierClaimLedger#SOURCE_DRY_TTL_MS}. Then a courier that may craft goes straight
+     * to crafting, and one that may not stands down, so neither makes a trip that can only come back empty.
+     * Returns true when the session now heads for the source (the caller sets the report).
+     */
+    private boolean beginWithdrawOrSkip(long nowMs, int liveInvCount) {
+        if (coord == null || carriedForOrder > 0 || !coord.sourceKnownDry(nowMs)) {
+            phase = Phase.WITHDRAW_SOURCE;
+            return true;
+        }
+        metrics.recordSourceTripSkipped();
+        if (acquireAllowance() > 0) {
+            acquireRequest = Math.min(Math.max(0, plannedDeficit - carriedForOrder), acquireAllowance());
+            acquirePlanned = 0;
+            acquireMissingNote = "";
+            phase = Phase.ACQUIRE_SHORTFALL;
+            lastReport = "'" + rule.sourceName() + "' was just seen at its reserve " + rule.sourceReserve()
+                    + "; skipping the trip and acquiring " + acquireRequest + " " + rule.itemId();
+            persist();
+            return false;
+        }
+        metrics.recordShortageReport();
+        consecutiveShortages++;
+        long wait = shortageBackoff(consecutiveShortages);
+        clearOrder(liveInvCount);
+        phase = Phase.BACKOFF;
+        backoffUntilMs = nowMs + wait;
+        lastReport = "'" + rule.sourceName() + "' was just seen at its reserve " + rule.sourceReserve()
+                + " and crafting is not available; not walking there; backing off " + (wait / 1000L) + "s";
+        persist();
+        return false;
+    }
+
     private boolean peersAlreadyCoverKnownDeficit(long nowMs) {
         if (coord == null || lastKnownDestCount < 0 || !rule.shouldTrigger(lastKnownDestCount)) {
             return false;
@@ -1037,6 +1074,18 @@ public final class ReplenishmentSession {
             next = Math.min(next, peerExpiry + 250L);
         }
         return Math.max(next, nowMs + 250L);
+    }
+
+    /** Publishes what this visit saw at the source so peers can skip a futile walk (or stop skipping). */
+    private void noteSourceObservation(int srcCount, long nowMs) {
+        if (coord == null) {
+            return;
+        }
+        if (rule.sourceSurplus(srcCount) <= 0) {
+            coord.markSourceDry(nowMs);
+        } else {
+            coord.clearSourceDry();
+        }
     }
 
     private void releaseClaim() {

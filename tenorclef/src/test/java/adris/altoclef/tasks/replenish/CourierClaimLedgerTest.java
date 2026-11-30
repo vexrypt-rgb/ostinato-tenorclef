@@ -134,4 +134,32 @@ class CourierClaimLedgerTest {
         two.releaseAll("a"); // peer cleanup of a dead courier
         assertTrue(two.tryLockChest(SRC, "b", 1_400L));
     }
+
+    @Test
+    void sourceDryObservationIsSharedAndExpires() {
+        CourierClaimLedger l = memory();
+        assertFalse(l.isSourceDry("torch", SRC, 1_000L));
+        l.markSourceDry("torch", SRC, "alice", 1_000L);
+        assertTrue(l.isSourceDry("torch", SRC, 5_000L));
+        assertTrue(l.isSourceDryByPeer("torch", SRC, "bob", 5_000L));
+        assertFalse(l.isSourceDryByPeer("torch", SRC, "alice", 5_000L), "your own old observation does not count");
+        assertFalse(l.isSourceDry("torch", "c:o:99,64,0", 5_000L), "other sources are unaffected");
+        assertFalse(l.isSourceDry("arrow", SRC, 5_000L), "other items are unaffected");
+        l.clearSourceDry("torch", SRC);
+        assertFalse(l.isSourceDry("torch", SRC, 5_000L));
+        l.markSourceDry("torch", SRC, "alice", 10_000L);
+        assertFalse(l.isSourceDry("torch", SRC, 10_000L + CourierClaimLedger.SOURCE_DRY_TTL_MS),
+                "a stale observation no longer lets anyone skip the check");
+    }
+
+    @Test
+    void sourceDryObservationCrossesProcessesThroughTheFileStore(@TempDir Path dir) {
+        Path file = dir.resolve("claims.txt");
+        CourierClaimLedger one = new CourierClaimLedger(new CourierClaimLedger.FileStore(file));
+        CourierClaimLedger two = new CourierClaimLedger(new CourierClaimLedger.FileStore(file));
+        one.markSourceDry("torch", SRC, "alice", 1_000L);
+        assertTrue(two.isSourceDryByPeer("torch", SRC, "bob", 2_000L));
+        two.clearSourceDry("torch", SRC);
+        assertFalse(one.isSourceDry("torch", SRC, 2_100L));
+    }
 }

@@ -105,6 +105,19 @@ public final class CourierCoordination {
         return delta;
     }
 
+    public void markSourceDry(long now) {
+        ledger.markSourceDry(itemId, srcKey, courierId, now);
+    }
+
+    public void clearSourceDry() {
+        ledger.clearSourceDry(itemId, srcKey);
+    }
+
+    /** A peer (not this courier) recently saw the source at its reserve. */
+    public boolean sourceKnownDry(long now) {
+        return ledger.isSourceDryByPeer(itemId, srcKey, courierId, now);
+    }
+
     public boolean tryLockChest(String chestKey, long now) {
         return ledger.tryLockChest(chestKey, courierId, now);
     }

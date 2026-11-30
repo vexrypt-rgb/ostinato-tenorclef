@@ -360,4 +360,89 @@ class MultiCourierReplenishmentTest {
         assertEquals(0, a2.inv);
         assertEquals(246, w.home, "no second withdrawal");
     }
+
+    @Test
+    void peerSkipsTheFutileWalkHomeWhenAnotherCourierJustFoundItDry() {
+        World w = new World(16); // exactly at reserve, no crafting inputs anywhere
+        w.sites.put("quarry", 10);
+        Courier a = w.courier("alice", "quarry", 64);
+        Courier b = w.courier("bob", "quarry", 64);
+        w.settle(a);
+        assertEquals(1, a.session.metrics().snapshot().sourceVisits(), "alice had to look");
+        w.now += 600L;
+        w.settle(b);
+        ReplenishmentMetrics.Snapshot m = b.session.metrics().snapshot();
+        assertEquals(0, m.sourceVisits(), "bob did not walk to the home chest");
+        assertEquals(0, m.emptyTrips());
+        assertEquals(1, m.sourceTripsSkipped());
+        assertEquals(ReplenishmentSession.Phase.BACKOFF, b.session.phase());
+        assertTrue(b.session.lastReport().contains("missing 14 coal, 14 stick"), b.session.lastReport());
+        assertEquals(16, w.home);
+    }
+
+    @Test
+    void peerThatCanCraftGoesStraightToCraftingAndNeverOpensTheDryHomeChestToWithdraw() {
+        World w = new World(16);
+        w.sites.put("quarry", 10);
+        Courier a = w.courier("alice", "quarry", 0); // cannot craft: finds home dry and reports
+        Courier b = w.courier("bob", "quarry", 64);
+        w.settle(a);
+        w.supplies.put("coal", 20);
+        w.supplies.put("stick", 20);
+        w.now += 600L;
+        w.settle(b);
+        assertEquals(0, b.session.metrics().snapshot().sourceVisits(), "no withdrawal visit was made");
+        assertEquals(1, b.session.metrics().snapshot().sourceTripsSkipped());
+        assertEquals(64, w.sites.get("quarry"));
+        assertTrue(w.minHome >= 16);
+        assertEquals(0, w.totalCarried());
+    }
+
+    @Test
+    void peerWithoutCraftingStandsDownInsteadOfWalkingToADryChest() {
+        World w = new World(16);
+        w.sites.put("quarry_a", 0);
+        w.sites.put("quarry_b", 0);
+        Courier a = w.courier("alice", "quarry_a", 0);
+        Courier b = w.courier("bob", "quarry_b", 0);
+        w.settle(a);
+        w.now += 600L;
+        w.settle(b);
+        assertEquals(0, b.session.metrics().snapshot().sourceVisits());
+        assertEquals(1, b.session.metrics().snapshot().sourceTripsSkipped());
+        assertTrue(b.session.lastReport().contains("not walking there"), b.session.lastReport());
+        assertEquals(16, w.home);
+    }
+
+    @Test
+    void aStaleDryObservationIsNotTrusted() {
+        World w = new World(16);
+        w.sites.put("quarry", 10);
+        Courier a = w.courier("alice", "quarry", 0);
+        Courier b = w.courier("bob", "quarry", 0);
+        w.settle(a);
+        w.home = 200; // a human restocks the home chest
+        w.now += CourierClaimLedger.SOURCE_DRY_TTL_MS + 1_000L;
+        w.settle(b);
+        assertEquals(1, b.session.metrics().snapshot().sourceVisits(), "observation expired, bob checks for himself");
+        assertEquals(64, w.sites.get("quarry"));
+    }
+
+    @Test
+    void anyCourierThatSeesSurplusClearsTheObservationForEveryone() {
+        World w = new World(16);
+        w.sites.put("quarry_a", 10);
+        w.sites.put("quarry_b", 10);
+        Courier a = w.courier("alice", "quarry_a", 0);
+        w.settle(a); // marks dry
+        w.home = 200;
+        Courier c = w.courier("carol", "quarry_b", 0);
+        // carol must not trust the mark blindly: it is fresh, so she skips; alice's recheck after backoff sees stock.
+        w.now += 6_000L;
+        w.settle(a);
+        assertEquals(64, w.sites.get("quarry_a"));
+        assertFalse(w.ledger.isSourceDry("torch", SRC_KEY, w.now), "alice saw surplus and cleared it");
+        w.settle(c);
+        assertEquals(64, w.sites.get("quarry_b"));
+    }
 }

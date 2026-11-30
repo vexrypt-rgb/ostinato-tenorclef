@@ -26,7 +26,8 @@ public final class ReplenishmentMetrics {
             int peerCovered,
             int duplicateTravel,
             int staleClaimsExpired,
-            int acquisitionShortages) {
+            int acquisitionShortages,
+            int sourceTripsSkipped) {
 
         public int totalChestOpens() {
             return destOpens + sourceOpens;
@@ -48,7 +49,8 @@ public final class ReplenishmentMetrics {
                     + " peerCovered=" + peerCovered
                     + " dupTravel=" + duplicateTravel
                     + " staleClaims=" + staleClaimsExpired
-                    + " inputShortages=" + acquisitionShortages;
+                    + " inputShortages=" + acquisitionShortages
+                    + " skippedSourceTrips=" + sourceTripsSkipped;
         }
     }
 
@@ -73,6 +75,7 @@ public final class ReplenishmentMetrics {
     private int duplicateTravel;
     private int staleClaimsExpired;
     private int acquisitionShortages;
+    private int sourceTripsSkipped;
 
     public void recordDestCheck() {
         destChecks++;
@@ -151,6 +154,11 @@ public final class ReplenishmentMetrics {
         acquisitionShortages++;
     }
 
+    /** A walk to the source chest avoided because a peer had just observed it at its reserve. */
+    public void recordSourceTripSkipped() {
+        sourceTripsSkipped++;
+    }
+
     public void restoreFrom(Snapshot s) {
         if (s == null) return;
         this.destChecks = s.destChecks();
@@ -174,6 +182,7 @@ public final class ReplenishmentMetrics {
         this.duplicateTravel = s.duplicateTravel();
         this.staleClaimsExpired = s.staleClaimsExpired();
         this.acquisitionShortages = s.acquisitionShortages();
+        this.sourceTripsSkipped = s.sourceTripsSkipped();
     }
 
     public Snapshot snapshot() {
@@ -198,7 +207,8 @@ public final class ReplenishmentMetrics {
                 peerCovered,
                 duplicateTravel,
                 staleClaimsExpired,
-                acquisitionShortages);
+                acquisitionShortages,
+                sourceTripsSkipped);
     }
 
     public String summary() {
