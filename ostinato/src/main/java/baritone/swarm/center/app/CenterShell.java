@@ -62,6 +62,7 @@ public final class CenterShell {
     private WallView wall;
     private MapView map;
     private EditorView editor;
+    private FightWatchView fights;
     private CommandPalette palette;
     private ThemeEditorPanel themeEditor;
     private final PovSwitcher pov = new PovSwitcher(); // Ostinato: P4 Bot POV switching
@@ -277,6 +278,7 @@ public final class CenterShell {
         wall = new WallView(style, commands);
         map = new MapView(style, commands);
         editor = new EditorView(style, commands, map::selected, () -> (int) map.dimension());
+        fights = new FightWatchView(style);
         palette = new CommandPalette(style, commands, this::activeSelection, () -> {
             if (paletteToggle != null) paletteToggle.setSelected(false);
             root.revalidate();
@@ -354,6 +356,7 @@ public final class CenterShell {
         add(wall);
         add(map);
         add(editor);
+        add(fights);
         shopPanel = new ShopPanel(style, commands, shoppingCart, this::activeSelection, () -> setShopVisible(false));
         body.add(shopPanel, "shop");
         wall.onOpenOnMap(name -> {

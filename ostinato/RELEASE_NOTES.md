@@ -7,12 +7,27 @@ One set of jars per Minecraft version (`ostinato-mc<version>-*`). For a normal i
 `ostinato-mc<version>-unoptimized-fabric-*.jar` with Fabric Loader; `standalone` is obfuscated and
 `api` keeps the public API for other mods.
 
-v1.29.0 is a 26.3 release (Java 25). It adds RTS roles in the command center, split live blueprints, and a 3D
-schematic editor (Design and Live), all proven controls-only under Grim with 0 flags, and it fixes an open-sky
-second-layer place deadlock in the builder. Everything in "New in v1.29.0" and "New in v1.28.0" (and the two beta
-sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
-[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.29.0`). The
+v1.30.0 is a 26.3 release (Java 25). It adds a Fights tab to the command center, a read-only view of an ongoing
+combat matrix. Everything in "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and the two beta sections)
+is 26.3 only. Source and releases for 26.3 live in the monorepo
+[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.30.0`). The
 older Minecraft lines have no changes since v1.27.0.
+
+## New in v1.30.0
+
+26.3 only.
+
+### Command center Fights tab
+
+- Header layout **Fights** (`#center layout fights`, or `--layout fights` on the standalone window).
+- Reads `state.json` and the tail of `matrix.log` from `--fight-dir`, `ostinato.combatMatrix`, or the local gate
+  audit folder when that directory exists.
+- Shows fights, wins, losses, partials, stalls, the current kit and group size, and HBotAc flags from Grim,
+  NoCheatPlus, Spartan, and LightAntiCheat. Foe flags are not counted. The tab does not send commands.
+
+This jar also contains Ostinato work already merged to `main` after v1.29.0: live blueprints and faster repairs,
+spawn-proof digging, region upkeep, terrain roads, the shop panel, and the command-center ops desk. This tag does
+not publish a new TenorClef jar. TenorClef stays at v0.29.0.
 
 | Minecraft | Branch | Java | This tag |
 | --- | --- | --- | --- |
@@ -20,6 +35,7 @@ older Minecraft lines have no changes since v1.27.0.
 | 1.21.11 | `1.21.11` | 21 | Unchanged since v1.27.0 |
 | 1.21.4 | `1.21.4` | 21 | Unchanged since v1.27.0 |
 | 1.16.1 | `1.16.1` | 8 | Unchanged since v1.27.0 |
+
 ## New in v1.29.0
 
 26.3 only.
