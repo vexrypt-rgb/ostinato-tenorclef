@@ -2,7 +2,9 @@ package adris.altoclef.tasks.brewing;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -124,26 +126,25 @@ public final class BrewingStandSnapshot {
         return brewTicks > 0;
     }
 
-    public int countStandBase(BrewRecipe recipe) {
-        int c = 0;
-        for (int i = 0; i < BOTTLE_COUNT; i++) {
-            if (recipe.isExactBaseBottle(slots.get(i))) c++;
-        }
-        return c;
+    /** Exact potion state of the bottle in stand slot {@code index}, or {@code null} when empty or not a plain potion. */
+    public PotionState bottleState(int index) {
+        return PotionState.of(bottle(index));
     }
 
-    public int countStandStage1(BrewRecipe recipe) {
-        int c = 0;
+    /** Plain potion bottles in the three stand slots, counted per exact state. */
+    public Map<PotionState, Integer> standBottleStates() {
+        Map<PotionState, Integer> out = new HashMap<>();
         for (int i = 0; i < BOTTLE_COUNT; i++) {
-            if (recipe.isExactStage1Output(slots.get(i))) c++;
+            PotionState st = PotionState.of(slots.get(i));
+            if (st != null) out.merge(st, 1, Integer::sum);
         }
-        return c;
+        return out;
     }
 
-    public int countStandFinal(BrewRecipe recipe) {
+    public int countStandState(PotionState state) {
         int c = 0;
         for (int i = 0; i < BOTTLE_COUNT; i++) {
-            if (recipe.isExactFinalOutput(slots.get(i))) c++;
+            if (state.matches(slots.get(i))) c++;
         }
         return c;
     }
@@ -163,28 +164,20 @@ public final class BrewingStandSnapshot {
         return -1;
     }
 
-    public int countPlayerBase(BrewRecipe recipe, boolean includeCursor) {
-        int c = includeCursor && recipe.isExactBaseBottle(cursor) ? cursor.count() : 0;
+    /** Bottles in exactly {@code state} in the player's inventory (and, optionally, on the cursor). */
+    public int countPlayerState(PotionState state, boolean includeCursor) {
+        int c = includeCursor && state.matches(cursor) ? cursor.count() : 0;
         for (int i = PLAYER_WINDOW_START; i < slots.size(); i++) {
-            if (recipe.isExactBaseBottle(slots.get(i))) c += slots.get(i).count();
+            if (state.matches(slots.get(i))) c += slots.get(i).count();
         }
         return c;
     }
 
-    public int countPlayerStage1(BrewRecipe recipe, boolean includeCursor) {
-        int c = includeCursor && recipe.isExactStage1Output(cursor) ? cursor.count() : 0;
-        for (int i = PLAYER_WINDOW_START; i < slots.size(); i++) {
-            if (recipe.isExactStage1Output(slots.get(i))) c += slots.get(i).count();
-        }
-        return c;
-    }
-
-    public int countPlayerFinal(BrewRecipe recipe, boolean includeCursor) {
-        int c = includeCursor && recipe.isExactFinalOutput(cursor) ? cursor.count() : 0;
-        for (int i = PLAYER_WINDOW_START; i < slots.size(); i++) {
-            if (recipe.isExactFinalOutput(slots.get(i))) c += slots.get(i).count();
-        }
-        return c;
+    /** What the player carries that {@code job} can use: reagents, fuel and exact bottles. */
+    public SupplyCounts playerSupplies(BrewJob job, boolean includeCursor) {
+        java.util.List<BrewItemSnapshot> stacks = new ArrayList<>(slots.subList(PLAYER_WINDOW_START, slots.size()));
+        if (includeCursor) stacks.add(cursor);
+        return SupplyCounts.count(job, stacks);
     }
 
     public int countPlayerItem(String itemId, boolean includeCursor) {
@@ -251,7 +244,7 @@ public final class BrewingStandSnapshot {
      * Enforces vanilla slot constraints (bottle slots max 1, fuel slot blaze powder only) and
      * automatically converts fuel in slot 4 into 20 fuel charges when {@code fuelCharges == 0}.
      */
-    public BrewingStandSnapshot simulateClick(ClickAction action, BrewRecipe recipe) {
+    public BrewingStandSnapshot simulateClick(ClickAction action) {
         if (action == null) {
             return this;
         }
@@ -338,24 +331,37 @@ public final class BrewingStandSnapshot {
         int nextFuel = this.fuelCharges;
         int nextBrew = this.brewTicks;
         // Vanilla serverTick auto-refuels from slot 4 when fuelCharges == 0.
-        if (nextFuel <= 0 && recipe.isFuel(next.get(FUEL_WINDOW_SLOT))) {
+        if (nextFuel <= 0 && BrewingRules.isFuel(next.get(FUEL_WINDOW_SLOT))) {
             BrewItemSnapshot f = next.get(FUEL_WINDOW_SLOT);
-            nextFuel = BrewRecipe.FUEL_USES_PER_BLAZE_POWDER;
+            nextFuel = BrewingRules.FUEL_USES_PER_BLAZE_POWDER;
             next.set(FUEL_WINDOW_SLOT, f.count() > 1 ? f.withCount(f.count() - 1) : BrewItemSnapshot.EMPTY);
         }
         return new BrewingStandSnapshot(next, cur, nextFuel, nextBrew);
     }
 
-    /**
-     * Simulates vanilla server brewing completion for one cycle when fuel >= 1 and a valid
-     * recipe ingredient is present in slot 3.
-     */
-    public BrewingStandSnapshot simulateCompleteOneBrewCycle(BrewRecipe recipe) {
+    /** One server tick without a click: an empty fuel gauge draws a blaze powder from the fuel slot. */
+    public BrewingStandSnapshot simulateServerTick() {
         List<BrewItemSnapshot> next = new ArrayList<>(slots);
         int nextFuel = this.fuelCharges;
-        if (nextFuel <= 0 && recipe.isFuel(next.get(FUEL_WINDOW_SLOT))) {
+        if (nextFuel <= 0 && BrewingRules.isFuel(next.get(FUEL_WINDOW_SLOT))) {
             BrewItemSnapshot f = next.get(FUEL_WINDOW_SLOT);
-            nextFuel = BrewRecipe.FUEL_USES_PER_BLAZE_POWDER;
+            nextFuel = BrewingRules.FUEL_USES_PER_BLAZE_POWDER;
+            next.set(FUEL_WINDOW_SLOT, f.count() > 1 ? f.withCount(f.count() - 1) : BrewItemSnapshot.EMPTY);
+        }
+        return new BrewingStandSnapshot(next, cursor, nextFuel, brewTicks);
+    }
+
+    /**
+     * Simulates vanilla server brewing completion for one cycle: when fuel is charged and the ingredient slot holds a
+     * reagent that has a recipe for at least one bottle, every bottle with a recipe for that reagent is transformed
+     * (others stay as they are), and one reagent and one fuel charge are consumed.
+     */
+    public BrewingStandSnapshot simulateCompleteOneBrewCycle(BrewingGraph graph) {
+        List<BrewItemSnapshot> next = new ArrayList<>(slots);
+        int nextFuel = this.fuelCharges;
+        if (nextFuel <= 0 && BrewingRules.isFuel(next.get(FUEL_WINDOW_SLOT))) {
+            BrewItemSnapshot f = next.get(FUEL_WINDOW_SLOT);
+            nextFuel = BrewingRules.FUEL_USES_PER_BLAZE_POWDER;
             next.set(FUEL_WINDOW_SLOT, f.count() > 1 ? f.withCount(f.count() - 1) : BrewItemSnapshot.EMPTY);
         }
         BrewItemSnapshot ing = next.get(INGREDIENT_WINDOW_SLOT);
@@ -364,24 +370,24 @@ public final class BrewingStandSnapshot {
         }
 
         boolean brewedAny = false;
-        if (recipe.isStage1Ingredient(ing)) {
-            for (int i = 0; i < BOTTLE_COUNT; i++) {
-                if (recipe.isExactBaseBottle(next.get(i))) {
-                    next.set(i, BrewItemSnapshot.ofPotion(recipe.bottleItemId(), recipe.stage1PotionId()));
-                    brewedAny = true;
-                }
-            }
-        } else if (recipe.isStage2Ingredient(ing)) {
-            for (int i = 0; i < BOTTLE_COUNT; i++) {
-                if (recipe.isExactStage1Output(next.get(i))) {
-                    next.set(i, BrewItemSnapshot.ofPotion(recipe.bottleItemId(), recipe.finalPotionId()));
-                    brewedAny = true;
-                }
+        for (int i = 0; i < BOTTLE_COUNT; i++) {
+            PotionState from = PotionState.of(next.get(i));
+            if (from == null) continue;
+            java.util.Optional<PotionState> to = graph.apply(from, ing.itemId());
+            if (to.isPresent()) {
+                next.set(i, to.get().toSnapshot());
+                brewedAny = true;
             }
         }
         if (brewedAny) {
             nextFuel = Math.max(0, nextFuel - 1);
-            next.set(INGREDIENT_WINDOW_SLOT, ing.count() > 1 ? ing.withCount(ing.count() - 1) : BrewItemSnapshot.EMPTY);
+            String remainder = BrewingRules.remainderOf(ing.itemId());
+            if (ing.count() > 1) {
+                next.set(INGREDIENT_WINDOW_SLOT, ing.withCount(ing.count() - 1));
+            } else {
+                // doBrew: an emptied ingredient slot receives the reagent's crafting remainder (dragon's breath -> glass bottle).
+                next.set(INGREDIENT_WINDOW_SLOT, remainder == null ? BrewItemSnapshot.EMPTY : BrewItemSnapshot.ofItem(remainder, 1));
+            }
         }
         return new BrewingStandSnapshot(next, cursor, nextFuel, 0);
     }
