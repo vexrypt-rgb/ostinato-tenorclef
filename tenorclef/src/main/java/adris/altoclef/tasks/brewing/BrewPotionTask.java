@@ -2,6 +2,7 @@ package adris.altoclef.tasks.brewing;
 
 import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
+import adris.altoclef.TaskCatalogue;
 import adris.altoclef.headless.BotClientBridge;
 import adris.altoclef.tasks.InteractWithBlockTask;
 import adris.altoclef.tasksystem.FailureReason;
@@ -83,8 +84,12 @@ public final class BrewPotionTask extends Task {
     private static final long OPEN_ATTEMPT_TIMEOUT_MS = 20_000L;
     private static final int MAX_FUEL_CHARGE_WAIT_TICKS = 40;
 
+    private static final long ACQUIRE_STEP_TIMEOUT_MS =
+            Long.getLong("tenorclef.brew.acquireTimeoutSec", 600L) * 1000L;
+
     private enum Mode {
         AT_STAND,
+        ACQUIRE,
         FETCH_SUPPLIES
     }
 
@@ -118,6 +123,11 @@ public final class BrewPotionTask extends Task {
     private boolean supplyAuthorized = false;
     private int lastOriginChestSlot = -1;
     private SupplyNeeds pendingNeeds = SupplyNeeds.NONE;
+
+    // Acquisition (opt-in): what to go and get once chests cannot cover the job. Recomputed from what is held.
+    private List<AcquisitionPlan.Step> acquireSteps = List.of();
+    private int acquireIdx = 0;
+    private long acquireStepStartedMs = 0L;
 
     public BrewPotionTask(BrewRequest request, BlockPos standPos) {
         this.request = Objects.requireNonNull(request, "request");
@@ -189,6 +199,8 @@ public final class BrewPotionTask extends Task {
         supplyAuthorized = false;
         lastOriginChestSlot = -1;
         pendingNeeds = SupplyNeeds.NONE;
+        acquireSteps = List.of();
+        acquireIdx = 0;
         verifier.reset();
         session.clearInspectedContainers();
     }
@@ -276,6 +288,7 @@ public final class BrewPotionTask extends Task {
         return switch (mode) {
             case AT_STAND -> tickAtStand(mod);
             case FETCH_SUPPLIES -> tickFetchSupplies(mod);
+            case ACQUIRE -> tickAcquire(mod);
         };
     }
 
@@ -485,6 +498,9 @@ public final class BrewPotionTask extends Task {
         stalledClicks = 0;
 
         if (nearbyContainers.isEmpty()) {
+            if (startAcquire(mod, needs)) {
+                return;
+            }
             if (needs.needsFuel()) {
                 session.markMissingFuel(session.producedSoFar(liveFinal),
                         "missing fuel (blaze_powder) and no supply container beside brewing stand");
@@ -568,16 +584,23 @@ public final class BrewPotionTask extends Task {
                             return null;
                         }
                         // All nearby containers checked and required supplies (or fuel) are still missing!
+                        if (request.acquire()) {
+                            // Take what the containers do hold, then go and get the rest (see startAcquire).
+                            supplyAuthorized = true;
+                            Debug.logMessage("BREW: containers cannot cover " + deficit.describeMissing() + "; will acquire it after collecting what they hold");
+                        } else {
                         StorageHelper.closeScreen();
                         int produced = session.producedSoFar(playerFinals);
                         if (deficit.needsFuel()) {
                             session.markMissingFuel(produced,
-                                    "missing fuel (blaze_powder x" + deficit.blazePowder() + ") in stand, inventory, and nearby supplies");
+                                    "missing fuel (blaze_powder x" + deficit.blazePowder() + ") in stand, inventory, and nearby supplies; everything missing: "
+                                            + deficit.describeMissing());
                         } else {
                             session.markMissingSupplies(produced,
                                     "missing brewing supplies: " + deficit.describeMissing());
                         }
                         return terminateWithSessionFailure();
+                        }
                     }
                 }
             }
@@ -604,6 +627,9 @@ public final class BrewPotionTask extends Task {
                     if (nextUseful != null) {
                         switchSupplyTarget(nextUseful);
                         setDebugState("Moving to next supply container for remaining items");
+                        return null;
+                    }
+                    if (startAcquire(mod, liveNeeds)) {
                         return null;
                     }
                     int produced = session.producedSoFar(playerFinals);
@@ -672,6 +698,9 @@ public final class BrewPotionTask extends Task {
                     switchSupplyTarget(next);
                     return null;
                 }
+                if (startAcquire(mod, pendingNeeds)) {
+                    return null;
+                }
                 int produced = session.producedSoFar(countPlayerFinals(mod));
                 if (pendingNeeds.needsFuel()) {
                     session.markMissingFuel(produced, "could not open nearby supply container to obtain blaze powder");
@@ -684,6 +713,72 @@ public final class BrewPotionTask extends Task {
 
         setDebugState("Opening supply container at " + activeSupplyPos.toShortString());
         return openBlockTask(mod, activeSupplyPos);
+    }
+
+    /**
+     * Opt-in ({@code acquire}): when nothing nearby can cover {@code needs}, plan what to go and get. Returns {@code true}
+     * when it took over (acquisition started, or the job was ended because something cannot be obtained at all).
+     */
+    private boolean startAcquire(AltoClef mod, SupplyNeeds needs) {
+        if (!request.acquire() || needs.isSatisfied() || session.incrementAcquireRoundsExceeded()) {
+            return false;
+        }
+        List<AcquisitionPlan.Step> steps = AcquisitionPlan.plan(needs,
+                id -> mod.getItemStorage().getItemCount(ItemComponentReader.itemById(id)),
+                FillWaterBottlesTask.countWaterBottles(mod));
+        for (AcquisitionPlan.Step step : steps) {
+            if (step.kind() != AcquisitionPlan.Kind.ITEM) continue;
+            Item item = ItemComponentReader.itemById(step.itemId());
+            if (item == Items.AIR || !TaskCatalogue.taskExists(item)) {
+                session.markMissingSupplies(session.producedSoFar(countPlayerFinals(mod)),
+                        "cannot acquire " + BrewingRules.shortName(step.itemId()) + ": no way to obtain it (missing " + needs.describeMissing() + ")");
+                syncTerminalTaskResult();
+                return true;
+            }
+        }
+        acquireSteps = steps;
+        acquireIdx = 0;
+        acquireStepStartedMs = System.currentTimeMillis();
+        mode = Mode.ACQUIRE;
+        activeSupplyPos = null;
+        Debug.logMessage("BREW ACQUIRE: " + steps.stream().map(AcquisitionPlan.Step::describe).toList());
+        return true;
+    }
+
+    private boolean acquireStepDone(AltoClef mod, AcquisitionPlan.Step step) {
+        if (step.kind() == AcquisitionPlan.Kind.FILL_WATER) {
+            return FillWaterBottlesTask.countWaterBottles(mod) >= step.holdAtLeast();
+        }
+        return mod.getItemStorage().getItemCount(ItemComponentReader.itemById(step.itemId())) >= step.holdAtLeast();
+    }
+
+    private Task tickAcquire(AltoClef mod) {
+        if (StorageHelper.isBrewingStandOpen() || isSupplyContainerScreenOpen(mod)) {
+            StorageHelper.closeScreen();
+            return null;
+        }
+        while (acquireIdx < acquireSteps.size() && acquireStepDone(mod, acquireSteps.get(acquireIdx))) {
+            Debug.logMessage("BREW ACQUIRE: done - " + acquireSteps.get(acquireIdx).describe());
+            acquireIdx++;
+            acquireStepStartedMs = System.currentTimeMillis();
+        }
+        if (acquireIdx >= acquireSteps.size()) {
+            session.clearInspectedContainers();
+            returnToStand();
+            setDebugState("Supplies acquired; returning to brewing stand");
+            return null;
+        }
+        AcquisitionPlan.Step step = acquireSteps.get(acquireIdx);
+        if (System.currentTimeMillis() - acquireStepStartedMs > ACQUIRE_STEP_TIMEOUT_MS) {
+            session.markMissingSupplies(session.producedSoFar(countPlayerFinals(mod)),
+                    "timed out trying to " + step.describe() + " (missing " + pendingNeeds.describeMissing() + ")");
+            return terminateWithSessionFailure();
+        }
+        setDebugState("Acquiring supplies: " + step.describe());
+        if (step.kind() == AcquisitionPlan.Kind.FILL_WATER) {
+            return new FillWaterBottlesTask(step.holdAtLeast());
+        }
+        return TaskCatalogue.getItemTask(ItemComponentReader.itemById(step.itemId()), step.holdAtLeast());
     }
 
     private void switchSupplyTarget(BlockPos nextPos) {

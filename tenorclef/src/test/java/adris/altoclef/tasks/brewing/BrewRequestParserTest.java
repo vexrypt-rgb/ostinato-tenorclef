@@ -74,6 +74,18 @@ public class BrewRequestParserTest {
     }
 
     @Test
+    void acquireIsAnOptInFlagAndIsKeptOnTheRequest() {
+        Assertions.assertFalse(request("healing 3").acquire(), "off by default: nothing is gathered unless asked");
+        BrewRequest r = request("splash healing II 3 acquire at 1 2 3 radius=5");
+        Assertions.assertTrue(r.acquire());
+        Assertions.assertEquals(5, r.supplySearchRadius());
+        Assertions.assertEquals(3, r.totalCount());
+        Assertions.assertTrue(request("healing gather").acquire());
+        Assertions.assertNotEquals(request("healing 3"), request("healing 3 acquire"));
+        Assertions.assertTrue(r.withAcquire(false).equals(r.withAcquire(false)) && !r.withAcquire(false).acquire());
+    }
+
+    @Test
     void totalMeansEndUpHoldingNotMakeMore() {
         BrewOrder o = request("splash healing II total=6").orders().get(0);
         Assertions.assertTrue(o.absolute());

@@ -27,6 +27,7 @@ public final class StockCombatKitTask extends Task {
     private final int supplyRadius;
     private final boolean watch;
     private final long pollMs;
+    private final boolean acquire;
 
     private CombatPotionKit kit = CombatPotionKit.empty();
     private BrewPotionTask brew;
@@ -38,6 +39,12 @@ public final class StockCombatKitTask extends Task {
     private String lastReport = "";
 
     public StockCombatKitTask(CombatKitStore store, BlockPos standPos, int supplyRadius, boolean watch, int intervalSeconds) {
+        this(store, standPos, supplyRadius, watch, intervalSeconds, false);
+    }
+
+    public StockCombatKitTask(CombatKitStore store, BlockPos standPos, int supplyRadius, boolean watch, int intervalSeconds,
+                              boolean acquire) {
+        this.acquire = acquire;
         this.store = Objects.requireNonNull(store, "store");
         this.standPos = Objects.requireNonNull(standPos, "standPos").toImmutable();
         this.supplyRadius = supplyRadius;
@@ -152,7 +159,7 @@ public final class StockCombatKitTask extends Task {
         }
 
         BrewJob job = BrewJob.of(report.orders());
-        BrewRequest request = new BrewRequest(job, true, standPos.getX(), standPos.getY(), standPos.getZ(), supplyRadius);
+        BrewRequest request = new BrewRequest(job, true, standPos.getX(), standPos.getY(), standPos.getZ(), supplyRadius, acquire);
         Debug.logMessage("KIT: below threshold, brewing only the missing batch: " + report.describe());
         brewingFor = report;
         brew = new BrewPotionTask(request, standPos);

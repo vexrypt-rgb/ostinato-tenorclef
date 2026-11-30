@@ -165,6 +165,9 @@ public class CombatKitTest {
         Assertions.assertEquals(KitCommandParser.Action.STOCK, stock.action());
         Assertions.assertTrue(stock.hasPos());
         Assertions.assertEquals(5, stock.radius());
+        Assertions.assertFalse(stock.acquire());
+        Assertions.assertTrue(KitCommandParser.parse(List.of("stock", "acquire")).acquire());
+        Assertions.assertTrue(KitCommandParser.parse(List.of("watch", "gather", "interval=5")).acquire());
         Assertions.assertEquals(KitCommandParser.Action.WATCH, KitCommandParser.parse(List.of("watch", "interval=30")).action());
         Assertions.assertEquals(30, KitCommandParser.parse(List.of("watch", "interval=30")).intervalSeconds());
 

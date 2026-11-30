@@ -18,6 +18,7 @@ public final class BrewRequest {
     private final int standY;
     private final int standZ;
     private final int supplySearchRadius;
+    private final boolean acquire;
 
     public BrewRequest(BrewJob job,
                        boolean hasExplicitStandPos,
@@ -25,7 +26,22 @@ public final class BrewRequest {
                        int standY,
                        int standZ,
                        int supplySearchRadius) {
+        this(job, hasExplicitStandPos, standX, standY, standZ, supplySearchRadius, false);
+    }
+
+    /**
+     * @param acquire when the stand, the inventory and nearby containers cannot cover the job, go and get the rest
+     *                (catalogue gathering and crafting, glass bottles filled at water) instead of stopping
+     */
+    public BrewRequest(BrewJob job,
+                       boolean hasExplicitStandPos,
+                       int standX,
+                       int standY,
+                       int standZ,
+                       int supplySearchRadius,
+                       boolean acquire) {
         this.job = Objects.requireNonNull(job, "job");
+        this.acquire = acquire;
         if (supplySearchRadius < 1 || supplySearchRadius > 32) {
             throw new IllegalArgumentException("supplySearchRadius must be between 1 and 32, got " + supplySearchRadius);
         }
@@ -80,14 +96,25 @@ public final class BrewRequest {
         return supplySearchRadius;
     }
 
+    public boolean acquire() {
+        return acquire;
+    }
+
     public BrewRequest withStand(int x, int y, int z) {
-        return new BrewRequest(job, true, x, y, z, supplySearchRadius);
+        return new BrewRequest(job, true, x, y, z, supplySearchRadius, acquire);
+    }
+
+    public BrewRequest withAcquire(boolean acquire) {
+        return new BrewRequest(job, hasExplicitStandPos, standX, standY, standZ, supplySearchRadius, acquire);
     }
 
     public String describe() {
         StringBuilder sb = new StringBuilder(job.describe());
         if (hasExplicitStandPos) {
             sb.append(" at (").append(standX).append(", ").append(standY).append(", ").append(standZ).append(')');
+        }
+        if (acquire) {
+            sb.append(" [acquire missing supplies]");
         }
         return sb.toString();
     }
@@ -101,12 +128,13 @@ public final class BrewRequest {
                 && standY == that.standY
                 && standZ == that.standZ
                 && supplySearchRadius == that.supplySearchRadius
+                && acquire == that.acquire
                 && Objects.equals(job.orders(), that.job.orders());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(job.orders(), hasExplicitStandPos, standX, standY, standZ, supplySearchRadius);
+        return Objects.hash(job.orders(), hasExplicitStandPos, standX, standY, standZ, supplySearchRadius, acquire);
     }
 
     @Override
