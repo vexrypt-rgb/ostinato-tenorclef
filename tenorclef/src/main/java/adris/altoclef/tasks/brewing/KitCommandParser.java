@@ -12,7 +12,7 @@ import java.util.Locale;
  *   @potionkit add &lt;potion&gt; below=&lt;n&gt; target=&lt;m&gt;   configure a potion (restock when fewer than n, up to m)
  *   @potionkit remove &lt;potion&gt;
  *   @potionkit list | clear | check | status | stop
- *   @potionkit stock [at &lt;x&gt; &lt;y&gt; &lt;z&gt;] [radius=&lt;r&gt;]  brew the missing batch now
+ *   @potionkit stock [at &lt;x&gt; &lt;y&gt; &lt;z&gt;] [radius=&lt;r&gt;] [acquire]  brew the missing batch now (acquire: fetch what the chests lack)
  *   @potionkit watch [interval=&lt;seconds&gt;] [at ...]      keep checking and restock whenever a threshold is crossed
  * </pre>
  */
@@ -31,7 +31,8 @@ public final class KitCommandParser {
                          int y,
                          int z,
                          int radius,
-                         int intervalSeconds) {
+                         int intervalSeconds,
+                         boolean acquire) {
     }
 
     public static final int DEFAULT_INTERVAL_SECONDS = 15;
@@ -63,6 +64,7 @@ public final class KitCommandParser {
         int below = -1;
         int target = -1;
         int interval = DEFAULT_INTERVAL_SECONDS;
+        boolean acquire = false;
         List<String> words = new ArrayList<>();
 
         for (int i = 1; i < tokens.size(); i++) {
@@ -79,6 +81,8 @@ public final class KitCommandParser {
                 i += 3;
             } else if (lower.startsWith("radius=")) {
                 radius = parseInt(tok.substring("radius=".length()), "radius");
+            } else if ((lower.equals("acquire") || lower.equals("gather")) && (action == Action.STOCK || action == Action.WATCH)) {
+                acquire = true;
             } else if (lower.startsWith("interval=")) {
                 interval = parseInt(tok.substring("interval=".length()), "interval");
             } else if (lower.startsWith("below=") || lower.startsWith("trigger=")) {
@@ -127,7 +131,7 @@ public final class KitCommandParser {
                 }
             }
         }
-        return new Parsed(action, spec, below, target, hasPos, x, y, z, radius, interval);
+        return new Parsed(action, spec, below, target, hasPos, x, y, z, radius, interval, acquire);
     }
 
     private static int parseInt(String raw, String field) {
@@ -140,7 +144,7 @@ public final class KitCommandParser {
 
     public static String usage() {
         return "Usage: @potionkit add <potion> target=<n> [below=<n>] | remove <potion> | list | clear | check | "
-                + "stock [at <x> <y> <z>] [radius=<r>] | watch [interval=<s>] | status | stop"
+                + "stock [at <x> <y> <z>] [radius=<r>] [acquire] | watch [interval=<s>] [acquire] | status | stop"
                 + "  (e.g. @potionkit add splash healing II below=3 target=6)";
     }
 }

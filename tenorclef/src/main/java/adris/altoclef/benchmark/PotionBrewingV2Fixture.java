@@ -74,6 +74,9 @@ import adris.altoclef.Debug;
  *     <li>F: missing modifier ingredient preserves everything and names the blocker</li>
  *     <li>G: occupied stand is left untouched and the blocker is named</li>
  *     <li>H: the bundled recipe graph equals the server's own brewing recipes</li>
+ *     <li>J: kit watch mode restocks when a threshold is crossed and stops on command</li>
+ *     <li>K: acquire crafts a missing reagent and fills glass bottles at water</li>
+ *     <li>L: without acquire nothing is gathered and every missing supply is named</li>
  *     <li>I: 3x lingering extended swiftness (gunpowder then dragon's breath; the glass bottle remainder is collected)</li>
  * </ol>
  */
@@ -132,6 +135,9 @@ public final class PotionBrewingV2Fixture {
     //$$     private static final int ARENA_Z = 48;
     //$$     private static final BlockPos STAND_POS = new BlockPos(ARENA_X, ARENA_Y, ARENA_Z);
     //$$     private static final BlockPos CHEST_POS = new BlockPos(ARENA_X + 2, ARENA_Y, ARENA_Z);
+    //$$     /** A 3x3 shallow pool sunk into the floor and a crafting table, only present when a case asks for them. */
+    //$$     private static final BlockPos WATER_POS = new BlockPos(ARENA_X + 3, ARENA_Y - 1, ARENA_Z + 2);
+    //$$     private static final BlockPos TABLE_POS = new BlockPos(ARENA_X - 2, ARENA_Y, ARENA_Z + 1);
     //$$     private static final String AT = " at " + STAND_POS.getX() + " " + STAND_POS.getY() + " " + STAND_POS.getZ();
     //$$
     //$$     /** What each place holds, keyed {@code item} or {@code potion_form[potion]}. */
@@ -150,6 +156,8 @@ public final class PotionBrewingV2Fixture {
     //$$         final List<ItemStack> chest = new ArrayList<>();
     //$$         final List<ItemStack> inventory = new ArrayList<>();
     //$$         final Map<Integer, ItemStack> stand = new HashMap<>();
+    //$$         boolean water = false;
+    //$$         boolean table = false;
     //$$     }
     //$$
     //$$     private static final class Checks {
@@ -318,6 +326,13 @@ public final class PotionBrewingV2Fixture {
     //$$             level.setBlockAndUpdate(STAND_POS, Blocks.AIR.defaultBlockState());
     //$$             level.setBlockAndUpdate(STAND_POS, Blocks.BREWING_STAND.defaultBlockState());
     //$$             level.setBlockAndUpdate(CHEST_POS, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH));
+    //$$             for (int dx = 0; dx < 3; dx++) {
+    //$$                 for (int dz = 0; dz < 3; dz++) {
+    //$$                     level.setBlockAndUpdate(WATER_POS.offset(dx, 0, dz),
+    //$$                             setup.water ? Blocks.WATER.defaultBlockState() : Blocks.STONE.defaultBlockState());
+    //$$                 }
+    //$$             }
+    //$$             level.setBlockAndUpdate(TABLE_POS, setup.table ? Blocks.CRAFTING_TABLE.defaultBlockState() : Blocks.AIR.defaultBlockState());
     //$$
     //$$             BlockEntity standBe = level.getBlockEntity(STAND_POS);
     //$$             if (standBe instanceof BrewingStandBlockEntity stand) {
@@ -526,6 +541,60 @@ public final class PotionBrewingV2Fixture {
     //$$                     }));
     //$$         }
     //$$
+    //$$         if (picked.isEmpty() || picked.contains("K")) {
+    //$$             Setup s = new Setup();
+    //$$             s.chest.add(stack(Items.NETHER_WART, 2));
+    //$$             s.chest.add(stack(Items.BLAZE_POWDER, 1));
+    //$$             s.chest.add(stack(Items.DIAMOND, 5));
+    //$$             s.inventory.add(stack(Items.GLASS_BOTTLE, 3));
+    //$$             s.inventory.add(stack(Items.GOLD_NUGGET, 8));
+    //$$             s.inventory.add(stack(Items.MELON_SLICE, 1));
+    //$$             s.water = true;
+    //$$             s.table = true;
+    //$$             reports.add(runBrew(mc, server, mod, "K_pass_acquire_crafts_reagent_and_fills_water_bottles", s,
+    //$$                     "@brew healing 3 acquire" + AT, null, 420_000L, (r, c) -> {
+    //$$                         c.eq("task result", TaskResult.SUCCESS, r.result());
+    //$$                         c.eq("3x Potion of Healing", 3, r.after().held("potion[healing]"));
+    //$$                         c.eq("healing is instant", "instant_health amp=0 dur=1", r.after().effects().get("potion[healing]"));
+    //$$                         c.eq("all 3 glass bottles were filled and used", 0, r.after().all("glass_bottle"));
+    //$$                         c.eq("no water bottle left over", 0, r.after().all("potion[water]"));
+    //$$                         c.eq("8 gold nuggets crafted into the missing melon slice", 0, r.after().all("gold_nugget"));
+    //$$                         c.eq("melon slice consumed by the craft", 0, r.after().all("melon_slice"));
+    //$$                         c.eq("the crafted glistering melon slice went into the brew", 0, r.after().all("glistering_melon_slice"));
+    //$$                         c.eq("nether wart 2 -> 1", 1, r.after().all("nether_wart"));
+    //$$                         c.eq("blaze powder used", 0, r.after().all("blaze_powder"));
+    //$$                         c.eq("diamonds untouched", 5, r.after().chest().getOrDefault("diamond", 0));
+    //$$                         c.yes("brew loaded only wart and melon", r.outcome() != null
+    //$$                                 && r.outcome().reagentLoads("minecraft:nether_wart") == 1
+    //$$                                 && r.outcome().reagentLoads("minecraft:glistering_melon_slice") == 1, String.valueOf(r.outcome()));
+    //$$                         c.eq("chest and stand block still in place", true, r.after().chest().containsKey("diamond"));
+    //$$                     }));
+    //$$         }
+    //$$
+    //$$         if (picked.isEmpty() || picked.contains("L")) {
+    //$$             Setup s = new Setup();
+    //$$             s.chest.add(stack(Items.NETHER_WART, 2));
+    //$$             s.chest.add(stack(Items.DIAMOND, 5));
+    //$$             s.inventory.add(stack(Items.GLASS_BOTTLE, 3));
+    //$$             s.water = true;
+    //$$             reports.add(runBrew(mc, server, mod, "L_fail_without_acquire_nothing_is_gathered", s,
+    //$$                     "@brew healing 3" + AT, null, 60_000L, (r, c) -> {
+    //$$                         c.eq("task result", TaskResult.FAILURE, r.result());
+    //$$                         c.yes("outcome is a missing-supplies failure naming everything missing", r.outcome() != null
+    //$$                                 && (r.outcome().status() == BrewingOutcome.Status.MISSING_SUPPLIES
+    //$$                                 || r.outcome().status() == BrewingOutcome.Status.MISSING_FUEL)
+    //$$                                 && r.outcome().detail().contains("water_bottle x3")
+    //$$                                 && r.outcome().detail().contains("blaze_powder x1")
+    //$$                                 && r.outcome().detail().contains("glistering_melon_slice x1"), String.valueOf(r.outcome()));
+    //$$                         c.eq("glass bottles never filled", 3, r.after().held("glass_bottle"));
+    //$$                         c.eq("chest untouched", r.before().chest(), r.after().chest());
+    //$$                     }));
+    //$$         }
+    //$$
+    //$$         if (picked.isEmpty() || picked.contains("J")) {
+    //$$             reports.add(kitWatch(mc, server, mod));
+    //$$         }
+    //$$
     //$$         if (picked.isEmpty() || picked.contains("D")) {
     //$$             reports.add(kitReplenish(mc, server, mod));
     //$$         }
@@ -691,6 +760,71 @@ public final class PotionBrewingV2Fixture {
     //$$         c.eq("second stock changed nothing", after.signature(), census(server).signature());
     //$$
     //$$         return new Report("D_pass_combat_kit_replenishment_brews_exact_missing_batch", c.ok(),
+    //$$                 (c.ok() ? "checks=" + c.passes.size() : "FAILED " + c.failures) + " | inv=" + after.player() + " chest=" + after.chest());
+    //$$     }
+    //$$
+    //$$
+    //$$     /** Watch mode: idle while the kit is stocked, brews exactly the missing batch when a threshold is crossed, stops on command. */
+    //$$     private static Report kitWatch(Minecraft mc, MinecraftServer server, AltoClef mod) throws Exception {
+    //$$         resetClient(mc, mod);
+    //$$         Setup s = standardChest(true, true, true);
+    //$$         for (int i = 0; i < 3; i++) s.inventory.add(bottle(Items.SPLASH_POTION, Potions.STRONG_HEALING));
+    //$$         applySetup(server, s);
+    //$$         Thread.sleep(700L);
+    //$$         Census start = census(server);
+    //$$         Checks c = new Checks();
+    //$$
+    //$$         command(mc, "@potionkit clear");
+    //$$         command(mc, "@potionkit add splash healing II below=2 target=3");
+    //$$         command(mc, "@potionkit watch interval=1" + AT);
+    //$$         Task task = currentTask(mc, mod);
+    //$$         c.yes("watch task started", task instanceof StockCombatKitTask, String.valueOf(task));
+    //$$
+    //$$         Thread.sleep(5000L);
+    //$$         c.eq("kit stocked: watching changes nothing", start.signature(), census(server).signature());
+    //$$         c.eq("still watching", true, chainActive(mc, mod));
+    //$$
+    //$$         // The player uses two of the three potions in a fight: 1 is below the threshold of 2.
+    //$$         server.submit(() -> {
+    //$$             ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
+    //$$             int removed = 0;
+    //$$             for (int i = 0; i < sp.getInventory().getContainerSize() && removed < 2; i++) {
+    //$$                 if (sp.getInventory().getItem(i).is(Items.SPLASH_POTION)) {
+    //$$                     sp.getInventory().setItem(i, ItemStack.EMPTY);
+    //$$                     removed++;
+    //$$                 }
+    //$$             }
+    //$$             sp.inventoryMenu.broadcastChanges();
+    //$$             return null;
+    //$$         }).get();
+    //$$         Debug.logHarness("BREW_V2_FIXTURE J: removed 2 splash potions, kit is now 1/3 (below 2)");
+    //$$
+    //$$         long deadline = System.currentTimeMillis() + 300_000L;
+    //$$         Census after = census(server);
+    //$$         while (System.currentTimeMillis() < deadline) {
+    //$$             Thread.sleep(500L);
+    //$$             after = census(server);
+    //$$             if (after.held("splash_potion[strong_healing]") >= 3 && after.stand().getOrDefault("nether_wart", 0) == 0) break;
+    //$$         }
+    //$$         Thread.sleep(2500L);
+    //$$         after = census(server);
+    //$$         c.eq("restocked to exactly the target", 3, after.held("splash_potion[strong_healing]"));
+    //$$         c.eq("only the 2 missing potions brewed: water 6 -> 4", 4, after.all("potion[water]"));
+    //$$         c.eq("wart 4 -> 3", 3, after.all("nether_wart"));
+    //$$         c.eq("melon 4 -> 3", 3, after.all("glistering_melon_slice"));
+    //$$         c.eq("glowstone 4 -> 3", 3, after.all("glowstone_dust"));
+    //$$         c.eq("gunpowder 4 -> 3", 3, after.all("gunpowder"));
+    //$$         c.eq("blaze 2 -> 1", 1, after.all("blaze_powder"));
+    //$$         c.eq("watch keeps running after the restock", true, chainActive(mc, mod));
+    //$$         c.eq("one batch brewed", 1, task instanceof StockCombatKitTask k ? k.batchesBrewed() : -1);
+    //$$
+    //$$         Thread.sleep(3000L);
+    //$$         c.eq("quiet again once stocked", after.signature(), census(server).signature());
+    //$$         command(mc, "@potionkit stop");
+    //$$         Thread.sleep(800L);
+    //$$         c.eq("stopped cleanly: chain idle", false, chainActive(mc, mod));
+    //$$         c.eq("cursor empty", 0, census(server).cursor());
+    //$$         return new Report("J_pass_kit_watch_restocks_when_threshold_is_crossed", c.ok(),
     //$$                 (c.ok() ? "checks=" + c.passes.size() : "FAILED " + c.failures) + " | inv=" + after.player() + " chest=" + after.chest());
     //$$     }
     //$$

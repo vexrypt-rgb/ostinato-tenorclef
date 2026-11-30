@@ -21,6 +21,7 @@ public final class BrewingSession {
     public static final int MAX_OPEN_RETRIES = 6;
     public static final int MAX_STALLED_CLICKS = 8;
     public static final int MAX_SUPPLY_CYCLES = 6;
+    public static final int MAX_ACQUIRE_ROUNDS = 3;
     public static final int MAX_BREW_START_WAIT_TICKS = 100;  // 5s for brewing to begin once ingredient+fuel present
     public static final int MAX_BREW_STALL_TICKS = 600;       // 30s without brewTicks changing (vanilla brew is 20s)
 
@@ -34,6 +35,7 @@ public final class BrewingSession {
 
     private int openRetries = 0;
     private int supplyCycles = 0;
+    private int acquireRounds = 0;
 
     /** Known supply counts observed in nearby supply containers keyed by canonical block key. */
     private final Map<String, SupplyCounts> inspectedContainers = new LinkedHashMap<>();
@@ -197,6 +199,15 @@ public final class BrewingSession {
     public boolean incrementSupplyCyclesExceeded() {
         supplyCycles++;
         return supplyCycles > MAX_SUPPLY_CYCLES;
+    }
+
+    public boolean incrementAcquireRoundsExceeded() {
+        acquireRounds++;
+        return acquireRounds > MAX_ACQUIRE_ROUNDS;
+    }
+
+    public int acquireRounds() {
+        return acquireRounds;
     }
 
     public void recordInspectedContainer(String containerKey, SupplyCounts counts) {

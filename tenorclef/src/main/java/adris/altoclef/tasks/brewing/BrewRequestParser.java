@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
  *   @brew &lt;potion words&gt; [count] [at &lt;x&gt; &lt;y&gt; &lt;z&gt;] [radius=&lt;r&gt;]
  *   @brew splash healing II 3 + extended fire_resistance 3    several potions in one run (separated by + / and / ;)
  *   @brew splash healing II total=6                           end up holding 6, however many are held now
+ *   @brew healing 3 acquire                                   also go and get whatever the chests cannot supply
  * </pre>
  * Every request is checked against the 26.3 brewing graph before it is returned, so an impossible potion
  * (extended and strong together, an extended healing, a potion with no recipe) throws and nothing is ever started.
@@ -58,6 +59,7 @@ public final class BrewRequestParser {
         boolean hasPos = false;
         int x = 0, y = 0, z = 0;
         int radius = BrewRequest.DEFAULT_SUPPLY_RADIUS;
+        boolean acquire = false;
         List<List<String>> segments = new ArrayList<>();
         List<String> current = new ArrayList<>();
 
@@ -81,6 +83,9 @@ public final class BrewRequestParser {
             } else if (lower.startsWith("radius=")) {
                 radius = parseInt(tok.substring("radius=".length()), "radius");
                 idx++;
+            } else if (lower.equals("acquire") || lower.equals("gather")) {
+                acquire = true;
+                idx++;
             } else {
                 current.add(tok);
                 idx++;
@@ -93,7 +98,7 @@ public final class BrewRequestParser {
             orders.add(parseSegment(seg));
         }
         BrewJob job = BrewJob.of(orders);
-        return new ParsedCommand(Action.START, new BrewRequest(job, hasPos, x, y, z, radius));
+        return new ParsedCommand(Action.START, new BrewRequest(job, hasPos, x, y, z, radius, acquire));
     }
 
     private static BrewOrder parseSegment(List<String> seg) {
@@ -158,7 +163,7 @@ public final class BrewRequestParser {
     }
 
     public static String usage() {
-        return "Usage: @brew <potion> [count] [+ <potion> [count] ...] [at <x> <y> <z>] [radius=<r>] | @brew status | @brew stop"
+        return "Usage: @brew <potion> [count] [+ <potion> [count] ...] [at <x> <y> <z>] [radius=<r>] [acquire] | @brew status | @brew stop"
                 + "  (e.g. @brew splash healing II 3 + extended fire_resistance 3)";
     }
 }

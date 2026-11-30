@@ -201,6 +201,6 @@ public class PotionKitCommand extends Command {
         }
         boolean watch = p.action() == KitCommandParser.Action.WATCH;
         report(false, (watch ? "watching " : "stocking ") + now.describe());
-        mod.runUserTask(new StockCombatKitTask(store, stand, p.radius(), watch, p.intervalSeconds()), this::finish);
+        mod.runUserTask(new StockCombatKitTask(store, stand, p.radius(), watch, p.intervalSeconds(), p.acquire()), this::finish);
     }
 }
