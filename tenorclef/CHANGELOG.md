@@ -9,7 +9,10 @@
   normal catalogue crafting path from inventory plus dropped items in reach (never from the source or destination
   chest); the cap is a lifetime budget for the rule. Missing inputs are reported exactly (`missing 13 coal, 14 stick`)
   and the courier backs off. Cost metrics add crafts, peer-covered orders, duplicate travel and stale claims expired.
-  Live fixture: `@test worksite_replenish_v2_fixture_exit`.
+  The replenishment journal is now per courier (`replenish-journal-<player>.properties`), so clients sharing a game
+  directory cannot restore each other's in-transit order. Live fixtures: `@test worksite_replenish_v2_fixture_exit`
+  (real client plus a scripted peer) and `worksite_replenish_duo_leader_exit` / `worksite_replenish_duo_worker` (two real
+  clients over LAN, including killing the worker process mid-transit; see `WorksiteReplenishmentDuoFixture`).
 
 - **`@swarm survey`** (26.3): scouts that joined a leader survey a marked area. The area is cut into bounded regions handed out
   through the normal swarm assignment path; each scout reports the chunks its own client loaded in the survey's dimension; the
