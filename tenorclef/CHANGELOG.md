@@ -1,4 +1,7 @@
-# Unreleased
+# TenorClef 0.30.0
+
+Pairs with Ostinato v1.30.0 (26.3). Also new since 0.29.0 and documented in the commits and notes of the monorepo: villager
+trading (multi-merchant acquisition), `@breed`, `@teach`/`@demo`, `@shop`, `@road` and `@spawnproof`.
 
 - **`@brew` recipe graph and `@potionkit` combat-kit restocking** (26.3): `@brew` now brews any standard 26.3 potion,
   not just ordinary Healing: extended (redstone), strong (glowstone), corrupted (fermented spider eye), splash (gunpowder)
@@ -44,6 +47,9 @@
   disconnects or stalls loses its claim and only the unfinished remainder is reassigned; ground nobody can see is marked
   unreachable with a reason after bounded retries. See [SWARM_SURVEY_NOTES.md](../SWARM_SURVEY_NOTES.md). Verified in
   simulation and unit tests only; not yet run on a live client.
+
+- **Brewing follow-ups**: opt-in acquisition of raw materials, kit watch and PvP restock, and held-potion conversion tests.
+  Bottle filling is not yet live-verified.
 
 # TenorClef 0.29.0
 

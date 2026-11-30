@@ -7,12 +7,11 @@ One set of jars per Minecraft version (`ostinato-mc<version>-*`). For a normal i
 `ostinato-mc<version>-unoptimized-fabric-*.jar` with Fabric Loader; `standalone` is obfuscated and
 `api` keeps the public API for other mods.
 
-v1.29.0 is a 26.3 release (Java 25). It adds RTS roles in the command center, split live blueprints, and a 3D
-schematic editor (Design and Live), all proven controls-only under Grim with 0 flags, and it fixes an open-sky
-second-layer place deadlock in the builder. Everything in "New in v1.29.0" and "New in v1.28.0" (and the two beta
-sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
-[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.29.0`). The
-older Minecraft lines have no changes since v1.27.0.
+v1.30.0 is a 26.3 release (Java 25). It adds a larger command center and in-game UI, a multi-instance headless engine,
+wave 2 of live blueprints, spawn-proofing, a road planner, region upkeep and a live race collector. Everything in
+"New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and the two beta sections) is 26.3 only. Source and releases
+for 26.3 live in the monorepo [vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef)
+(tag `ostinato-v1.30.0`). The older Minecraft lines have no changes since v1.27.0.
 
 | Minecraft | Branch | Java | This tag |
 | --- | --- | --- | --- |
@@ -20,6 +19,21 @@ older Minecraft lines have no changes since v1.27.0.
 | 1.21.11 | `1.21.11` | 21 | Unchanged since v1.27.0 |
 | 1.21.4 | `1.21.4` | 21 | Unchanged since v1.27.0 |
 | 1.16.1 | `1.16.1` | 8 | Unchanged since v1.27.0 |
+## New in v1.30.0
+
+26.3 only. See the release page for the highlights; the per-feature handoff documents are under `docs/`.
+
+- **Command center and in-game UI**: Danger overlay, Why-Stuck panel, command palette (Ctrl+P in game), flavor themes
+  and a live theme editor, `.nbt` schematic export, bot POV switching, Y-level map cut, radial menu, command forms desk,
+  Replay, Ops drawer, alert toasts, path-failure log, per-server settings overrides.
+- **Headless engine and swarm**: multi-instance headless engine with fleet control, in-JVM swarm coordinator,
+  adaptive chat budget, coordinated chunk survey (`@swarm survey`; simulation and unit tests only).
+- **Live blueprints wave 2**: more block states, settle-verified scoped repair (46 s to about 24 s on the live fixture),
+  repairs pick up what they break, placement clicks only when the facing holds 4 degrees off the aim.
+- **Tools**: `#spawnproof`, `#road`, `#baseline` region upkeep, `#shop`.
+- **Race collector and maze**: controls-only live `every_block_item` collector, fixed-seed enchant, netherite and
+  interaction worlds, opt-in dry farm room, weighted loot, server-claimed cells skipped.
+
 ## New in v1.29.0
 
 26.3 only.

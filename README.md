@@ -21,11 +21,21 @@ TenorClef repo, and use pinned jars in `tenorclef/libs/`.
 ## Install (players)
 
 Download the 26.3 jars from this repository's [releases](https://github.com/vexrypt-rgb/ostinato-tenorclef/releases).
-Current pair: **Ostinato v1.29.0** (tag `ostinato-v1.29.0`) and **TenorClef v0.29.0** (tag `tenorclef-v0.29.0`,
-unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.29.0.jar` and
-`tenorclef-mc26.3-v0.29.0.jar` in `mods/`. Older Minecraft lines are still in the
+Current pair: **Ostinato v1.30.0** (tag `ostinato-v1.30.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`).
+You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.30.0.jar` and
+`tenorclef-mc26.3-v0.30.0.jar` in `mods/`. Older Minecraft lines are still in the
 [Ostinato](https://github.com/vexrypt-rgb/Ostinato/releases) and
 [TenorClef](https://github.com/vexrypt-rgb/TenorClef/releases) repositories.
+
+## What's new in Ostinato v1.30.0 / TenorClef v0.30.0
+
+- Larger command center and in-game UI (Danger overlay, Why-Stuck panel, palette, themes, Replay, Ops drawer),
+  multi-instance headless engine, live blueprints wave 2, spawn-proofing, road planner, region upkeep and a live race
+  collector (Ostinato).
+- Potion brewing recipe graph and `@potionkit`, multi-courier worksite replenishment, villager trading, `@breed`,
+  `@teach`, `@swarm survey` (TenorClef).
+
+Full notes: `ostinato/RELEASE_NOTES.md` and `tenorclef/CHANGELOG.md`.
 
 ## What's new in Ostinato v1.29.0
 
