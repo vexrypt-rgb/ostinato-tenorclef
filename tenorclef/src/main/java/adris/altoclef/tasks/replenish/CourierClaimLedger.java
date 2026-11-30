@@ -40,6 +40,8 @@ public final class CourierClaimLedger {
 
     public static final long DEFAULT_HEARTBEAT_TTL_MS = 15_000L;
     public static final long DEFAULT_STALL_TTL_MS = 90_000L;
+    /** How long an observation "the source is at its reserve" lets peers skip walking there to check. */
+    public static final long SOURCE_DRY_TTL_MS = 20_000L;
 
     public record Claim(String id,
                         String courier,
@@ -61,10 +63,15 @@ public final class CourierClaimLedger {
     public record ChestLock(String chestKey, String courier, long heartbeatMs) {
     }
 
+    public record DryMark(String itemId, String srcKey, String observer, long observedMs) {
+    }
+
     /** Mutable ledger contents, only touched inside {@link Store#transact}. */
     public static final class State {
         final Map<String, Claim> claims = new LinkedHashMap<>();
         final Map<String, ChestLock> locks = new LinkedHashMap<>();
+        /** "item|srcKey" -> who saw the source at or below its reserve, and when. */
+        final Map<String, DryMark> dry = new LinkedHashMap<>();
         long idSeq = 0L;
         int expiredClaims = 0;
         int expiredLocks = 0;
@@ -269,6 +276,38 @@ public final class CourierClaimLedger {
         });
     }
 
+    // ------------------------------------------------------------------ source-dry observations
+
+    /** A courier saw the source at or below its reserve (just now, at an open screen or after draining it). */
+    public void markSourceDry(String itemId, String srcKey, String observer, long now) {
+        store.transact(s -> s.dry.put(itemId + "|" + srcKey, new DryMark(itemId, srcKey, observer, now)));
+    }
+
+    /** A courier saw surplus above the reserve (or someone returned stock): the observation no longer holds. */
+    public void clearSourceDry(String itemId, String srcKey) {
+        store.transact(s -> s.dry.remove(itemId + "|" + srcKey));
+    }
+
+    /** True while a recent observation (by anyone) says the source has nothing above its reserve. */
+    public boolean isSourceDry(String itemId, String srcKey, long now) {
+        return store.transact(s -> {
+            purge(s, now);
+            return s.dry.containsKey(itemId + "|" + srcKey);
+        });
+    }
+
+    /**
+     * True while a recent observation by ANOTHER courier says the source is dry. A courier never trusts its own old
+     * observation to skip its own re-check after a backoff: it already waited, and a human may have restocked.
+     */
+    public boolean isSourceDryByPeer(String itemId, String srcKey, String self, long now) {
+        return store.transact(s -> {
+            purge(s, now);
+            DryMark m = s.dry.get(itemId + "|" + srcKey);
+            return m != null && !m.observer().equals(self);
+        });
+    }
+
     // ------------------------------------------------------------------ introspection
 
     public Stats stats(long now) {
@@ -340,6 +379,7 @@ public final class CourierClaimLedger {
                 s.expiredClaims++;
             }
         }
+        s.dry.values().removeIf(m -> now - m.observedMs() >= SOURCE_DRY_TTL_MS || m.observedMs() > now);
         Iterator<ChestLock> lit = s.locks.values().iterator();
         while (lit.hasNext()) {
             ChestLock l = lit.next();
@@ -410,6 +450,8 @@ public final class CourierClaimLedger {
                         s.claims.put(p[1], new Claim(p[1], p[2], p[3], p[4], p[5],
                                 Integer.parseInt(p[6]), Integer.parseInt(p[7]), Integer.parseInt(p[8]),
                                 Long.parseLong(p[9]), Long.parseLong(p[10]), Long.parseLong(p[11])));
+                    } else if (p[0].equals("D") && p.length >= 5) {
+                        s.dry.put(p[1] + "|" + p[2], new DryMark(p[1], p[2], p[3], Long.parseLong(p[4])));
                     } else if (p[0].equals("L") && p.length >= 4) {
                         s.locks.put(p[1], new ChestLock(p[1], p[2], Long.parseLong(p[3])));
                     }
@@ -429,6 +471,9 @@ public final class CourierClaimLedger {
                 lines.add("C|" + c.id() + "|" + clean(c.courier()) + "|" + clean(c.itemId()) + "|" + clean(c.srcKey())
                         + "|" + clean(c.dstKey()) + "|" + c.destQty() + "|" + c.srcQty() + "|" + c.carried()
                         + "|" + c.createdMs() + "|" + c.heartbeatMs() + "|" + c.progressMs());
+            }
+            for (DryMark d : s.dry.values()) {
+                lines.add("D|" + clean(d.itemId()) + "|" + clean(d.srcKey()) + "|" + clean(d.observer()) + "|" + d.observedMs());
             }
             for (ChestLock l : s.locks.values()) {
                 lines.add("L|" + clean(l.chestKey()) + "|" + clean(l.courier()) + "|" + l.heartbeatMs());

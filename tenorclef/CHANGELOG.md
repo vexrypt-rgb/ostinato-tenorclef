@@ -9,6 +9,9 @@
   normal catalogue crafting path from inventory plus dropped items in reach (never from the source or destination
   chest); the cap is a lifetime budget for the rule. Missing inputs are reported exactly (`missing 13 coal, 14 stick`)
   and the courier backs off. Cost metrics add crafts, peer-covered orders, duplicate travel and stale claims expired.
+  A courier that finds the home chest at its reserve publishes that to the ledger for 20 s; a peer then skips the walk
+  there (a courier that may craft goes straight to crafting, one that may not stands down), so only one courier makes
+  the empty trip. A courier never trusts its own old observation to skip its own re-check after a backoff.
   The replenishment journal is now per courier (`replenish-journal-<player>.properties`), so clients sharing a game
   directory cannot restore each other's in-transit order. Live fixtures: `@test worksite_replenish_v2_fixture_exit`
   (real client plus a scripted peer) and `worksite_replenish_duo_leader_exit` / `worksite_replenish_duo_worker` (two real

@@ -115,7 +115,8 @@ public final class ReplenishmentJournal {
                         getInt(props, "m.peerCovered", 0),
                         getInt(props, "m.duplicateTravel", 0),
                         getInt(props, "m.staleClaimsExpired", 0),
-                        getInt(props, "m.acquisitionShortages", 0));
+                        getInt(props, "m.acquisitionShortages", 0),
+                        getInt(props, "m.sourceTripsSkipped", 0));
                 return Optional.of(new Entry(
                         storedKey,
                         getLong(props, "orderId", 0L),
@@ -178,6 +179,7 @@ public final class ReplenishmentJournal {
                     props.setProperty("m.duplicateTravel", Integer.toString(m.duplicateTravel()));
                     props.setProperty("m.staleClaimsExpired", Integer.toString(m.staleClaimsExpired()));
                     props.setProperty("m.acquisitionShortages", Integer.toString(m.acquisitionShortages()));
+                    props.setProperty("m.sourceTripsSkipped", Integer.toString(m.sourceTripsSkipped()));
                     props.setProperty("m.destChecks", Integer.toString(m.destChecks()));
                     props.setProperty("m.destOpens", Integer.toString(m.destOpens()));
                     props.setProperty("m.sourceOpens", Integer.toString(m.sourceOpens()));
