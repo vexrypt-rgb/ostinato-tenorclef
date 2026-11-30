@@ -17,11 +17,16 @@
 
 package baritone.maze;
 
+import baritone.maze.LootPlanner.ContainerKind;
 import baritone.maze.LootPlanner.LootPlacement;
 import baritone.maze.LootPlanner.LootStack;
 import org.junit.Test;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -85,6 +90,58 @@ public class LootPlannerTest {
             assertTrue(map.contains(placement.x(), placement.y(), placement.z()));
             for (LootPlacement other : again) {
                 assertFalse(placement.x() == other.x() && placement.y() == other.y() && placement.z() == other.z());
+            }
+        }
+    }
+
+    @Test
+    public void everyRollStaysOnThemeTableWithinNaturalCapsAndHasNoDuplicates() {
+        for (MazeTheme theme : MazeTheme.values()) {
+            for (ContainerKind kind : ContainerKind.values()) {
+                List<String> table = LootPlanner.table(theme, kind);
+                assertFalse(table.isEmpty());
+                for (long seed = 0; seed < 160; seed++) {
+                    List<LootStack> stacks = LootPlanner.roll(theme, kind, seed, 3);
+                    assertFalse(stacks.isEmpty());
+                    Set<String> seen = new HashSet<>();
+                    for (LootStack stack : stacks) {
+                        assertTrue(theme + " " + kind + " " + stack.itemId(), table.contains(stack.itemId()));
+                        assertTrue("duplicate stack in one container: " + stacks, seen.add(stack.itemId()));
+                        assertTrue(stack.count() >= 1);
+                        assertTrue(theme + " " + kind + " " + stack.itemId() + " x" + stack.count(),
+                                stack.count() <= LootPlanner.stackCap(kind, stack.itemId()));
+                        if (LootPlanner.stackCap(kind, stack.itemId()) == 1) {
+                            assertEquals("rare finds stay single: " + stack.itemId(), 1, stack.count());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void weightedTablesMakeEachValuableRarerThanJunk() {
+        Map<String, Integer> counts = new HashMap<>();
+        for (long seed = 0; seed < 500; seed++) {
+            for (LootStack stack : LootPlanner.roll(MazeTheme.DEEP, ContainerKind.CHEST, seed, 0)) {
+                counts.merge(stack.itemId(), stack.count(), Integer::sum);
+            }
+        }
+        int books = counts.getOrDefault("book", 0);
+        assertTrue("book=" + books, books > 0);
+        for (String valuable : List.of("diamond", "emerald", "music_disc_13", "prize_pottery_sherd")) {
+            int seen = counts.getOrDefault(valuable, 0);
+            assertTrue(valuable + "=" + seen + " book=" + books, books > seen * 2);
+        }
+    }
+
+    @Test
+    public void potsCarryExactlyOneSmallFind() {
+        for (MazeTheme theme : MazeTheme.values()) {
+            for (long seed = 0; seed < 120; seed++) {
+                List<LootStack> stacks = LootPlanner.roll(theme, ContainerKind.POT, seed, 1);
+                assertEquals(1, stacks.size());
+                assertEquals(1, stacks.get(0).count());
             }
         }
     }

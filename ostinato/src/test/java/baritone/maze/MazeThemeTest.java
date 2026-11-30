@@ -34,7 +34,7 @@ public class MazeThemeTest {
 
     @Test
     public void catalogHasTheThreeRoomsAndAStubbedDeepLevel() {
-        assertEquals(9, MazeTheme.values().length); // Ostinato: 2026-11-02, five connected-mode themes appended
+        assertEquals(10, MazeTheme.values().length); // Ostinato: 2026-11-25, farm appended after the five connected themes
         Set<String> ids = new HashSet<>();
         for (MazeTheme theme : MazeTheme.values()) {
             assertTrue(ids.add(theme.id));
@@ -68,5 +68,7 @@ public class MazeThemeTest {
         assertTrue(counts.get(MazeTheme.YELLOW_OFFICE) > counts.get(MazeTheme.PIPES));
         assertTrue(counts.get(MazeTheme.PIPES) > counts.get(MazeTheme.HUB));
         assertTrue(counts.get(MazeTheme.HUB) > counts.get(MazeTheme.DEEP));
+        assertEquals(0, counts.get(MazeTheme.FARM).intValue()); // Ostinato: farm is opt-in through RoomVariant only
+        assertSame(MazeTheme.FARM, MazeTheme.byId("farm"));
     }
 }
