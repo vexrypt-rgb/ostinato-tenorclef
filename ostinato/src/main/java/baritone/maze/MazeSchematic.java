@@ -149,6 +149,13 @@ public final class MazeSchematic extends AbstractSchematic {
                 case WALL -> Blocks.BIRCH_PLANKS.defaultBlockState();
                 default -> Blocks.POLISHED_DIORITE.defaultBlockState();
             };
+            // Ostinato: 2026-11-25. Dry farm room: coarse-dirt beds, composters, plank walls and ceiling.
+            case FARM -> switch (role) {
+                case FLOOR -> Blocks.COARSE_DIRT.defaultBlockState();
+                case FEATURE -> Blocks.COMPOSTER.defaultBlockState();
+                case WALL -> Blocks.BIRCH_PLANKS.defaultBlockState();
+                default -> Blocks.SPRUCE_PLANKS.defaultBlockState();
+            };
         };
     }
 }

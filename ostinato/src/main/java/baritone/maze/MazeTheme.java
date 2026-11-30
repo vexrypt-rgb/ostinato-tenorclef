@@ -35,7 +35,10 @@ public enum MazeTheme {
     POOLROOMS("poolrooms", "Poolrooms", false),
     MAINTENANCE("maintenance", "Maintenance tunnels", false),
     WAREHOUSE("warehouse", "Open warehouse", false),
-    LOBBY("lobby", "Empty lobby", false);
+    LOBBY("lobby", "Empty lobby", false),
+    // Ostinato: 2026-11-25. Appended so the ordinals used by loot gates and fingerprints do not move. This theme is
+    // only chosen by RoomVariant.FARM; the old forCell weights deliberately never produce it.
+    FARM("farm", "Underground farm", false);
 
     public final String id;
     public final String displayName;

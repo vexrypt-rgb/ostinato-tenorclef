@@ -57,6 +57,25 @@ public final class RaceProgress {
         }
     }
 
+    /** Item ids collected so far. Read by the live collector to skip a job and a give it already has. */
+    public Set<String> obtained() {
+        return Set.copyOf(items);
+    }
+
+    /** Block ids collected so far, for the same check on the block side. */
+    public Set<String> obtainedBlocks() {
+        return Set.copyOf(blocks);
+    }
+
+    /** Checklist steps completed so far, keyed by stage. */
+    public Map<String, Set<String>> completedSteps() {
+        Map<String, Set<String>> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : steps.entrySet()) {
+            copy.put(entry.getKey(), Set.copyOf(entry.getValue()));
+        }
+        return copy;
+    }
+
     /** Checklist step. A stage with no such step, or an item/block id, is ignored. */
     public void complete(String stage, String step) {
         String id = stage == null ? "" : stage.trim().toLowerCase(Locale.ROOT);

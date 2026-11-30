@@ -13,7 +13,7 @@ import java.util.Locale;
  *     <li>{@code @replenish chests} — list registered named chests</li>
  *     <li>{@code @replenish status} — show active replenishment rule, phase, and cost metrics</li>
  *     <li>{@code @replenish stop} — stop active replenishment cleanly and release chest leases</li>
- *     <li>{@code @replenish <item> from <source> to <dest> below <threshold> target <target> reserve <reserve> [interval=<sec>]}</li>
+ *     <li>{@code @replenish <item> from <source> to <dest> below <threshold> target <target> reserve <reserve> [interval=<sec>] [craft=<cap>]}</li>
  *     <li>{@code @replenish item=<item> from=<source> to=<dest> below=<threshold> target=<target> reserve=<reserve> [interval=<sec>]}</li>
  * </ul>
  */
@@ -94,6 +94,7 @@ public final class ReplenishCommandParser {
         Integer target = null;
         Integer reserve = 0;
         long intervalMs = ReplenishmentRule.DEFAULT_POLL_INTERVAL_MS;
+        int craftCap = 0;
 
         int i = 0;
         // Optional leading bare item name: "@replenish torch from home to quarry below 32 target 64 reserve 16"
@@ -124,6 +125,7 @@ public final class ReplenishCommandParser {
                 case "target", "refill", "fill", "max" -> target = parseInt(val, key);
                 case "reserve", "keep", "leave" -> reserve = parseInt(val, key);
                 case "interval", "poll", "every" -> intervalMs = parseIntervalMs(val);
+                case "craft", "acquire", "craftcap", "budget" -> craftCap = parseInt(val, key);
                 default -> throw new IllegalArgumentException("Unknown option '" + key + "'");
             }
         }
@@ -134,7 +136,7 @@ public final class ReplenishCommandParser {
         }
         ReplenishmentRule rule = new ReplenishmentRule(
                 item, from, to, below, target, reserve,
-                ReplenishmentRule.DEFAULT_MAX_STACK_SIZE, intervalMs);
+                ReplenishmentRule.DEFAULT_MAX_STACK_SIZE, intervalMs, craftCap);
         return new ParsedCommand(Action.START_RULE, null, null, null, null, rule);
     }
 
@@ -142,7 +144,8 @@ public final class ReplenishCommandParser {
         return switch (raw.toLowerCase(Locale.ROOT)) {
             case "item", "from", "src", "source", "to", "dst", "dest", "destination",
                  "below", "min", "threshold", "under", "target", "refill", "fill", "max",
-                 "reserve", "keep", "leave", "interval", "poll", "every" -> true;
+                 "reserve", "keep", "leave", "interval", "poll", "every",
+                 "craft", "acquire", "craftcap", "budget" -> true;
             default -> false;
         };
     }

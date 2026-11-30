@@ -2,10 +2,12 @@ package adris.altoclef.tasks.brewing;
 
 import adris.altoclef.tasksystem.FailureReason;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /**
  * Persistent pure-Java session ledger for a brewing job.
@@ -19,30 +21,42 @@ public final class BrewingSession {
     public static final int MAX_OPEN_RETRIES = 6;
     public static final int MAX_STALLED_CLICKS = 8;
     public static final int MAX_SUPPLY_CYCLES = 6;
+    public static final int MAX_ACQUIRE_ROUNDS = 3;
     public static final int MAX_BREW_START_WAIT_TICKS = 100;  // 5s for brewing to begin once ingredient+fuel present
     public static final int MAX_BREW_STALL_TICKS = 600;       // 30s without brewTicks changing (vanilla brew is 20s)
 
     private final BrewRequest request;
     private BrewingOutcome outcome;
 
-    private int stage1Loads = 0;
-    private int stage2Loads = 0;
+    private final Map<String, Integer> reagentLoads = new TreeMap<>();
     private int fuelLoads = 0;
+    private int stagesVerified = 0;
     private int interruptCount = 0;
 
     private int openRetries = 0;
     private int supplyCycles = 0;
+    private int acquireRounds = 0;
 
     /** Known supply counts observed in nearby supply containers keyed by canonical block key. */
-    private final Map<String, SupplyContainerSnapshot.SupplyCounts> inspectedContainers = new LinkedHashMap<>();
+    private final Map<String, SupplyCounts> inspectedContainers = new LinkedHashMap<>();
+
+    // —— Order baseline: "make N" counts potions produced beyond what the player already held at start. ——
+    private int[] baselines = null;
+    /** What the player held of each order's potion when the job first started, for either kind of order. */
+    private int[] startCounts = null;
+    private boolean standClaimed = false;
 
     public BrewingSession(BrewRequest request) {
         this.request = Objects.requireNonNull(request, "request");
-        this.outcome = BrewingOutcome.running(request.targetCount());
+        this.outcome = BrewingOutcome.running(request.totalCount());
     }
 
     public BrewRequest request() {
         return request;
+    }
+
+    public BrewJob job() {
+        return request.job();
     }
 
     public BrewingOutcome outcome() {
@@ -53,16 +67,20 @@ public final class BrewingSession {
         return outcome.isTerminal();
     }
 
-    public int stage1Loads() {
-        return stage1Loads;
+    public Map<String, Integer> reagentLoads() {
+        return Collections.unmodifiableMap(reagentLoads);
     }
 
-    public int stage2Loads() {
-        return stage2Loads;
+    public int reagentLoads(String itemId) {
+        return reagentLoads.getOrDefault(BrewItemSnapshot.normalizeIdOrEmpty(itemId), 0);
     }
 
     public int fuelLoads() {
         return fuelLoads;
+    }
+
+    public int stagesVerified() {
+        return stagesVerified;
     }
 
     public int interruptCount() {
@@ -81,33 +99,67 @@ public final class BrewingSession {
         interruptCount++;
     }
 
-    // —— Order baseline: "make N" counts potions produced beyond what the player already held at start. ——
-
-    private int baselineFinalInInventory = -1;
-    private boolean standClaimed = false;
-
-    /** Records how many exact final potions the player held when the job first started (once per session). */
-    public void initBaselineIfNeeded(int finalPotionsInInventoryNow) {
-        if (baselineFinalInInventory < 0) {
-            baselineFinalInInventory = Math.max(0, finalPotionsInInventoryNow);
+    /**
+     * Records how many exact finished potions of each order the player held when the job first started
+     * (once per session). Absolute orders ("end up holding N") start from zero.
+     */
+    public void initBaselineIfNeeded(int[] finalsInInventoryNow) {
+        if (baselines == null) {
+            int[] b = new int[job().size()];
+            int[] start = new int[b.length];
+            for (int i = 0; i < b.length; i++) {
+                start[i] = Math.max(0, finalsInInventoryNow[i]);
+                b[i] = request.orders().get(i).absolute() ? 0 : start[i];
+            }
+            baselines = b;
+            startCounts = start;
         }
     }
 
+    private int start(int order) {
+        return startCounts == null ? 0 : startCounts[order];
+    }
+
+    /**
+     * Potions this job has to make: for a relative order its count; for an absolute order ("end up holding N") only
+     * what was missing when the job started.
+     */
+    public int requestedTotal() {
+        int total = 0;
+        for (int i = 0; i < job().size(); i++) {
+            BrewOrder o = request.orders().get(i);
+            total += o.absolute() ? Math.max(0, o.count() - start(i)) : o.count();
+        }
+        return total;
+    }
+
     public boolean hasBaseline() {
-        return baselineFinalInInventory >= 0;
+        return baselines != null;
     }
 
-    public int baselineFinalInInventory() {
-        return Math.max(0, baselineFinalInInventory);
+    public int baseline(int order) {
+        return baselines == null ? 0 : baselines[order];
     }
 
-    /** Exact final-potion count the player's inventory must reach for the job to be complete. */
-    public int targetInventoryCount() {
-        return baselineFinalInInventory() + request.targetCount();
+    /** For every order, the exact finished-potion count the player's inventory must reach. */
+    public int[] targetTotals() {
+        int[] t = new int[job().size()];
+        for (int i = 0; i < t.length; i++) {
+            t[i] = baseline(i) + request.orders().get(i).count();
+        }
+        return t;
     }
 
-    public int producedSoFar(int finalPotionsInInventoryNow) {
-        return Math.max(0, finalPotionsInInventoryNow - baselineFinalInInventory());
+    /** Potions made since the job started, capped at what each order has to make. */
+    public int producedSoFar(int[] finalsInInventoryNow) {
+        int produced = 0;
+        for (int i = 0; i < job().size(); i++) {
+            BrewOrder o = request.orders().get(i);
+            int now = finalsInInventoryNow == null || i >= finalsInInventoryNow.length ? 0 : finalsInInventoryNow[i];
+            int wanted = o.absolute() ? Math.max(0, o.count() - start(i)) : o.count();
+            produced += Math.min(wanted, Math.max(0, now - start(i)));
+        }
+        return produced;
     }
 
     /**
@@ -123,16 +175,16 @@ public final class BrewingSession {
         standClaimed = true;
     }
 
-    public void recordStage1Load() {
-        stage1Loads++;
-    }
-
-    public void recordStage2Load() {
-        stage2Loads++;
+    public void recordReagentLoad(String itemId) {
+        reagentLoads.merge(BrewItemSnapshot.normalizeIdOrEmpty(itemId), 1, Integer::sum);
     }
 
     public void recordFuelLoad() {
         fuelLoads++;
+    }
+
+    public void recordStageVerified() {
+        stagesVerified++;
     }
 
     public boolean incrementOpenRetriesExceeded() {
@@ -149,8 +201,17 @@ public final class BrewingSession {
         return supplyCycles > MAX_SUPPLY_CYCLES;
     }
 
-    public void recordInspectedContainer(String containerKey, SupplyContainerSnapshot.SupplyCounts counts) {
-        inspectedContainers.put(containerKey, counts == null ? SupplyContainerSnapshot.SupplyCounts.ZERO : counts);
+    public boolean incrementAcquireRoundsExceeded() {
+        acquireRounds++;
+        return acquireRounds > MAX_ACQUIRE_ROUNDS;
+    }
+
+    public int acquireRounds() {
+        return acquireRounds;
+    }
+
+    public void recordInspectedContainer(String containerKey, SupplyCounts counts) {
+        inspectedContainers.put(containerKey, counts == null ? SupplyCounts.ZERO : counts);
     }
 
     public boolean hasInspectedContainer(String containerKey) {
@@ -161,13 +222,13 @@ public final class BrewingSession {
         inspectedContainers.clear();
     }
 
-    public Map<String, SupplyContainerSnapshot.SupplyCounts> inspectedContainers() {
+    public Map<String, SupplyCounts> inspectedContainers() {
         return Collections.unmodifiableMap(inspectedContainers);
     }
 
-    public SupplyContainerSnapshot.SupplyCounts totalInspectedContainerSupplies() {
-        SupplyContainerSnapshot.SupplyCounts total = SupplyContainerSnapshot.SupplyCounts.ZERO;
-        for (SupplyContainerSnapshot.SupplyCounts c : inspectedContainers.values()) {
+    public SupplyCounts totalInspectedContainerSupplies() {
+        SupplyCounts total = SupplyCounts.ZERO;
+        for (SupplyCounts c : inspectedContainers.values()) {
             total = total.plus(c);
         }
         return total;
@@ -175,56 +236,55 @@ public final class BrewingSession {
 
     public void markSuccess(int producedCount, String detail) {
         if (isTerminal()) return;
-        this.outcome = BrewingOutcome.success(
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        this.outcome = build(BrewingOutcome.Status.SUCCESS, null, producedCount, detail);
     }
 
     public void markConflict(int producedCount, String detail) {
-        if (isTerminal()) return;
-        this.outcome = BrewingOutcome.failure(
-                BrewingOutcome.Status.STAND_OCCUPIED, FailureReason.PRECONDITION_FAILED,
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        fail(BrewingOutcome.Status.STAND_OCCUPIED, FailureReason.PRECONDITION_FAILED, producedCount, detail);
     }
 
     public void markMissingFuel(int producedCount, String detail) {
-        if (isTerminal()) return;
-        this.outcome = BrewingOutcome.failure(
-                BrewingOutcome.Status.MISSING_FUEL, FailureReason.RESOURCE_MISSING,
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        fail(BrewingOutcome.Status.MISSING_FUEL, FailureReason.RESOURCE_MISSING, producedCount, detail);
     }
 
     public void markMissingSupplies(int producedCount, String detail) {
-        if (isTerminal()) return;
-        this.outcome = BrewingOutcome.failure(
-                BrewingOutcome.Status.MISSING_SUPPLIES, FailureReason.RESOURCE_MISSING,
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        fail(BrewingOutcome.Status.MISSING_SUPPLIES, FailureReason.RESOURCE_MISSING, producedCount, detail);
     }
 
     public void markStandUnavailable(int producedCount, String detail) {
-        if (isTerminal()) return;
-        this.outcome = BrewingOutcome.failure(
-                BrewingOutcome.Status.STAND_UNAVAILABLE, FailureReason.TARGET_UNAVAILABLE,
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        fail(BrewingOutcome.Status.STAND_UNAVAILABLE, FailureReason.TARGET_UNAVAILABLE, producedCount, detail);
     }
 
     public void markInventoryFull(int producedCount, String detail) {
-        if (isTerminal()) return;
-        this.outcome = BrewingOutcome.failure(
-                BrewingOutcome.Status.INVENTORY_FULL, FailureReason.INVENTORY_FULL,
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        fail(BrewingOutcome.Status.INVENTORY_FULL, FailureReason.INVENTORY_FULL, producedCount, detail);
+    }
+
+    public void markVerificationFailed(int producedCount, String detail) {
+        fail(BrewingOutcome.Status.VERIFICATION_FAILED, FailureReason.PRECONDITION_FAILED, producedCount, detail);
     }
 
     public void markInteractionFailed(int producedCount, FailureReason reason, String detail) {
-        if (isTerminal()) return;
-        this.outcome = BrewingOutcome.failure(
-                BrewingOutcome.Status.INTERACTION_FAILED,
-                reason == null ? FailureReason.BACKEND_FAILURE : reason,
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        fail(BrewingOutcome.Status.INTERACTION_FAILED, reason == null ? FailureReason.BACKEND_FAILURE : reason,
+                producedCount, detail);
     }
 
     public void markCancelled(int producedCount, String detail) {
         if (isTerminal()) return;
-        this.outcome = BrewingOutcome.cancelled(
-                producedCount, request.targetCount(), stage1Loads, stage2Loads, fuelLoads, detail);
+        this.outcome = build(BrewingOutcome.Status.CANCELLED, null, producedCount, detail);
+    }
+
+    private void fail(BrewingOutcome.Status status, FailureReason reason, int producedCount, String detail) {
+        if (isTerminal()) return;
+        this.outcome = build(status, reason, producedCount, detail);
+    }
+
+    private BrewingOutcome build(BrewingOutcome.Status status, FailureReason reason, int producedCount, String detail) {
+        return new BrewingOutcome(status, reason, detail, producedCount, requestedTotal(),
+                reagentLoads, fuelLoads, stagesVerified);
+    }
+
+    @Override
+    public String toString() {
+        return "BrewingSession{" + request + ", baselines=" + Arrays.toString(baselines) + ", " + outcome + "}";
     }
 }

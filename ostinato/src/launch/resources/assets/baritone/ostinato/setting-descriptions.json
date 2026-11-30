@@ -479,5 +479,6 @@
  "headlessPruneDistance": "Ostinato: prune distance (in blocks) for CachedWorld regions in headless mode (normal mode uses 1024).",
  "swarmAutoDetectWhisper": "Swarm: detect the server's whisper command from its Brigadier command tree (msg, tell, w, whisper, m, pm, dm) and cache the working template per server.",
  "swarmAdaptiveChatBudget": "Swarm: adapt chat send rate and line length per server from cooldown, too-long, and kick replies, sharing one token bucket across local bots on the same server.",
- "swarmServerOverrides": "Swarm: per-server manual chat overrides, semicolon-separated: server=/tell {to {msg}|200|0.4;other=/w {to} {msg}}. Always wins over detected/learned values."
+ "swarmServerOverrides": "Swarm: per-server manual chat overrides, semicolon-separated: server=/tell {to {msg}|200|0.4;other=/w {to} {msg}}. Always wins over detected/learned values.",
+ "raceCollectJobs": "Ostinato: comma-separated story ids for the live collector's mining jobs. Empty means every job in the catalog. A short list lets a gate seed only a few blocks and still prove a full job end to end."
 }

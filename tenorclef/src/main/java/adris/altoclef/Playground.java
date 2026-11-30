@@ -133,11 +133,32 @@ public class Playground {
             case "worksite_replenish_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentFixture.start(mod, true));
                 break;
+            case "worksite_replenish_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentV2Fixture.start(mod, false));
+                break;
+            case "worksite_replenish_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentV2Fixture.start(mod, true));
+                break;
+            case "worksite_replenish_duo_leader":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentDuoFixture.startLeader(mod, false));
+                break;
+            case "worksite_replenish_duo_leader_exit":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentDuoFixture.startLeader(mod, true));
+                break;
+            case "worksite_replenish_duo_worker":
+                Debug.logMessage(adris.altoclef.benchmark.WorksiteReplenishmentDuoFixture.startWorker(mod));
+                break;
             case "potion_brew_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.PotionBrewingFixture.start(mod, false));
                 break;
             case "potion_brew_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.PotionBrewingFixture.start(mod, true));
+                break;
+            case "potion_brew_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.PotionBrewingV2Fixture.start(mod, false));
+                break;
+            case "potion_brew_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.PotionBrewingV2Fixture.start(mod, true));
                 break;
             case "teach_by_demo_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.TeachByDemoFixture.start(mod, false));

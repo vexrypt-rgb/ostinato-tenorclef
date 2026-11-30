@@ -201,7 +201,10 @@ public final class MazeFurnishPlanner {
             for (int x = 0; x < plan.sizeX; x++) {
                 for (int z = 0; z < plan.sizeZ; z++) {
                     BlockRole role = plan.role(x, y, z);
-                    if (role != BlockRole.FLOOR && role != BlockRole.WALL && role != BlockRole.CEILING && role != BlockRole.WATER) continue;
+                    // Ostinato: farm planter tiles are FEATURE cells, but the furnisher still needs a block step for them.
+                    boolean farmPlot = plan.theme == MazeTheme.FARM && role == BlockRole.FEATURE;
+                    if (!farmPlot && role != BlockRole.FLOOR && role != BlockRole.WALL
+                            && role != BlockRole.CEILING && role != BlockRole.WATER) continue;
                     if (!touchesRoomAir(plan, x, y, z)) continue;
                     steps.add(new Step(StepKind.LIGHT, plan.originX + x, plan.originY + y, plan.originZ + z,
                             cladIds(plan.theme, role, plan.originY), List.of()));
@@ -320,6 +323,13 @@ public final class MazeFurnishPlanner {
                 case FLOOR -> wood(0, "oak_planks", "spruce_planks");
                 case WALL -> wood(1, "birch_planks", "sandstone", "oak_planks");
                 default -> List.of("polished_diorite", "diorite", "birch_planks");
+            };
+            // Ostinato: 2026-11-25. Farm rooms are dry: coarse dirt beds and composters only, no tilling or water.
+            case FARM -> switch (role) {
+                case FLOOR -> List.of("coarse_dirt", "dirt", "podzol");
+                case FEATURE -> List.of("composter", "barrel", "hay_block");
+                case WALL -> List.of("birch_planks", "oak_planks", "spruce_planks");
+                default -> List.of("spruce_planks", "oak_planks", "birch_planks");
             };
         };
     }}

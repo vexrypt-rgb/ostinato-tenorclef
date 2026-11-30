@@ -26,6 +26,8 @@ public final class ReplenishmentSession {
         IDLE_MONITORING,
         CHECK_DEST,
         WITHDRAW_SOURCE,
+        /** Source is at its reserve: craft/acquire the shortfall from reachable supplies (bounded by the rule's cap). */
+        ACQUIRE_SHORTFALL,
         DELIVER_DEST,
         RETURN_SURPLUS,
         BACKOFF,
@@ -65,6 +67,17 @@ public final class ReplenishmentSession {
     private final int maxTripsPerOrder;
     private final long[] shortageBackoffMs;
     private final long[] failureBackoffMs;
+    private final CourierCoordination coord;
+
+    private String claimId = null;
+    private int acquiredTotal = 0;
+    private int acquireRequest = 0;
+    private int acquirePlanned = 0;
+    private String acquireMissingNote = "";
+    private long clockMs = 0L;
+    private boolean peersCoverDest = false;
+    private boolean peersCoverDestSeen = false;
+    private boolean sourceBlockedByPeer = false;
 
     private Phase phase = Phase.CHECK_DEST;
     private long orderId = 0L;
@@ -97,10 +110,28 @@ public final class ReplenishmentSession {
 
     public ReplenishmentSession(ReplenishmentRule rule,
                                 ReplenishmentJournal.Store journalStore,
+                                CourierCoordination coord) {
+        this(rule, journalStore, coord, DEFAULT_MAX_CONSECUTIVE_FAILURES, DEFAULT_MAX_TRIPS_PER_ORDER,
+                DEFAULT_SHORTAGE_BACKOFF_MS, DEFAULT_FAILURE_BACKOFF_MS);
+    }
+
+    public ReplenishmentSession(ReplenishmentRule rule,
+                                ReplenishmentJournal.Store journalStore,
                                 int maxConsecutiveFailures,
                                 int maxTripsPerOrder,
                                 long[] shortageBackoffMs,
                                 long[] failureBackoffMs) {
+        this(rule, journalStore, null, maxConsecutiveFailures, maxTripsPerOrder, shortageBackoffMs, failureBackoffMs);
+    }
+
+    public ReplenishmentSession(ReplenishmentRule rule,
+                                ReplenishmentJournal.Store journalStore,
+                                CourierCoordination coord,
+                                int maxConsecutiveFailures,
+                                int maxTripsPerOrder,
+                                long[] shortageBackoffMs,
+                                long[] failureBackoffMs) {
+        this.coord = coord;
         this.rule = rule;
         this.journalStore = journalStore;
         this.maxConsecutiveFailures = Math.max(1, maxConsecutiveFailures);
@@ -175,12 +206,35 @@ public final class ReplenishmentSession {
         return metrics;
     }
 
+    public CourierCoordination coordination() {
+        return coord;
+    }
+
+    public String claimId() {
+        return claimId;
+    }
+
+    /** Items still allowed to be crafted/acquired under the rule's cap. */
+    public int acquireAllowance() {
+        return Math.max(0, rule.acquireCap() - acquiredTotal);
+    }
+
+    public int acquiredTotal() {
+        return acquiredTotal;
+    }
+
+    /** Units the courier should craft/acquire right now (valid in {@link Phase#ACQUIRE_SHORTFALL}). */
+    public int acquireRequest() {
+        return acquireRequest;
+    }
+
     /**
      * Loads persisted journal (if any) on startup or reconciles existing in-memory state after an
      * interruption, reconstructing {@link #carriedForOrder()} from live player inventory so in-transit
      * items are delivered cleanly without duplicate withdrawals or duplicate deliveries.
      */
     public void reconcileOnStartOrResume(int liveInvCount, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         int inv = Math.max(0, liveInvCount);
         if (!initialized) {
             initialized = true;
@@ -220,6 +274,9 @@ public final class ReplenishmentSession {
         this.consecutiveShortages = Math.max(0, e.consecutiveShortages());
         this.consecutiveFailures = 0; // Fresh restart resets transient walk/open retries
         this.lastReport = e.lastReport();
+        this.acquiredTotal = Math.max(0, e.acquiredTotal());
+        this.acquireRequest = Math.max(0, e.acquireRequest());
+        this.claimId = null; // reservations never survive a restart; a fresh claim is made against verified counts
         this.metrics.restoreFrom(e.metrics());
         Phase parsedPhase;
         try {
@@ -242,7 +299,7 @@ public final class ReplenishmentSession {
         int aboveBaseline = Math.max(0, liveInvCount - baselinePersonalCount);
         if (activeOrder) {
             int reconstructed;
-            if (phase == Phase.WITHDRAW_SOURCE) {
+            if (phase == Phase.WITHDRAW_SOURCE || phase == Phase.ACQUIRE_SHORTFALL) {
                 // If interrupted mid-withdrawal before final journal flush, live delta above baseline is truth.
                 reconstructed = aboveBaseline;
             } else {
@@ -297,6 +354,7 @@ public final class ReplenishmentSession {
      * Avoids an extra destination open when the destination count was just observed.
      */
     public void onDestinationObservedExternally(int destCount, long observedMs, int liveInvCount, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         if (isTerminal() || observedMs <= lastProcessedExternalDestMs || observedMs <= lastDestCheckMs) {
             return;
         }
@@ -308,13 +366,14 @@ public final class ReplenishmentSession {
             return;
         }
         if (rule.shouldTrigger(lastKnownDestCount)) {
-            startOrderIfNeeded(lastKnownDestCount, liveInvCount);
+            if (!startOrderIfNeeded(lastKnownDestCount, liveInvCount, nowMs)) {
+                return;
+            }
             if (carriedForOrder > 0) {
                 phase = Phase.DELIVER_DEST;
                 lastReport = "change event: '" + rule.destinationName() + "' has " + lastKnownDestCount
                         + " (<" + rule.triggerBelow() + "); delivering carried " + carriedForOrder;
-            } else {
-                phase = Phase.WITHDRAW_SOURCE;
+            } else if (beginWithdrawOrSkip(nowMs, liveInvCount)) {
                 lastReport = "change event: '" + rule.destinationName() + "' has " + lastKnownDestCount
                         + " (<" + rule.triggerBelow() + "); withdrawing " + plannedDeficit + " from '" + rule.sourceName() + "'";
             }
@@ -331,11 +390,22 @@ public final class ReplenishmentSession {
      * Lightweight O(1) background scheduler tick (no world scans).
      */
     public void tickScheduler(long nowMs, int liveInvCount) {
+        clockMs = Math.max(clockMs, nowMs);
         if (isTerminal()) {
             return;
         }
+        if (coord != null) {
+            coordinationTick(nowMs, liveInvCount);
+        }
         if (phase == Phase.IDLE_MONITORING) {
             if (nowMs >= nextCheckMs) {
+                if (peersAlreadyCoverKnownDeficit(nowMs)) {
+                    // A live peer has the whole known deficit in flight: do not walk to the chest just to find that out.
+                    metrics.recordPeerCovered();
+                    nextCheckMs = nextPeerRecheck(nowMs);
+                    lastReport = "peer courier(s) cover the deficit of '" + rule.destinationName() + "'; skipping the check";
+                    return;
+                }
                 phase = Phase.CHECK_DEST;
                 lastReport = "scheduled check of '" + rule.destinationName() + "'";
                 persist();
@@ -360,18 +430,24 @@ public final class ReplenishmentSession {
      * Decides whether to deposit right now (in the same open screen) or close immediately.
      */
     public ScreenPlan onDestinationOpened(int freshDestCount, int destFreeCapacity, int liveInvCount, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         int dest = Math.max(0, freshDestCount);
         lastKnownDestCount = dest;
         lastDestCheckMs = nowMs;
 
         if (phase == Phase.DELIVER_DEST) {
             // Re-verify live inventory in case carried changed.
-            int freshDeficit = rule.deficit(dest);
+            int rawDeficit = rule.deficit(dest);
+            int freshDeficit = deliverableDeficit(rawDeficit, nowMs);
             int availableCarried = Math.min(carriedForOrder, Math.max(0, liveInvCount));
             int wantDeposit = Math.min(availableCarried, Math.min(freshDeficit, Math.max(0, destFreeCapacity)));
             if (wantDeposit > 0) {
                 return ScreenPlan.deposit(wantDeposit,
                         "depositing " + wantDeposit + " into '" + rule.destinationName() + "' (had " + dest + ", target " + rule.targetCount() + ")");
+            }
+            if (peersCoverDest) {
+                return ScreenPlan.none("peer couriers' older reservations cover the remaining " + rawDeficit
+                        + " of '" + rule.destinationName() + "' (" + dest + "/" + rule.targetCount() + ")");
             }
             if (freshDeficit == 0) {
                 return ScreenPlan.none("'" + rule.destinationName() + "' already at/above target (" + dest + "/" + rule.targetCount() + ")");
@@ -386,7 +462,7 @@ public final class ReplenishmentSession {
             // If we somehow already carry order items while opening dest, deposit them in this same open screen.
             if (carriedForOrder > 0 && rule.deficit(dest) > 0) {
                 int wantDeposit = Math.min(Math.min(carriedForOrder, Math.max(0, liveInvCount)),
-                        Math.min(rule.deficit(dest), Math.max(0, destFreeCapacity)));
+                        Math.min(deliverableDeficit(rule.deficit(dest), nowMs), Math.max(0, destFreeCapacity)));
                 if (wantDeposit > 0) {
                     return ScreenPlan.deposit(wantDeposit, "opportunistic deposit of carried " + wantDeposit);
                 }
@@ -402,6 +478,31 @@ public final class ReplenishmentSession {
     }
 
     /**
+     * Bounds a freshly observed deficit by the older peers' undelivered reservations, so the sum of what several
+     * couriers deposit can never exceed the deficit. Re-claims when our reservation expired meanwhile. Sets
+     * {@link #peersCoverDest} when carried items cannot be placed because peers cover the whole remaining deficit.
+     */
+    private int deliverableDeficit(int rawDeficit, long nowMs) {
+        peersCoverDest = false;
+        if (coord == null || rawDeficit <= 0) {
+            return rawDeficit;
+        }
+        int allowance = claimId == null ? -1 : coord.destAllowance(claimId, rawDeficit, nowMs);
+        if (allowance < 0) {
+            CourierClaimLedger.Grant g = coord.claim(rawDeficit, nowMs);
+            claimId = g.claimId();
+            allowance = g.granted();
+            if (claimId != null && carriedForOrder > 0) {
+                coord.ledger().recordCrafted(claimId, carriedForOrder, nowMs); // adopt items already in hand
+            }
+        }
+        int bounded = Math.min(rawDeficit, allowance);
+        // Anything we carry beyond what we may place is covered by older peers: it goes home instead of another trip.
+        peersCoverDest = bounded < rawDeficit && carriedForOrder > bounded;
+        return bounded;
+    }
+
+    /**
      * Called once the destination chest visit finishes (screen closed after any planned deposit).
      */
     public void onDestinationVisitFinished(int initialDestCount,
@@ -410,6 +511,7 @@ public final class ReplenishmentSession {
                                            int destFreeCapacityAfter,
                                            int liveInvCount,
                                            long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         int dest = Math.max(0, finalDestCount);
         int dep = Math.max(0, actualDeposited);
         lastKnownDestCount = dest;
@@ -422,16 +524,22 @@ public final class ReplenishmentSession {
             metrics.recordDestDeliveryVisit(dep);
             int remainingDelta = Math.max(0, dep - visitCheckpointedDeposit);
             carriedForOrder = Math.max(0, carriedForOrder - remainingDelta);
+            if (coord != null && claimId != null && remainingDelta > 0) {
+                coord.ledger().recordDelivered(claimId, remainingDelta, nowMs);
+            }
         } else {
             metrics.recordDestCheck();
         }
         visitCheckpointedWithdraw = 0;
         visitCheckpointedDeposit = 0;
+        peersCoverDestSeen = peersCoverDest;
+        peersCoverDest = false;
 
         // Case 1: Still carrying order items after checking/delivering at destination.
         if (carriedForOrder > 0) {
-            if (rule.deficit(dest) == 0) {
-                // Human topped up destination in transit (or we reached target with extra): return surplus to home!
+            if (rule.deficit(dest) == 0 || peersCoverDestSeen) {
+                // Human topped up destination in transit (or a peer's older reservation covers the rest): return surplus to home!
+                releaseClaim();
                 phase = Phase.RETURN_SURPLUS;
                 lastReport = "'" + rule.destinationName() + "' at " + dest + "/" + rule.targetCount()
                         + "; returning " + carriedForOrder + " surplus " + rule.itemId() + " to '" + rule.sourceName() + "'";
@@ -440,6 +548,7 @@ public final class ReplenishmentSession {
             }
             if (destFreeCapacityAfter <= 0) {
                 // Destination chest is full: return undeliverable surplus and back off.
+                releaseClaim();
                 phase = Phase.RETURN_SURPLUS;
                 lastReport = "'" + rule.destinationName() + "' full at " + dest
                         + "; returning " + carriedForOrder + " to '" + rule.sourceName() + "'";
@@ -499,21 +608,41 @@ public final class ReplenishmentSession {
                 return;
             }
             // Need another withdrawal trip (e.g. inventory capacity was smaller than deficit, or more consumed in transit).
+            if (coord != null) {
+                CourierClaimLedger.Grant g = coord.claim(remDeficit, nowMs);
+                if (g.isEmpty()) {
+                    metrics.recordPeerCovered();
+                    clearOrder(liveInvCount);
+                    phase = Phase.IDLE_MONITORING;
+                    nextCheckMs = nextPeerRecheck(nowMs);
+                    lastReport = "'" + rule.destinationName() + "' at " + dest + "/" + rule.targetCount()
+                            + "; peer couriers already carry the remaining " + remDeficit;
+                    persist();
+                    return;
+                }
+                claimId = g.claimId();
+                remDeficit = g.granted();
+            }
             plannedDeficit = remDeficit;
             tripsInCurrentOrder++;
-            phase = Phase.WITHDRAW_SOURCE;
-            lastReport = "'" + rule.destinationName() + "' at " + dest + "/" + rule.targetCount()
-                    + "; fetching remaining " + remDeficit + " from '" + rule.sourceName() + "'";
+            if (beginWithdrawOrSkip(nowMs, liveInvCount)) {
+                lastReport = "'" + rule.destinationName() + "' at " + dest + "/" + rule.targetCount()
+                        + "; fetching remaining " + remDeficit + " from '" + rule.sourceName() + "'";
+            }
             persist();
             return;
         }
 
         // Case 3: Finished a CHECK_DEST visit.
         if (rule.shouldTrigger(dest)) {
-            startOrderIfNeeded(dest, liveInvCount);
-            phase = Phase.WITHDRAW_SOURCE;
-            lastReport = "'" + rule.destinationName() + "' has " + dest + " (<" + rule.triggerBelow()
-                    + "); withdrawing " + plannedDeficit + " from '" + rule.sourceName() + "'";
+            if (!startOrderIfNeeded(dest, liveInvCount, nowMs)) {
+                metrics.recordDuplicateTravel(); // walked here for an order a peer's reservation made unnecessary
+                return;
+            }
+            if (beginWithdrawOrSkip(nowMs, liveInvCount)) {
+                lastReport = "'" + rule.destinationName() + "' has " + dest + " (<" + rule.triggerBelow()
+                        + "); withdrawing " + plannedDeficit + " from '" + rule.sourceName() + "'";
+            }
         } else {
             // Strictly at or above threshold (e.g. 32 >= 32): MUST NOT trigger replenishment!
             consecutiveShortages = 0;
@@ -534,9 +663,11 @@ public final class ReplenishmentSession {
                                      int freeInvCapacity,
                                      int liveInvCount,
                                      long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         int src = Math.max(0, freshSourceCount);
         lastKnownSourceCount = src;
         lastSourceCheckMs = nowMs;
+        noteSourceObservation(src, nowMs);
 
         if (phase == Phase.RETURN_SURPLUS) {
             int available = Math.min(carriedForOrder, Math.max(0, liveInvCount));
@@ -550,7 +681,21 @@ public final class ReplenishmentSession {
 
         if (phase == Phase.WITHDRAW_SOURCE) {
             int remainingNeed = Math.max(0, plannedDeficit - carriedForOrder);
-            int bound = rule.withdrawBound(remainingNeed, freeInvCapacity, src);
+            int effectiveSrc = src;
+            sourceBlockedByPeer = false;
+            if (coord != null) {
+                int surplusNow = rule.sourceSurplus(src);
+                int allowed = claimId == null ? -1 : coord.reserveSource(claimId, surplusNow, nowMs);
+                if (allowed < 0) {
+                    claimId = null;
+                    return ScreenPlan.none("reservation lost before withdrawing from '" + rule.sourceName() + "'");
+                }
+                if (allowed < surplusNow) {
+                    sourceBlockedByPeer = allowed == 0;
+                }
+                effectiveSrc = rule.sourceReserve() + Math.min(surplusNow, allowed);
+            }
+            int bound = rule.withdrawBound(remainingNeed, freeInvCapacity, effectiveSrc);
             if (bound > 0) {
                 return ScreenPlan.withdraw(bound,
                         "withdrawing " + bound + " from '" + rule.sourceName() + "' (has " + src
@@ -578,10 +723,12 @@ public final class ReplenishmentSession {
                                       int freeInvCapacityAfter,
                                       int liveInvCount,
                                       long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         int src = Math.max(0, finalSourceCount);
         int moved = Math.max(0, actualMoved);
         lastKnownSourceCount = src;
         lastSourceCheckMs = nowMs;
+        noteSourceObservation(src, nowMs);
         consecutiveFailures = 0;
 
         if (wasReturn) {
@@ -617,11 +764,41 @@ public final class ReplenishmentSession {
         metrics.recordSourceWithdrawVisit(moved);
         int remainingDelta = Math.max(0, moved - visitCheckpointedWithdraw);
         carriedForOrder += remainingDelta;
+        if (coord != null && claimId != null && remainingDelta > 0) {
+            coord.ledger().recordWithdrawn(claimId, remainingDelta, nowMs);
+        }
         visitCheckpointedWithdraw = 0;
         visitCheckpointedDeposit = 0;
 
         int remainingNeed = Math.max(0, plannedDeficit - carriedForOrder);
         int remainingSurplus = rule.sourceSurplus(src);
+
+        if (moved == 0 && carriedForOrder == 0 && sourceBlockedByPeer && remainingSurplus > 0) {
+            // The source has stock above reserve but an older peer's pending withdrawal already claims it.
+            sourceBlockedByPeer = false;
+            metrics.recordDuplicateTravel();
+            clearOrder(liveInvCount);
+            phase = Phase.IDLE_MONITORING;
+            nextCheckMs = nextPeerRecheck(nowMs);
+            lastReport = "'" + rule.sourceName() + "' surplus is promised to a peer courier; standing down";
+            persist();
+            return;
+        }
+
+        if (remainingNeed > 0 && remainingSurplus <= 0 && acquireAllowance() > 0) {
+            // Source is at its reserve and the rule lets us craft/acquire: bridge the gap before delivering.
+            acquireRequest = Math.min(remainingNeed, acquireAllowance());
+            acquirePlanned = 0;
+            acquireMissingNote = "";
+            if (coord != null && claimId != null) {
+                coord.ledger().clearSourcePromise(claimId, nowMs);
+            }
+            phase = Phase.ACQUIRE_SHORTFALL;
+            lastReport = "'" + rule.sourceName() + "' at reserve " + rule.sourceReserve() + " (has " + src
+                    + "); acquiring " + acquireRequest + " " + rule.itemId() + " (carrying " + carriedForOrder + ")";
+            persist();
+            return;
+        }
 
         if (moved == 0 && carriedForOrder == 0) {
             metrics.recordShortageReport();
@@ -633,6 +810,7 @@ public final class ReplenishmentSession {
             if (remainingSurplus <= 0) {
                 lastReport = "source '" + rule.sourceName() + "' insufficient (has " + src
                         + ", reserve " + rule.sourceReserve() + ", remaining deficit=" + remainingNeed
+                        + (rule.acquireCap() > 0 ? ", craft budget " + acquiredTotal + "/" + rule.acquireCap() + " used" : "")
                         + "); backing off " + (wait / 1000L) + "s";
             } else {
                 lastReport = "courier inventory full (freeCap=" + freeInvCapacityAfter
@@ -659,12 +837,18 @@ public final class ReplenishmentSession {
         if (withdrawnDelta > 0) {
             carriedForOrder += withdrawnDelta;
             visitCheckpointedWithdraw += withdrawnDelta;
+            if (coord != null && claimId != null) {
+                coord.ledger().recordWithdrawn(claimId, withdrawnDelta, clockMs);
+            }
             changed = true;
         }
         if (depositedDelta > 0) {
             int actual = Math.min(carriedForOrder, depositedDelta);
             carriedForOrder -= actual;
             visitCheckpointedDeposit += actual;
+            if (coord != null && claimId != null && phase != Phase.RETURN_SURPLUS) {
+                coord.ledger().recordDelivered(claimId, actual, clockMs);
+            }
             changed = true;
         }
         if (changed) {
@@ -676,11 +860,16 @@ public final class ReplenishmentSession {
      * Bounds retries on walk/open/lease/transfer failures.
      */
     public void onVisitFailed(String reason, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
         visitCheckpointedWithdraw = 0;
         visitCheckpointedDeposit = 0;
         metrics.recordFailedAttempt();
         consecutiveFailures++;
+        releaseClaim(); // never hold a peer's share hostage while backing off; a fresh claim follows the backoff
         if (consecutiveFailures >= maxConsecutiveFailures) {
+            if (coord != null) {
+                coord.releaseAll();
+            }
             phase = Phase.FAILED;
             lastReport = "failed after " + consecutiveFailures + " attempts: " + reason;
         } else {
@@ -693,8 +882,96 @@ public final class ReplenishmentSession {
         persist();
     }
 
+    /**
+     * The task found how many crafts the reachable inputs allow. {@code willProduce == 0} means nothing can be made:
+     * the exact missing inputs are reported and the session backs off (delivering what it already carries first).
+     */
+    public void onAcquisitionPlanned(int willProduce, String missingInputs, int liveInvCount, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
+        if (phase != Phase.ACQUIRE_SHORTFALL) {
+            return;
+        }
+        acquirePlanned = Math.max(0, willProduce);
+        acquireMissingNote = missingInputs == null ? "" : missingInputs;
+        if (!acquireMissingNote.isEmpty() && acquireMissingNote.equals("nothing")) {
+            acquireMissingNote = "";
+        }
+        if (acquirePlanned > 0) {
+            lastReport = "crafting " + acquirePlanned + " " + rule.itemId() + " for the shortfall"
+                    + (acquireMissingNote.isEmpty() ? "" : " (still missing " + acquireMissingNote + ")");
+            persist();
+            return;
+        }
+        metrics.recordAcquisitionShortage();
+        metrics.recordShortageReport();
+        endAcquisition("cannot craft " + acquireRequest + " " + rule.itemId() + ": missing " + acquireMissingNote, liveInvCount, nowMs);
+    }
+
+    /** The crafting/acquisition run ended with {@code produced} new items now in the inventory. */
+    public void onAcquisitionFinished(int produced, int liveInvCount, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
+        if (phase != Phase.ACQUIRE_SHORTFALL) {
+            return;
+        }
+        int made = Math.max(0, produced);
+        if (made == 0) {
+            onAcquisitionFailed("crafting produced nothing", liveInvCount, nowMs);
+            return;
+        }
+        acquiredTotal += made;
+        carriedForOrder += made;
+        metrics.recordCraft(made);
+        if (coord != null && claimId != null) {
+            coord.ledger().recordCrafted(claimId, made, nowMs);
+        }
+        consecutiveFailures = 0;
+        // Anything still lacking after this run (missing inputs, cap) is a partial refill: deliver, then back off.
+        partialShortage = plannedDeficit - carriedForOrder > 0;
+        phase = Phase.DELIVER_DEST;
+        lastReport = "crafted " + made + " " + rule.itemId() + " (budget " + acquiredTotal + "/" + rule.acquireCap()
+                + "); delivering " + carriedForOrder + " to '" + rule.destinationName() + "'"
+                + (acquireMissingNote.isEmpty() ? "" : "; still missing " + acquireMissingNote);
+        acquireRequest = 0;
+        persist();
+    }
+
+    /** Bounded failure of the acquisition run (timeout, interruption, nothing produced). */
+    public void onAcquisitionFailed(String reason, int liveInvCount, long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
+        if (phase != Phase.ACQUIRE_SHORTFALL) {
+            return;
+        }
+        metrics.recordFailedAttempt();
+        endAcquisition("acquisition of " + acquireRequest + " " + rule.itemId() + " failed: " + reason, liveInvCount, nowMs);
+    }
+
+    private void endAcquisition(String why, int liveInvCount, long nowMs) {
+        acquireRequest = 0;
+        acquirePlanned = 0;
+        if (carriedForOrder > 0) {
+            partialShortage = true; // deliver what the withdrawal gave us; the delivery leg then records the backoff
+            phase = Phase.DELIVER_DEST;
+            lastReport = why + "; delivering the " + carriedForOrder + " already carried";
+            persist();
+            return;
+        }
+        consecutiveShortages++;
+        long wait = shortageBackoff(consecutiveShortages);
+        clearOrder(liveInvCount);
+        phase = Phase.BACKOFF;
+        backoffUntilMs = nowMs + wait;
+        lastReport = why + "; '" + rule.sourceName() + "' is at its reserve " + rule.sourceReserve()
+                + "; backing off " + (wait / 1000L) + "s";
+        persist();
+    }
+
     /** Honors explicit cancellation. */
     public void cancel(long nowMs) {
+        clockMs = Math.max(clockMs, nowMs);
+        releaseClaim();
+        if (coord != null) {
+            coord.releaseAll();
+        }
         phase = Phase.CANCELLED;
         lastReport = "cancelled";
         persist();
@@ -716,8 +993,143 @@ public final class ReplenishmentSession {
                 + " | " + metrics.summary();
     }
 
-    private void startOrderIfNeeded(int destCount, int liveInvCount) {
+    private long lastCoordCheckMs = Long.MIN_VALUE / 2;
+
+    /** Heartbeat and stale-claim detection, at most once a second (the ledger may be a shared file). */
+    private void coordinationTick(long nowMs, int liveInvCount) {
+        if (nowMs - lastCoordCheckMs < 1_000L) {
+            return;
+        }
+        lastCoordCheckMs = nowMs;
+        int expired = coord.heartbeat(nowMs);
+        if (expired > 0) {
+            metrics.recordStaleClaimsExpired(expired);
+        }
+        if (!activeOrder || claimId == null) {
+            return;
+        }
+        if (coord.ledger().isLive(claimId, nowMs)) {
+            return;
+        }
+        // Our own reservation expired (we stalled or were interrupted too long): a peer may now cover the deficit.
+        claimId = null;
+        if (phase == Phase.WITHDRAW_SOURCE || phase == Phase.ACQUIRE_SHORTFALL) {
+            if (carriedForOrder > 0) {
+                phase = Phase.DELIVER_DEST;
+                lastReport = "reservation expired; delivering carried " + carriedForOrder + " against a fresh count";
+            } else {
+                clearOrder(liveInvCount);
+                phase = Phase.CHECK_DEST;
+                lastReport = "reservation expired before withdrawing; re-verifying '" + rule.destinationName() + "'";
+            }
+            persist();
+        }
+    }
+
+    /**
+     * Next step once an order exists and nothing is carried: walk to the source, unless a peer observed it at its
+     * reserve within the last {@link CourierClaimLedger#SOURCE_DRY_TTL_MS}. Then a courier that may craft goes straight
+     * to crafting, and one that may not stands down, so neither makes a trip that can only come back empty.
+     * Returns true when the session now heads for the source (the caller sets the report).
+     */
+    private boolean beginWithdrawOrSkip(long nowMs, int liveInvCount) {
+        if (coord == null || carriedForOrder > 0 || !coord.sourceKnownDry(nowMs)) {
+            phase = Phase.WITHDRAW_SOURCE;
+            return true;
+        }
+        metrics.recordSourceTripSkipped();
+        if (acquireAllowance() > 0) {
+            acquireRequest = Math.min(Math.max(0, plannedDeficit - carriedForOrder), acquireAllowance());
+            acquirePlanned = 0;
+            acquireMissingNote = "";
+            phase = Phase.ACQUIRE_SHORTFALL;
+            lastReport = "'" + rule.sourceName() + "' was just seen at its reserve " + rule.sourceReserve()
+                    + "; skipping the trip and acquiring " + acquireRequest + " " + rule.itemId();
+            persist();
+            return false;
+        }
+        metrics.recordShortageReport();
+        consecutiveShortages++;
+        long wait = shortageBackoff(consecutiveShortages);
+        clearOrder(liveInvCount);
+        phase = Phase.BACKOFF;
+        backoffUntilMs = nowMs + wait;
+        lastReport = "'" + rule.sourceName() + "' was just seen at its reserve " + rule.sourceReserve()
+                + " and crafting is not available; not walking there; backing off " + (wait / 1000L) + "s";
+        persist();
+        return false;
+    }
+
+    private boolean peersAlreadyCoverKnownDeficit(long nowMs) {
+        if (coord == null || lastKnownDestCount < 0 || !rule.shouldTrigger(lastKnownDestCount)) {
+            return false;
+        }
+        return coord.inFlightToDestination(nowMs) >= rule.deficit(lastKnownDestCount);
+    }
+
+    private long nextPeerRecheck(long nowMs) {
+        long next = nowMs + rule.pollIntervalMs();
+        long peerExpiry = coord == null ? Long.MAX_VALUE : coord.earliestPeerExpiry(nowMs);
+        if (peerExpiry != Long.MAX_VALUE) {
+            next = Math.min(next, peerExpiry + 250L);
+        }
+        return Math.max(next, nowMs + 250L);
+    }
+
+    /** Publishes what this visit saw at the source so peers can skip a futile walk (or stop skipping). */
+    private void noteSourceObservation(int srcCount, long nowMs) {
+        if (coord == null) {
+            return;
+        }
+        if (rule.sourceSurplus(srcCount) <= 0) {
+            coord.markSourceDry(nowMs);
+        } else {
+            coord.clearSourceDry();
+        }
+    }
+
+    private void releaseClaim() {
+        if (coord != null && claimId != null) {
+            coord.ledger().release(claimId);
+        }
+        claimId = null;
+    }
+
+    /**
+     * Reserves the deficit with the shared ledger. Returns false (after parking the session) when live peers already
+     * have all of it in flight, so no order is started.
+     */
+    private boolean startOrderIfNeeded(int destCount, int liveInvCount, long nowMs) {
         int def = rule.deficit(destCount);
+        if (coord != null && claimId == null) {
+            CourierClaimLedger.Grant g = coord.claim(def, nowMs);
+            if (g.isEmpty()) {
+                metrics.recordPeerCovered();
+                nextCheckMs = nextPeerRecheck(nowMs);
+                if (activeOrder && carriedForOrder > 0) {
+                    phase = Phase.RETURN_SURPLUS;
+                    lastReport = "peers cover '" + rule.destinationName() + "' (" + g.othersInFlight()
+                            + " in flight); returning " + carriedForOrder + " carried to '" + rule.sourceName() + "'";
+                } else {
+                    clearOrder(liveInvCount);
+                    phase = Phase.IDLE_MONITORING;
+                    lastReport = "'" + rule.destinationName() + "' has " + destCount + " (<" + rule.triggerBelow()
+                            + ") but " + g.othersInFlight() + " are already in flight from peer couriers";
+                }
+                persist();
+                return false;
+            }
+            claimId = g.claimId();
+            def = g.granted();
+            if (activeOrder && carriedForOrder > 0) {
+                coord.ledger().recordCrafted(claimId, carriedForOrder, nowMs); // adopt items already in hand
+            }
+        }
+        startOrderBookkeeping(def, liveInvCount);
+        return true;
+    }
+
+    private void startOrderBookkeeping(int def, int liveInvCount) {
         if (!activeOrder) {
             orderId++;
             activeOrder = true;
@@ -730,6 +1142,10 @@ public final class ReplenishmentSession {
     }
 
     private void clearOrder(int liveInvCount) {
+        releaseClaim();
+        acquireRequest = 0;
+        acquirePlanned = 0;
+        acquireMissingNote = "";
         activeOrder = false;
         baselinePersonalCount = Math.max(0, liveInvCount);
         carriedForOrder = 0;
@@ -749,6 +1165,9 @@ public final class ReplenishmentSession {
     }
 
     private void persist() {
+        if (coord != null && claimId != null) {
+            coord.ledger().touchProgress(claimId, clockMs);
+        }
         if (journalStore == null) {
             return;
         }
@@ -770,6 +1189,8 @@ public final class ReplenishmentSession {
                 consecutiveShortages,
                 consecutiveFailures,
                 lastReport,
-                metrics.snapshot()));
+                metrics.snapshot(),
+                acquiredTotal,
+                acquireRequest));
     }
 }

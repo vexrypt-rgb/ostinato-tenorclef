@@ -20,7 +20,14 @@ public final class ReplenishmentMetrics {
             int completedRefills,
             int shortageReports,
             int interruptRecoveries,
-            int failedAttempts) {
+            int failedAttempts,
+            int craftOperations,
+            int itemsCrafted,
+            int peerCovered,
+            int duplicateTravel,
+            int staleClaimsExpired,
+            int acquisitionShortages,
+            int sourceTripsSkipped) {
 
         public int totalChestOpens() {
             return destOpens + sourceOpens;
@@ -37,7 +44,13 @@ public final class ReplenishmentMetrics {
                     + " unnecessaryOpens=" + unnecessaryChestOpens
                     + " shortages=" + shortageReports
                     + " recoveries=" + interruptRecoveries
-                    + " failures=" + failedAttempts;
+                    + " failures=" + failedAttempts
+                    + " crafts=" + craftOperations + "(" + itemsCrafted + ")"
+                    + " peerCovered=" + peerCovered
+                    + " dupTravel=" + duplicateTravel
+                    + " staleClaims=" + staleClaimsExpired
+                    + " inputShortages=" + acquisitionShortages
+                    + " skippedSourceTrips=" + sourceTripsSkipped;
         }
     }
 
@@ -56,6 +69,13 @@ public final class ReplenishmentMetrics {
     private int shortageReports;
     private int interruptRecoveries;
     private int failedAttempts;
+    private int craftOperations;
+    private int itemsCrafted;
+    private int peerCovered;
+    private int duplicateTravel;
+    private int staleClaimsExpired;
+    private int acquisitionShortages;
+    private int sourceTripsSkipped;
 
     public void recordDestCheck() {
         destChecks++;
@@ -109,6 +129,36 @@ public final class ReplenishmentMetrics {
         failedAttempts++;
     }
 
+    /** One crafting/acquisition run that produced {@code produced} items. */
+    public void recordCraft(int produced) {
+        craftOperations++;
+        itemsCrafted += Math.max(0, produced);
+    }
+
+    /** A peer courier's in-flight reservation already covers (part of) the deficit, so no order was started. */
+    public void recordPeerCovered() {
+        peerCovered++;
+    }
+
+    /** A trip made for an order that a peer's reservation made unnecessary before anything moved. */
+    public void recordDuplicateTravel() {
+        duplicateTravel++;
+    }
+
+    public void recordStaleClaimsExpired(int n) {
+        staleClaimsExpired += Math.max(0, n);
+    }
+
+    /** Crafting/acquisition inputs were missing; exact items were reported. */
+    public void recordAcquisitionShortage() {
+        acquisitionShortages++;
+    }
+
+    /** A walk to the source chest avoided because a peer had just observed it at its reserve. */
+    public void recordSourceTripSkipped() {
+        sourceTripsSkipped++;
+    }
+
     public void restoreFrom(Snapshot s) {
         if (s == null) return;
         this.destChecks = s.destChecks();
@@ -126,6 +176,13 @@ public final class ReplenishmentMetrics {
         this.shortageReports = s.shortageReports();
         this.interruptRecoveries = s.interruptRecoveries();
         this.failedAttempts = s.failedAttempts();
+        this.craftOperations = s.craftOperations();
+        this.itemsCrafted = s.itemsCrafted();
+        this.peerCovered = s.peerCovered();
+        this.duplicateTravel = s.duplicateTravel();
+        this.staleClaimsExpired = s.staleClaimsExpired();
+        this.acquisitionShortages = s.acquisitionShortages();
+        this.sourceTripsSkipped = s.sourceTripsSkipped();
     }
 
     public Snapshot snapshot() {
@@ -144,7 +201,14 @@ public final class ReplenishmentMetrics {
                 completedRefills,
                 shortageReports,
                 interruptRecoveries,
-                failedAttempts);
+                failedAttempts,
+                craftOperations,
+                itemsCrafted,
+                peerCovered,
+                duplicateTravel,
+                staleClaimsExpired,
+                acquisitionShortages,
+                sourceTripsSkipped);
     }
 
     public String summary() {

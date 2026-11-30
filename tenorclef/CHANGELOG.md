@@ -1,4 +1,45 @@
-# Unreleased
+# TenorClef 0.30.0
+
+Pairs with Ostinato v1.30.0 (26.3). Also new since 0.29.0 and documented in the commits and notes of the monorepo: villager
+trading (multi-merchant acquisition), `@breed`, `@teach`/`@demo`, `@shop`, `@road` and `@spawnproof`.
+
+- **`@brew` recipe graph and `@potionkit` combat-kit restocking** (26.3): `@brew` now brews any standard 26.3 potion,
+  not just ordinary Healing: extended (redstone), strong (glowstone), corrupted (fermented spider eye), splash (gunpowder)
+  and lingering (dragon's breath), e.g. `@brew splash healing II 3 + extended fire_resistance 3`. Recipes are data, not
+  code: `brewing_recipes_26.3.tsv` is generated from the game's own `data/minecraft/recipe/brewing/*.json` (279 recipes), and
+  the live fixture proves it equals the running game's recipe manager for every (bottle, reagent) pair. A request is
+  validated against that graph before anything starts, so "extended and strong together", an extended Healing, a strong
+  Fire Resistance, or a Luck potion is rejected naming the rule, with no ingredient touched. Every stage is read back
+  from the stand (`StageVerifier`): the timer ending is not success, each bottle must be exactly the form and potion type
+  the recipe promised. Resume reads progress from what is held, so a stand left at any intermediate stage (or bottles in the
+  inventory at a later stage) is finished without paying for a completed stage again; an occupied or foreign stand is
+  refused with the slot and potion named. The supply count and the live policy share one batching rule, so what is fetched
+  up front is exactly what gets loaded, and a missing modifier ingredient is reported (`glowstone_dust x1`) before the first
+  click. Dragon's breath leaves a glass bottle in the ingredient slot; it is collected.
+  `@potionkit add <potion> below=<n> target=<m>` configures the potions a combat kit carries (stored in
+  `~/.tenorclef/combat-potion-kit.properties`, override `-Dtenorclef.kit.file`); `@potionkit stock` brews only the
+  missing batch of potions that fell below their threshold, up to their target, and stops; `@potionkit watch` keeps checking.
+  Ostinato's combat process throws splash and lingering potions from anywhere in the inventory, so holding them is
+  "stocked". Live fixture: `@test potion_brew_v2_fixture_exit` (cases A-I, report in
+  `versions/26.3/run/potion-brewing-v2-fixture-report.txt`; `-Dtenorclef.brewV2.only=A,B` picks cases).
+  Not covered: obtaining raw materials or filling bottles (supplies must be in the inventory or a nearby chest/barrel/shulker).
+
+- **`@replenish ... craft=<cap>`, multi-courier worksite replenishment** (26.3): several couriers may run the same
+  rule (or rules sharing a home chest). They share a claim ledger (`CourierClaimLedger`, default
+  `~/.tenorclef/courier-claims.txt`, override `-Dtenorclef.courier.ledger=<file>`), so the deficit is fetched once,
+  nothing is delivered twice and the source reserve is never promised twice. A courier that stops heartbeating or stops
+  making progress loses its reservation after 15 s / 90 s and a peer covers the freshly verified deficit. When the home
+  chest cannot cover the deficit above its reserve, `craft=<cap>` lets the courier craft only the shortfall through the
+  normal catalogue crafting path from inventory plus dropped items in reach (never from the source or destination
+  chest); the cap is a lifetime budget for the rule. Missing inputs are reported exactly (`missing 13 coal, 14 stick`)
+  and the courier backs off. Cost metrics add crafts, peer-covered orders, duplicate travel and stale claims expired.
+  A courier that finds the home chest at its reserve publishes that to the ledger for 20 s; a peer then skips the walk
+  there (a courier that may craft goes straight to crafting, one that may not stands down), so only one courier makes
+  the empty trip. A courier never trusts its own old observation to skip its own re-check after a backoff.
+  The replenishment journal is now per courier (`replenish-journal-<player>.properties`), so clients sharing a game
+  directory cannot restore each other's in-transit order. Live fixtures: `@test worksite_replenish_v2_fixture_exit`
+  (real client plus a scripted peer) and `worksite_replenish_duo_leader_exit` / `worksite_replenish_duo_worker` (two real
+  clients over LAN, including killing the worker process mid-transit; see `WorksiteReplenishmentDuoFixture`).
 
 - **`@swarm survey`** (26.3): scouts that joined a leader survey a marked area. The area is cut into bounded regions handed out
   through the normal swarm assignment path; each scout reports the chunks its own client loaded in the survey's dimension; the
@@ -6,6 +47,9 @@
   disconnects or stalls loses its claim and only the unfinished remainder is reassigned; ground nobody can see is marked
   unreachable with a reason after bounded retries. See [SWARM_SURVEY_NOTES.md](../SWARM_SURVEY_NOTES.md). Verified in
   simulation and unit tests only; not yet run on a live client.
+
+- **Brewing follow-ups**: opt-in acquisition of raw materials, kit watch and PvP restock, and held-potion conversion tests.
+  Bottle filling is not yet live-verified.
 
 # TenorClef 0.29.0
 
