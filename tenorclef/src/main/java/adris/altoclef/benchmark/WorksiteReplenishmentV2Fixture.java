@@ -120,12 +120,12 @@ public final class WorksiteReplenishmentV2Fixture {
     //$$     boolean check(Audit audit, int minHome, ReplenishmentSession bot, ReplenishmentSession peer, long elapsedMs);
     //$$ }
     //$$
-    //$$ private static final int ARENA_X = 0;
-    //$$ private static final int ARENA_Y = 140;
-    //$$ private static final int ARENA_Z = 24;
-    //$$ private static final BlockPos HOME_POS = new BlockPos(ARENA_X - 5, ARENA_Y, ARENA_Z);
-    //$$ private static final BlockPos QUARRY_POS = new BlockPos(ARENA_X + 6, ARENA_Y, ARENA_Z);
-    //$$ private static final BlockPos QUARRY_B_POS = new BlockPos(ARENA_X + 6, ARENA_Y, ARENA_Z + 4);
+    //$$ static final int ARENA_X = 0;
+    //$$ static final int ARENA_Y = 140;
+    //$$ static final int ARENA_Z = 24;
+    //$$ static final BlockPos HOME_POS = new BlockPos(ARENA_X - 5, ARENA_Y, ARENA_Z);
+    //$$ static final BlockPos QUARRY_POS = new BlockPos(ARENA_X + 6, ARENA_Y, ARENA_Z);
+    //$$ static final BlockPos QUARRY_B_POS = new BlockPos(ARENA_X + 6, ARENA_Y, ARENA_Z + 4);
     //$$ private static final String RULE_CMD_NO_CRAFT = "@replenish torch from home to quarry below 32 target 64 reserve 16 interval=1";
     //$$ private static final String RULE_CMD_CRAFT = RULE_CMD_NO_CRAFT + " craft=64";
     //$$ private static final String PEER_ID = "scripted-peer";
@@ -235,7 +235,7 @@ public final class WorksiteReplenishmentV2Fixture {
     //$$         StorageHelper.closeScreen();
     //$$         botId.set(mod.getPlayer().getName().getString());
     //$$         try {
-    //$$             Files.deleteIfExists(mc.gameDirectory.toPath().resolve("altoclef").resolve(ReplenishWorksiteTask.JOURNAL_FILE_NAME));
+    //$$             Files.deleteIfExists(mc.gameDirectory.toPath().resolve("altoclef").resolve(ReplenishWorksiteTask.journalFileName(ReplenishWorksiteTask.currentCourierName())));
     //$$         } catch (Exception ignored) {
     //$$         }
     //$$         return null;
@@ -473,7 +473,7 @@ public final class WorksiteReplenishmentV2Fixture {
     //$$ /** Torches the scripted peer still holds (it vanished with them); counted in the conservation audit. */
     //$$ private static final java.util.concurrent.atomic.AtomicInteger PEER_CARRIED = new java.util.concurrent.atomic.AtomicInteger();
     //$$
-    //$$ private static void buildArena(MinecraftServer server) throws Exception {
+    //$$ static void buildArena(MinecraftServer server) throws Exception {
     //$$     server.submit(() -> {
     //$$         server.setDifficulty(Difficulty.PEACEFUL, true);
     //$$         ServerLevel level = server.overworld();
@@ -492,7 +492,7 @@ public final class WorksiteReplenishmentV2Fixture {
     //$$     }).get();
     //$$ }
     //$$
-    //$$ private static void fillChest(ServerLevel level, BlockPos pos, int[] torchStacks) {
+    //$$ static void fillChest(ServerLevel level, BlockPos pos, int[] torchStacks) {
     //$$     BlockEntity be = level.getBlockEntity(pos);
     //$$     if (!(be instanceof ChestBlockEntity chest)) {
     //$$         throw new IllegalStateException("Expected ChestBlockEntity at " + pos);
@@ -506,7 +506,7 @@ public final class WorksiteReplenishmentV2Fixture {
     //$$     chest.setChanged();
     //$$ }
     //$$
-    //$$ private static int countChestTorches(ServerLevel level, BlockPos pos) {
+    //$$ static int countChestTorches(ServerLevel level, BlockPos pos) {
     //$$     BlockEntity be = level.getBlockEntity(pos);
     //$$     if (!(be instanceof ChestBlockEntity chest)) {
     //$$         return -1;

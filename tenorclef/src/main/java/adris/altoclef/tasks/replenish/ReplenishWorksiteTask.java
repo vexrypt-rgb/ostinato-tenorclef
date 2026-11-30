@@ -56,7 +56,30 @@ import java.util.Optional;
  */
 public final class ReplenishWorksiteTask extends Task {
 
+    /** Legacy single-courier journal name; journals are now per courier (see {@link #journalFileName}). */
     public static final String JOURNAL_FILE_NAME = "replenish-journal.properties";
+
+    /**
+     * Journal file for one courier. Several clients may share one game directory, and a single shared journal would let
+     * one courier restore another's in-transit order after a restart.
+     */
+    public static String journalFileName(String courier) {
+        String safe = courier == null ? "" : courier.replaceAll("[^A-Za-z0-9_.-]", "_");
+        return safe.isEmpty() ? JOURNAL_FILE_NAME : "replenish-journal-" + safe + ".properties";
+    }
+
+    /** This client's player name, used as courier id and journal key. */
+    public static String currentCourierName() {
+        try {
+            AltoClef mod = AltoClef.getInstance();
+            if (mod != null && mod.getPlayer() != null) {
+                return mod.getPlayer().getName().getString();
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to the generic id
+        }
+        return "courier";
+    }
     private static final int SCREEN_SYNC_TICKS = 3;
     private static final int CLICK_COOLDOWN_TICKS = 2;
     private static final int MAX_STALLED_CLICKS = 8;
@@ -109,7 +132,7 @@ public final class ReplenishWorksiteTask extends Task {
                                  BlockPos destinationPos,
                                  Dimension dimension) {
         this(rule, sourcePos, destinationPos, dimension,
-                new ReplenishmentJournal.FileStore(GameFiles.dir().resolve(JOURNAL_FILE_NAME)));
+                new ReplenishmentJournal.FileStore(GameFiles.dir().resolve(journalFileName(currentCourierName()))));
     }
 
     public ReplenishWorksiteTask(ReplenishmentRule rule,
@@ -133,15 +156,7 @@ public final class ReplenishWorksiteTask extends Task {
 
     /** Courier id = this client's player name, so several clients sharing one ledger file stay distinguishable. */
     private static CourierCoordination buildCoordination(ReplenishmentRule rule, BlockPos src, BlockPos dst, Dimension dim) {
-        String courier = "courier";
-        try {
-            AltoClef mod = AltoClef.getInstance();
-            if (mod != null && mod.getPlayer() != null) {
-                courier = mod.getPlayer().getName().getString();
-            }
-        } catch (RuntimeException ignored) {
-            // fall back to the generic id
-        }
+        String courier = currentCourierName();
         return new CourierCoordination(CourierCoordination.sharedLedger(), courier, rule.itemId(),
                 chestKeyFor(dim, src), chestKeyFor(dim, dst));
     }

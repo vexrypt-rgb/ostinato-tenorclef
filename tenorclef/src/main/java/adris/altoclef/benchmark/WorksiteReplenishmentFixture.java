@@ -380,7 +380,7 @@ public final class WorksiteReplenishmentFixture {
     //$$         mod.cancelUserTask();
     //$$         StorageHelper.closeScreen();
     //$$         try {
-    //$$             Files.deleteIfExists(mc.gameDirectory.toPath().resolve("altoclef").resolve(ReplenishWorksiteTask.JOURNAL_FILE_NAME));
+    //$$             Files.deleteIfExists(mc.gameDirectory.toPath().resolve("altoclef").resolve(ReplenishWorksiteTask.journalFileName(ReplenishWorksiteTask.currentCourierName())));
     //$$         } catch (Exception ignored) {
     //$$         }
     //$$         return null;
