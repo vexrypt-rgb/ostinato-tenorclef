@@ -555,8 +555,22 @@ Result after the fixes (`live4`, 20 rounds, Easy, mobs off): 20 kills between th
 `check_packets.py`: no violations for either bot (largest look step 31.95 degrees, every step on the mouse grid, every Attack followed by
 its Punch before the move packet, ClientTickEnd on every tick); no movement warning on the server during the run. One "moved too quickly"
 did appear earlier, at `live3`'s login (11:47:04), before any fight: the server re-sent the spawn teleport and the bot's log shows no
-movement packet before it. Not reproduced in `live4`'s two logins; open, to be tested with repeated logins.
+movement packet before it. Repeated logins (`logins/`, 5 launches x 4 bots) reproduce it 1 time in 20 (Log3, run 2: two spawn
+teleports in the same tick, no movement packet between them). Cause, from the decompiled 26.3 server: `handleAcceptTeleportPacket` treats the
+accept itself as a move (`handlePlayerPositionChange`), measured from `firstGoodX/Y/Z`, which the connection's tick sets; an accept that
+lands before the connection's first tick is measured from (0, 0, 0) to the spawn, "moved too quickly", and the server teleports again. The bot
+answers teleports on the network thread within microseconds; vanilla answers on its main thread at the next frame, so its window is narrower
+but not closed (a localhost vanilla client can land there too). A faithful fix is a design change: handle inbound play packets on the bot's own
+thread at the start of its tick, as vanilla's packet processor does, pings included (moving only teleports would reorder pongs and accepts,
+which Grim's transaction checks read). Not made without a decision (section 13).
 
 Not changed, noted: the bot asks to respawn as soon as it dies (a player clicking Respawn at once); `AcceptTeleportation` is not followed by a
 `PosRot` (26.3 `handleMovePlayer` sends none, contrary to older versions).
+
+## 13. Open decisions
+
+1. **Inbound packets on the bot's tick thread (vanilla's model).** Today the headless bot handles play packets on the network thread and
+   answers pings and teleports there. Vanilla queues them for its main thread. Evidence for the change: the 1-in-20 login correction
+   above. Risk: it touches the ping/pong ordering that earlier Grim TransactionOrder and Post fixes were built on, so it needs its own
+   anticheat run. Default if no answer: leave as is and count the login correction as a known, explained server warning.
 

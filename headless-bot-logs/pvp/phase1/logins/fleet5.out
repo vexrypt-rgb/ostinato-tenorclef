@@ -1,0 +1,208 @@
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=43783 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+using version number: 1.31.0
+using version number: 1.31.0
+ostinato-native: built linux-x86_64
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=43783 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.joml.MemUtil$MemUtilUnsafe (file:/root/.gradle/caches/modules-2/files-2.1/org.joml/joml/1.10.9/438e036486bad66b189bff385dd07dea4f74a146/joml-1.10.9.jar)
+WARNING: Please consider reporting this to the maintainers of class org.joml.MemUtil$MemUtilUnsafe
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[12:09:47] [main/INFO]: [STDOUT]: [multi] control endpoint listening on http://127.0.0.1:18085/ and ws://127.0.0.1:18085/ws
+[multi] starting 4 bots -> 127.0.0.1:25565 (configRoot=/home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase1/logins/config, accounts=generated, tickThreads=4, staggerMs=200, agent=baritone-only)
+[12:09:47] [main/INFO]: [STDOUT]: [HeadlessBot Log1] start login as Log1 to 127.0.0.1:25565
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] compression threshold 256
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] login finished: GameProfile[id=20c48b86-2a32-31e4-b424-115fd8a18756, name=Log1, properties={}]
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] entered configuration
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] enabled features: 1
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:worldgen/biome (67 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:chat_type (7 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:trim_pattern (18 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:trim_material (11 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:wolf_variant (9 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:pig_variant (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:pig_sound_variant (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:frog_variant (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:cat_variant (11 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:cat_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:cow_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:cow_variant (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:chicken_variant (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:painting_variant (51 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:dimension_type (4 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:damage_type (51 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:banner_pattern (43 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:enchantment (43 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:jukebox_song (22 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:instrument (8 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:test_environment (1 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:test_instance (1 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:dialog (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:world_clock (2 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:timeline (4 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:block_transformer (3 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] tags collected for 15 registries
+[12:09:48] [main/INFO]: [STDOUT]: [HeadlessBot Log2] start login as Log2 to 127.0.0.1:25565
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] rebuilt 127 registries from configuration
+[12:09:48] [main/INFO]: [STDOUT]: [HeadlessBot Log3] start login as Log3 to 127.0.0.1:25565
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] entered play
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] play login id=1654 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] compression threshold 256
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] login finished: GameProfile[id=73f439af-7b5b-3860-adfa-18351b2a9be8, name=Log3, properties={}]
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] entered configuration
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] spawn teleport id=1 -> (-4.5, -60.0, 2.5)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] enabled features: 1
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:worldgen/biome (67 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:chat_type (7 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:trim_pattern (18 entries)
+[12:09:48] [main/INFO]: [STDOUT]: [HeadlessBot Log4] start login as Log4 to 127.0.0.1:25565
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:trim_material (11 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:wolf_variant (9 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:pig_variant (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:pig_sound_variant (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:frog_variant (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:cat_variant (11 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:cat_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:cow_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:cow_variant (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:chicken_variant (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:painting_variant (51 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:dimension_type (4 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:damage_type (51 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:banner_pattern (43 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:enchantment (43 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:jukebox_song (22 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:instrument (8 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:test_environment (1 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:test_instance (1 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:dialog (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:world_clock (2 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:timeline (4 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:block_transformer (3 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] tags collected for 15 registries
+[12:09:48] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Log1] player loaded (35 chunks, no ChunkBatchFinished)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] compression threshold 256
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] login finished: GameProfile[id=033d3372-2a00-33cc-9d0a-c0719b79d5a1, name=Log2, properties={}]
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] compression threshold 256
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] login finished: GameProfile[id=5bd136e8-2530-3e91-8bfc-6535fe344b86, name=Log4, properties={}]
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] entered configuration
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] enabled features: 1
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] entered configuration
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] enabled features: 1
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:worldgen/biome (67 entries)
+[12:09:48] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Log1] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(-4.500000000,-60.000000000,2.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(-4.500000000,-60.000000000,2.500000000) step=0/0)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:chat_type (7 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:trim_pattern (18 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:trim_material (11 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:wolf_variant (9 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:pig_variant (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:pig_sound_variant (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:frog_variant (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:cat_variant (11 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:cat_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:cow_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:cow_variant (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:chicken_variant (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:painting_variant (51 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:dimension_type (4 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:damage_type (51 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:banner_pattern (43 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:enchantment (43 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:jukebox_song (22 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:instrument (8 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:test_environment (1 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:test_instance (1 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:worldgen/biome (67 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:dialog (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:world_clock (2 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:timeline (4 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:block_transformer (3 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] tags collected for 15 registries
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:chat_type (7 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:trim_pattern (18 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:trim_material (11 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:wolf_variant (9 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:pig_variant (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:pig_sound_variant (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:frog_variant (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:cat_variant (11 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:cat_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:cow_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:cow_variant (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:chicken_variant (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:painting_variant (51 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:dimension_type (4 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:damage_type (51 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:banner_pattern (43 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:enchantment (43 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:jukebox_song (22 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:instrument (8 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:test_environment (1 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:test_instance (1 entries)
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] rebuilt 127 registries from configuration
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:dialog (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:world_clock (2 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:timeline (4 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:block_transformer (3 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] tags collected for 15 registries
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] entered play
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] play login id=1655 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:09:48] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] spawn teleport id=1 -> (-3.5, -60.0, -5.5)
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] chat: Log3 joined the game
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] rebuilt 127 registries from configuration
+[12:09:48] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] entered play
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] rebuilt 127 registries from configuration
+[12:09:48] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] entered play
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] chat: Log4 joined the game
+[12:09:48] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Log1] chat: Log2 joined the game
+[12:09:49] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] chat: Log4 joined the game
+[12:09:49] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] play login id=1657 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:09:49] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] play login id=1656 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:09:49] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Log3] chat: Log2 joined the game
+[12:09:49] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] spawn teleport id=1 -> (-7.5, -60.0, -7.5)
+[12:09:49] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Log2] spawn teleport id=1 -> (8.5, -60.0, -4.5)
+[12:09:49] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Log4] chat: Log2 joined the game
+[12:09:49] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Log1] pathing host attached at -4.5,-60.0,2.5
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log2] player loaded (137 chunks, no ChunkBatchFinished)
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log2] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(8.500000000,-60.000000000,-4.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(8.500000000,-60.000000000,-4.500000000) step=0/0)
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log3] player loaded (213 chunks, no ChunkBatchFinished)
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log3] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(-3.500000000,-60.000000000,-5.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(-3.500000000,-60.000000000,-5.500000000) step=0/0)
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log4] player loaded (137 chunks, no ChunkBatchFinished)
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log4] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(-7.500000000,-60.000000000,-7.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(-7.500000000,-60.000000000,-7.500000000) step=0/0)
+[12:09:49] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Log2] pathing host attached at 8.5,-60.0,-4.5
+[12:09:49] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Log3] pathing host attached at -3.5,-60.0,-5.5
+[12:09:49] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log4] pathing host attached at -7.5,-60.0,-7.5
+[12:09:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Log3] tick 200 pos=-3.5,-60.0,-5.5 chunks=213 corrections=0
+[12:09:58] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Log1] tick 200 pos=-4.5,-60.0,2.5 chunks=213 corrections=0
+[12:09:58] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Log2] tick 200 pos=8.5,-60.0,-4.5 chunks=213 corrections=0
+[12:09:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Log4] tick 200 pos=-7.5,-60.0,-7.5 chunks=213 corrections=0
+[12:10:04] [main/INFO]: [STDOUT]: [HeadlessBot Log4] disconnected: fleet shutdown
+[12:10:04] [main/INFO]: [STDOUT]: [HeadlessBot Log1] disconnected: fleet shutdown
+[12:10:04] [main/INFO]: [STDOUT]: [HeadlessBot Log2] disconnected: fleet shutdown
+[12:10:04] [main/INFO]: [STDOUT]: [HeadlessBot Log3] disconnected: fleet shutdown
+[multi] done ticks=316 overruns=2 avgTickWorkMs=2.164 maxDriftMs=41.537 errors=0 connectedBots=0
