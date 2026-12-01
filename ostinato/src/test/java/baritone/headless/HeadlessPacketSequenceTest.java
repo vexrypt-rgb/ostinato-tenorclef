@@ -157,8 +157,12 @@ public class HeadlessPacketSequenceTest {
 
         server.deliver(new ClientboundChunkBatchFinishedPacket(5));
         assertEquals(1, server.count(ServerboundChunkBatchReceivedPacket.class));
+        // Ostinato: vanilla answers the batch in the handler, but PlayerLoaded comes from ClientPacketListener.tick on
+        // the next client tick, and a new LocalPlayer (lastSentInput = Input.EMPTY) sends no PlayerInput for idle keys.
+        assertEquals(0, server.count(ServerboundPlayerLoadedPacket.class));
+        bot.tick();
         assertEquals(1, server.count(ServerboundPlayerLoadedPacket.class));
-        assertEquals(1, server.count(ServerboundPlayerInputPacket.class));
+        assertEquals(0, server.count(ServerboundPlayerInputPacket.class));
         assertEquals(64.0f, server.first(ServerboundChunkBatchReceivedPacket.class).desiredChunksPerTick(), 1e-6f);
 
         // A second spawn teleport is a server correction, not a respawn.

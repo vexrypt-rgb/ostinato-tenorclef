@@ -1,0 +1,32 @@
+> clear Pvp1
+No items were found on player Pvp1
+> item replace entity Pvp1 hotbar.0 with diamond_sword
+Replaced 1 slot(s) on Pvp1 with [Diamond Sword]
+> item replace entity Pvp1 armor.head with iron_helmet
+Replaced 1 slot(s) on Pvp1 with [Iron Helmet]
+> item replace entity Pvp1 armor.chest with iron_chestplate
+Replaced 1 slot(s) on Pvp1 with [Iron Chestplate]
+> item replace entity Pvp1 armor.legs with iron_leggings
+Replaced 1 slot(s) on Pvp1 with [Iron Leggings]
+> item replace entity Pvp1 armor.feet with iron_boots
+Replaced 1 slot(s) on Pvp1 with [Iron Boots]
+> effect clear Pvp1
+Target has no effects to remove
+> clear Pvp2
+No items were found on player Pvp2
+> item replace entity Pvp2 hotbar.0 with diamond_sword
+Replaced 1 slot(s) on Pvp2 with [Diamond Sword]
+> item replace entity Pvp2 armor.head with iron_helmet
+Replaced 1 slot(s) on Pvp2 with [Iron Helmet]
+> item replace entity Pvp2 armor.chest with iron_chestplate
+Replaced 1 slot(s) on Pvp2 with [Iron Chestplate]
+> item replace entity Pvp2 armor.legs with iron_leggings
+Replaced 1 slot(s) on Pvp2 with [Iron Leggings]
+> item replace entity Pvp2 armor.feet with iron_boots
+Replaced 1 slot(s) on Pvp2 with [Iron Boots]
+> effect clear Pvp2
+Target has no effects to remove
+> tp Pvp1 0.5 -60 0.5 0 0
+Teleported Pvp1 to 0.500000, -60.000000, 0.500000
+> tp Pvp2 0.5 -60 6.5 180 0
+Teleported Pvp2 to 0.500000, -60.000000, 6.500000

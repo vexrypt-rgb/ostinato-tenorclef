@@ -34,6 +34,10 @@ public final class HeadlessLookBehavior implements ILookBehavior {
      * calls in the same tick (e.g., TenorClef agent + Baritone executor) cannot exceed 32 deg/tick.
      */
     public void beginTick(float baseYaw, float basePitch) {
+        // Ostinato: a new client tick; "updated" says the agent moved the look in this one. Left set, a fight (which
+        // never consumes it) made the live driver restore the previous tick's look over the synced one every tick,
+        // and so over a server teleport's rotation: the first look after a respawn jumped back 38.85 degrees.
+        this.updated = false;
         this.tickBaseYaw = Float.isNaN(baseYaw) ? player.getYRot() : Mth.wrapDegrees(baseYaw);
         this.tickBasePitch = Float.isNaN(basePitch) ? player.getXRot() : Mth.clamp(basePitch, -90f, 90f);
     }

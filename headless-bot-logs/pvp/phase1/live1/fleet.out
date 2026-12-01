@@ -1,0 +1,328 @@
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=43783 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+> Task :buildSrc:compileJava UP-TO-DATE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:processResources NO-SOURCE
+> Task :buildSrc:classes UP-TO-DATE
+> Task :buildSrc:jar UP-TO-DATE
+
+> Configure project :
+[Unimined] Plugin Version: 1.4.2-8e518a3-SNAPSHOT
+using version number: 1.31.0
+[Unimined] Plugin Version: 1.4.2-8e518a3-SNAPSHOT
+using version number: 1.31.0
+[Unimined/Minecraft ::main] Applying minecraft config for source set 'main'
+[Unimined/MinecraftDownloader] retrieving version metadata
+[Unimined/Minecraft ::main] Applying NoTransformMinecraftTransformer
+[Unimined/Minecraft ::main] Applying run configs
+
+> Configure project :fabric
+[Unimined/Minecraft :fabric:main] Applying minecraft config for source set 'main'
+[Unimined/MinecraftDownloader] retrieving version metadata
+[Unimined/Minecraft :fabric:main] Applying OfficialFabricMinecraftTransformer
+[Unimined/Minecraft :fabric:main] Applying run configs
+
+> Task :compileApiJava UP-TO-DATE
+> Task :processApiResources NO-SOURCE
+> Task :apiClasses UP-TO-DATE
+> Task :compileSchematica_apiJava UP-TO-DATE
+> Task :processSchematica_apiResources NO-SOURCE
+> Task :schematica_apiClasses UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+
+> Task :nativeHost
+ostinato-native: built linux-x86_64
+
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileHeadlessJava UP-TO-DATE
+> Task :processHeadlessResources NO-SOURCE
+> Task :headlessClasses UP-TO-DATE
+
+> Task :runHeadlessMulti
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=43783 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.joml.MemUtil$MemUtilUnsafe (file:/root/.gradle/caches/modules-2/files-2.1/org.joml/joml/1.10.9/438e036486bad66b189bff385dd07dea4f74a146/joml-1.10.9.jar)
+WARNING: Please consider reporting this to the maintainers of class org.joml.MemUtil$MemUtilUnsafe
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[11:34:37] [main/INFO]: [STDOUT]: [multi] control endpoint listening on http://127.0.0.1:18085/ and ws://127.0.0.1:18085/ws
+[multi] starting 2 bots -> 127.0.0.1:25565 (configRoot=/home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase1/live1/config, accounts=generated, tickThreads=4, staggerMs=200, agent=baritone-only)
+[11:34:37] [main/INFO]: [STDOUT]: [HeadlessBot Pvp1] start login as Pvp1 to 127.0.0.1:25565
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] compression threshold 256
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] login finished: GameProfile[id=36e7e99d-77be-3336-a1e1-2049ed6b1d73, name=Pvp1, properties={}]
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] entered configuration
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] enabled features: 1
+[11:34:37] [main/INFO]: [STDOUT]: [HeadlessBot Pvp2] start login as Pvp2 to 127.0.0.1:25565
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:worldgen/biome (67 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:chat_type (7 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:trim_pattern (18 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:trim_material (11 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:wolf_variant (9 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:wolf_sound_variant (7 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:pig_variant (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:pig_sound_variant (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:frog_variant (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:cat_variant (11 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:cat_sound_variant (2 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:cow_sound_variant (2 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:cow_variant (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:chicken_sound_variant (2 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:chicken_variant (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:painting_variant (51 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:dimension_type (4 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:damage_type (51 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:banner_pattern (43 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:enchantment (43 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:jukebox_song (22 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:instrument (8 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:test_environment (1 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:test_instance (1 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:dialog (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:world_clock (2 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:timeline (4 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:decorated_pot_pattern (23 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:block_transformer (3 entries)
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] compression threshold 256
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] login finished: GameProfile[id=d0ce46d4-4616-39e7-bd27-730ef85a713e, name=Pvp2, properties={}]
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] entered configuration
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] enabled features: 1
+[11:34:37] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] tags collected for 15 registries
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:worldgen/biome (67 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:chat_type (7 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:trim_pattern (18 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:trim_material (11 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:wolf_variant (9 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:wolf_sound_variant (7 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:pig_variant (3 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:pig_sound_variant (3 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:frog_variant (3 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:cat_variant (11 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:cat_sound_variant (2 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:cow_sound_variant (2 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:cow_variant (3 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:chicken_sound_variant (2 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:chicken_variant (3 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:painting_variant (51 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:dimension_type (4 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:damage_type (51 entries)
+[11:34:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:banner_pattern (43 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:enchantment (43 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:jukebox_song (22 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:instrument (8 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:test_environment (1 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:test_instance (1 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:dialog (3 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:world_clock (2 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:timeline (4 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:decorated_pot_pattern (23 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:block_transformer (3 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] tags collected for 15 registries
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] rebuilt 127 registries from configuration
+[11:34:38] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] rebuilt 127 registries from configuration
+[11:34:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] entered play
+[11:34:38] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] entered play
+[11:34:39] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] play login id=1 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[11:34:39] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] play login id=2 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[11:34:39] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] spawn teleport id=1 -> (-6.5, -60.0, -9.5)
+[11:34:39] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] spawn teleport id=1 -> (9.5, -60.0, 4.5)
+[11:34:39] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp2 joined the game
+[11:34:39] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] player loaded (9 chunks in first batch)
+[11:34:39] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] player loaded (9 chunks in first batch)
+[11:34:39] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing host attached at -6.5,-60.0,-9.5
+[11:34:39] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing host attached at 9.5,-60.0,4.5
+[11:34:39] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp1] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(-6.500000000,-60.000000000,-9.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(-6.500000000,-60.000000000,-9.500000000) step=0/0)
+[11:34:39] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Pvp2] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(9.500000000,-60.000000000,4.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(9.500000000,-60.000000000,4.500000000) step=0/0)
+[11:34:48] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 200 pos=9.5,-60.0,4.5 chunks=213 corrections=0
+[11:34:48] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 200 pos=-6.5,-60.0,-9.5 chunks=213 corrections=0
+[11:34:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 400 pos=9.5,-60.0,4.5 chunks=213 corrections=0
+[11:34:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 400 pos=-6.5,-60.0,-9.5 chunks=213 corrections=0
+[11:34:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp1 has made the advancement [Suit Up]
+[11:34:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp1 has made the advancement [Suit Up]
+[11:34:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp2 has made the advancement [Suit Up]
+[11:34:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp2 has made the advancement [Suit Up]
+[11:34:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] correction teleport #1 id=2 -> (0.5, -60.0, 0.5)
+[11:34:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] correction teleport #1 id=2 -> (0.5, -60.0, 6.5)
+[11:34:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chunk center 0,0 radius=6 dropped=47 remain=166
+[11:35:00] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp1] pvp Pvp2
+[11:35:00] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Pvp2] pvp Pvp1
+[11:35:00] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp Pvp2
+[11:35:00] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp Pvp1
+[11:35:01] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.05731550997985713, -0.30153207593236897, 0.3531099310260637)
+[11:35:01] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.0686687419886467, -0.30153207593236897, -0.351278764573033)
+[11:35:02] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.07416224134773852, -0.1523530488921443, 0.39309039858389805)
+[11:35:02] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.07416224134773852, -0.1523530488921443, -0.39309039858389794)
+[11:35:02] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -1,0 radius=6 dropped=46 remain=167
+[11:35:02] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center 0,0 radius=6 dropped=26 remain=156
+[11:35:02] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.12921931270219134, -0.30153207593236897, 0.6661173167307575)
+[11:35:02] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.1306842458646158, -0.30153207593236897, -0.6745406824146982)
+[11:35:02] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -1,0 radius=6 dropped=15 remain=156
+[11:35:03] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center 0,0 radius=6 dropped=15 remain=156
+[11:35:03] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] died: Pvp1 was slain by Pvp2; respawn requested
+[11:35:03] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp1 was slain by Pvp2
+[11:35:03] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp1 was slain by Pvp2
+[11:35:03] [headless-tick-worker-2/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase1/live1/fights/Pvp1/fight-20261201-113500-Pvp1-1-Pvp2.log.gz (lost, 64 ticks)
+[11:35:03] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing cancelled
+[11:35:03] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.11041933711774399, -0.1523530488921443, -0.31911127388146254)
+[11:35:03] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] respawn into minecraft:overworld
+[11:35:03] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] correction teleport #2 id=3 -> (-5.5, -60.0, 0.5)
+[11:35:03] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] player loaded (64 chunks in first batch)
+[11:35:03] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing cancelled
+[11:35:04] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chunk center -1,-1 radius=6 dropped=46 remain=167
+[11:35:04] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -1,0 radius=6 dropped=15 remain=156
+[11:35:08] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 600 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:35:08] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 600 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:35:18] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 800 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:35:18] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 800 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:35:28] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 1000 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:35:28] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 1000 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:35:38] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 1200 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:35:38] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 1200 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:35:48] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 1400 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:35:48] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 1400 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:35:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 1600 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:35:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 1600 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:36:08] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 1800 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:36:08] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 1800 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:36:18] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 2000 pos=-5.170003646787515,-60.0,-0.45368763659197164 chunks=182 corrections=2
+[11:36:18] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 2000 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:36:20] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.39394494292864546, 0.36080083012879194, 0.06940120856985899)
+[11:36:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.3938228651651101, 0.36080083012879194, 0.0700726362693036)
+[11:36:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chunk center -1,0 radius=6 dropped=26 remain=156
+[11:36:22] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.39370078740157477, 0.36080083012879194, 0.07086614173228356)
+[11:36:23] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chunk center 0,0 radius=6 dropped=25 remain=146
+[11:36:23] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.3935787096380394, 0.36080083012879194, 0.07129341390465727)
+[11:36:23] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] TakeItemEntity itemId=81 playerId=1 amount=1
+[11:36:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.39351767075627175, 0.36080083012879194, 0.07172068607703097)
+[11:36:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] TakeItemEntity itemId=85 playerId=1 amount=1
+[11:36:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.4394799487273393, 0.36080083012879194, 0.08014405176097172)
+[11:36:27] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.3934566318745041, 0.36080083012879194, 0.07202588048586955)
+[11:36:28] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 2200 pos=8.560705328207526,-60.0,2.023628379820365 chunks=161 corrections=2
+[11:36:28] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 2200 pos=-0.31888936609541546,-60.0,4.686284352003081 chunks=171 corrections=1
+[11:36:28] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp1 was slain by Slime
+[11:36:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] died: Pvp1 was slain by Slime; respawn requested
+[11:36:28] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing cancelled
+[11:36:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp1 was slain by Slime
+[11:36:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] respawn into minecraft:overworld
+[11:36:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] correction teleport #3 id=4 -> (-7.5, -60.0, 10.5)
+[11:36:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] player loaded (64 chunks in first batch)
+[11:36:28] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing cancelled
+[11:36:33] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.39718000366233286, 0.42000854544344746, 0.047305133369956565)
+[11:36:34] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.341573582371971, 0.16474394189098462, -0.050296038576573276)
+[11:36:34] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPathing] A* start start=BetterBlockPos{x=-3,y=-59,z=4} goal=GoalRunAwayFrom[BlockPos{x=0, y=-59, z=2}] primaryMs=500 failureMs=2000 mayEscalate=true planAhead=false allowPlace=true hasThrowaway=false throwawayCount=0 sel=0 [0]1xminecraft:diamond_sword
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPathing] A* result type=SUCCESS_TO_GOAL timedOut=false pathLength=9 dest=BetterBlockPos{x=-17,y=-60,z=11} nodes=9 start=BetterBlockPos{x=-3,y=-59,z=4} goal=GoalRunAwayFrom[BlockPos{x=0, y=-59, z=2}] mayEscalate=true planAhead=false allowPlace=true hasThrowaway=false throwawayCount=0 sel=0 [0]1xminecraft:diamond_sword
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPathing] installed nodes=9 dest=BetterBlockPos{x=-17,y=-60,z=11} | MovementDownward BetterBlockPos{x=-3,y=-59,z=4}->BetterBlockPos{x=-3,y=-60,z=4} | MovementLine BetterBlockPos{x=-3,y=-60,z=4}->BetterBlockPos{x=-5,y=-60,z=5} | MovementLine BetterBlockPos{x=-5,y=-60,z=5}->BetterBlockPos{x=-7,y=-60,z=6} | MovementLine BetterBlockPos{x=-7,y=-60,z=6}->BetterBlockPos{x=-9,y=-60,z=7} | MovementLine BetterBlockPos{x=-9,y=-60,z=7}->BetterBlockPos{x=-11,y=-60,z=8} | MovementLine BetterBlockPos{x=-11,y=-60,z=8}->BetterBlockPos{x=-13,y=-60,z=9} | MovementLine BetterBlockPos{x=-13,y=-60,z=9}->BetterBlockPos{x=-15,y=-60,z=10} | MovementLine BetterBlockPos{x=-15,y=-60,z=10}->BetterBlockPos{x=-17,y=-60,z=11}
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [PathExecutor] movement status UNREACHABLE MovementDownward BetterBlockPos{x=-3,y=-59,z=4}->BetterBlockPos{x=-3,y=-60,z=4} player=BetterBlockPos{x=-4,y=-59,z=4}
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [PathExecutor] cancel feet=BetterBlockPos{x=-4,y=-59,z=4} pos=(-3.1244336235072723, -58.66449773402716, 4.390436263499112) pathPos=0/9 ticksOnCurrent=2 est=5.614724090637819 move=MovementDownward BetterBlockPos{x=-3,y=-59,z=4}->BetterBlockPos{x=-3,y=-60,z=4}
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPathing] segment end failed=true arrived=false finished=true feet=BetterBlockPos{x=-4,y=-59,z=4} goal=GoalRunAwayFrom[BlockPos{x=0, y=-59, z=2}]
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPathing] execution failed, replan 1/3 from BetterBlockPos{x=-4,y=-59,z=4}
+[11:36:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPathing] A* start start=BetterBlockPos{x=-4,y=-59,z=4} goal=GoalRunAwayFrom[BlockPos{x=0, y=-59, z=2}] primaryMs=4000 failureMs=5000 mayEscalate=true planAhead=true allowPlace=true hasThrowaway=false throwawayCount=0 sel=0 [0]1xminecraft:diamond_sword
+[11:36:34] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPathing] A* result type=SUCCESS_TO_GOAL timedOut=false pathLength=9 dest=BetterBlockPos{x=-18,y=-60,z=11} nodes=9 start=BetterBlockPos{x=-4,y=-59,z=4} goal=GoalRunAwayFrom[BlockPos{x=0, y=-59, z=2}] mayEscalate=true planAhead=true allowPlace=true hasThrowaway=false throwawayCount=0 sel=0 [0]1xminecraft:diamond_sword
+[11:36:34] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPathing] installed nodes=9 dest=BetterBlockPos{x=-18,y=-60,z=11} | MovementDownward BetterBlockPos{x=-4,y=-59,z=4}->BetterBlockPos{x=-4,y=-60,z=4} | MovementLine BetterBlockPos{x=-4,y=-60,z=4}->BetterBlockPos{x=-6,y=-60,z=5} | MovementLine BetterBlockPos{x=-6,y=-60,z=5}->BetterBlockPos{x=-8,y=-60,z=6} | MovementLine BetterBlockPos{x=-8,y=-60,z=6}->BetterBlockPos{x=-10,y=-60,z=7} | MovementLine BetterBlockPos{x=-10,y=-60,z=7}->BetterBlockPos{x=-12,y=-60,z=8} | MovementLine BetterBlockPos{x=-12,y=-60,z=8}->BetterBlockPos{x=-14,y=-60,z=9} | MovementLine BetterBlockPos{x=-14,y=-60,z=9}->BetterBlockPos{x=-16,y=-60,z=10} | MovementLine BetterBlockPos{x=-16,y=-60,z=10}->BetterBlockPos{x=-18,y=-60,z=11}
+[11:36:38] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 2400 pos=-7.5,-60.0,10.5 chunks=213 corrections=3
+[11:36:38] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 2400 pos=-14.299893410486263,-60.0,9.899416399783089 chunks=171 corrections=1
+[11:36:40] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.3630592687541965, 0.36080083012879194, 0.16785692486113657)
+[11:36:41] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -2,0 radius=6 dropped=15 remain=156
+[11:36:41] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.3629982298724287, 0.36080083012879194, 0.16804004150643959)
+[11:36:42] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.362937190990661, 0.36080083012879194, 0.1682231581517426)
+[11:36:43] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.3628151132271257, 0.36080083012879194, 0.16840627479704562)
+[11:36:45] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] died: Pvp2 was slain by Slime; respawn requested
+[11:36:45] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp2 was slain by Slime
+[11:36:45] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase1/live1/fights/Pvp2/fight-20261201-113500-Pvp2-1-Pvp1.log.gz (death, 2088 ticks)
+[11:36:45] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing cancelled
+[11:36:45] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp2 was slain by Slime
+[11:36:45] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] respawn into minecraft:overworld
+[11:36:45] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] correction teleport #2 id=3 -> (4.5, -60.0, -5.5)
+[11:36:45] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] player loaded (64 chunks in first batch)
+[11:36:45] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing cancelled
+[11:36:48] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 2600 pos=-7.5,-60.0,10.5 chunks=213 corrections=3
+[11:36:48] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 2600 pos=4.5,-60.0,-5.5 chunks=213 corrections=2
+[11:36:51] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.38912287126899825, 0.36080083012879194, -0.0926570225233474)
+[11:36:52] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.43459683818592443, 0.36080083012879194, -0.10346090459622781)
+[11:36:53] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.3890618323872306, 0.36080083012879194, -0.09296221693218576)
+[11:36:55] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.3890007935054629, 0.36080083012879194, -0.09326741134102423)
+[11:36:55] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] TakeItemEntity itemId=84 playerId=1 amount=1
+[11:36:55] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chunk center 0,0 radius=6 dropped=46 remain=167
+[11:36:56] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.38887871574192756, 0.36080083012879194, -0.0935726057498627)
+[11:36:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.3888176768601599, 0.36080083012879194, -0.09393883904046874)
+[11:36:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 2800 pos=4.5,-60.0,-5.5 chunks=213 corrections=2
+[11:36:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 2800 pos=4.030838971345959,-60.0,7.738443038032147 chunks=182 corrections=3
+[11:36:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] SetEntityMotion (0.38869559909662454, 0.36080083012879194, -0.09436611121284255)
+[11:36:59] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp1 was slain by Slime
+[11:36:59] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] died: Pvp1 was slain by Slime; respawn requested
+[11:36:59] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing cancelled
+[11:36:59] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp1 was slain by Slime
+[11:36:59] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] respawn into minecraft:overworld
+[11:36:59] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] correction teleport #4 id=5 -> (-9.5, -60.0, 9.5)
+[11:36:59] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] player loaded (64 chunks in first batch)
+[11:36:59] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] pathing cancelled
+[11:37:06] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.03827137886833909, 0.36080083012879194, -0.39815662577061584)
+[11:37:07] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.038942806567783705, 0.36080083012879194, -0.39809558688884816)
+[11:37:08] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 3000 pos=4.118855371940149,-60.0,-9.430704764303352 chunks=213 corrections=2
+[11:37:08] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 3000 pos=-9.5,-60.0,9.5 chunks=213 corrections=4
+[11:37:08] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.03930903985838985, 0.36080083012879194, -0.3980345480070805)
+[11:37:09] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.03967527314899588, 0.36080083012879194, -0.3980345480070805)
+[11:37:11] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.0401025453213697, 0.36080083012879194, -0.3979735091253128)
+[11:37:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.040590856375511186, 0.36080083012879194, -0.39791247024354515)
+[11:37:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center 0,-2 radius=6 dropped=46 remain=167
+[11:37:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.04199475065616798, 0.36080083012879194, -0.41176829640480983)
+[11:37:14] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] died: Pvp2 was slain by Slime; respawn requested
+[11:37:14] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp2 was slain by Slime
+[11:37:14] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp2 was slain by Slime
+[11:37:14] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing cancelled
+[11:37:14] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] respawn into minecraft:overworld
+[11:37:14] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] correction teleport #3 id=4 -> (-1.5, -60.0, -3.5)
+[11:37:14] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] player loaded (64 chunks in first batch)
+[11:37:14] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing cancelled
+[11:37:18] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 3200 pos=-1.5,-60.0,-3.5 chunks=213 corrections=3
+[11:37:18] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 3200 pos=-9.5,-60.0,9.5 chunks=213 corrections=4
+[11:37:23] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.18384911188427033, 0.36080083012879194, 0.35524629188793266)
+[11:37:24] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.18409326741134102, 0.36080083012879194, 0.3551242141243973)
+[11:37:25] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -1,0 radius=6 dropped=46 remain=167
+[11:37:25] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.1843984618201795, 0.36080083012879194, 0.3549410974790941)
+[11:37:26] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.18635170603674545, 0.36080083012879194, 0.35866446926692297)
+[11:37:27] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.1845815784654825, 0.36080083012879194, 0.3548800585973264)
+[11:37:27] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.1853140450466948, 0.36080083012879194, 0.3558566807056094)
+[11:37:28] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 3400 pos=-9.5,-60.0,9.5 chunks=213 corrections=4
+[11:37:28] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 3400 pos=-6.692195475259435,-59.08569841531876,6.499836429922639 chunks=182 corrections=3
+[11:37:29] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.18494781175608865, 0.36080083012879194, 0.3546969419520234)
+[11:37:30] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] died: Pvp2 was slain by Slime; respawn requested
+[11:37:30] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Pvp1] chat: Pvp2 was slain by Slime
+[11:37:30] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chat: Pvp2 was slain by Slime
+[11:37:30] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing cancelled
+[11:37:30] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] respawn into minecraft:overworld
+[11:37:30] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] correction teleport #4 id=5 -> (-7.5, -60.0, 6.5)
+[11:37:30] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp2] player loaded (3 chunks, no ChunkBatchFinished)
+[11:37:30] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Pvp2] pathing cancelled
+[11:37:30] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.35439174754318503, 0.36080083012879194, -0.34743331502166885)
+[11:37:32] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.24165293291826895, 0.36080083012879194, -0.3187450405908564)
+[11:37:33] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.2699139351767076, 0.36080083012879194, -0.35597875846914484)
+[11:37:34] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.24165293291826895, 0.36080083012879194, -0.3187450405908564)
+[11:37:35] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -1,-1 radius=6 dropped=46 remain=167
+[11:37:35] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.24165293291826895, 0.36080083012879194, -0.3187450405908564)
+[11:37:37] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.24165293291826895, 0.36080083012879194, -0.3187450405908564)
+[11:37:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.24165293291826895, 0.36080083012879194, -0.3187450405908564)
+[11:37:38] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Pvp2] tick 3600 pos=-15.532135863204655,-59.639199169871205,-3.49691971266815 chunks=182 corrections=4
+[11:37:38] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Pvp1] tick 3600 pos=-9.5,-60.0,9.5 chunks=213 corrections=4
+[11:37:38] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] chunk center -2,-1 radius=6 dropped=25 remain=157
+[11:37:39] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Pvp2] SetEntityMotion (-0.24165293291826895, 0.36080083012879194, -0.3187450405908564)
+[11:37:40] [main/INFO]: [STDOUT]: [HeadlessBot Pvp1] disconnected: fleet shutdown
+[11:37:40] [main/INFO]: [STDOUT]: [HeadlessBot Pvp2] disconnected: fleet shutdown
+[multi] done ticks=3639 overruns=3 avgTickWorkMs=1.601 maxDriftMs=49.899 errors=0 connectedBots=0
+
+[Incubating] Problems report is available at: file:///home/user/ostinato-tenorclef/ostinato/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 3m 10s
+9 actionable tasks: 2 executed, 7 up-to-date

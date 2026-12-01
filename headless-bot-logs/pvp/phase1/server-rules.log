@@ -1,0 +1,16 @@
+> difficulty easy
+The difficulty has been set to Easy
+> gamerule spawn_mobs false
+Game rule spawn_mobs is now set to false
+> gamerule spawn_monsters false
+Game rule spawn_monsters is now set to false
+> gamerule advance_time false
+Game rule advance_time is now set to false
+> gamerule advance_weather false
+Game rule advance_weather is now set to false
+> time set noon
+Set minecraft:overworld to time marker minecraft:noon
+> weather clear
+Set the weather to clear
+> kill @e[type=!player]
+No entity was found

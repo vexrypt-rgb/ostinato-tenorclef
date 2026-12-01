@@ -527,3 +527,36 @@ Test-suite note: two full runs of this change failed one existing test, `PiCheap
 run of this change passed (19.97 s). Logs: `ppe-headless-gradlew-test-run1-picheap-timeout.log`, `...-run2-picheap-timeout.log`,
 `ppe-headless-gradlew-test.log` (green). The test was not changed; it is wall-clock bound and close to its limit on this machine.
 
+### 12.7 First live fights on a vanilla 26.3 server (two headless bots, one JVM)
+
+Setup (all in the session scratchpad, nothing committed but logs): the vanilla 26.3 `server.jar`, offline mode, flat world, RCON,
+difficulty Easy with `spawn_mobs` and `spawn_monsters` off and time and weather frozen (`server-rules.log`; Peaceful was rejected because
+its health regeneration would distort every fight). `runHeadlessMulti --bots 2`, each round driven by a script over RCON and the fleet's
+control port: clear, heal, diamond sword and iron armour, place the bots 6 blocks apart facing each other, `pvp <other>` to both, wait for
+a death. Evidence per run under `headless-bot-logs/pvp/phase1/live*/`: `rounds.log`, the per-bot packet logs (`packets/<bot>.log`, new:
+`-Dostinato.packetLogDir`), the fight recordings (`fights/<bot>/fight-*.log.gz`) and `fleet.out`.
+
+The packet logs are checked against the decompiled client's rules by `check_packets.py` (kept with the logs): one ClientTickEnd per tick
+and last of the tick's own packets; at most one movement packet per tick; every Attack directly followed by its Punch and before the
+tick's movement packet; every look change a whole number of 0.15 degree mouse steps and at most 32 degrees per tick.
+
+What the live runs found (`live2`, `live3`), each fixed and pinned by a test:
+
+| # | Found live | Vanilla | Fix |
+|---|---|---|---|
+| 1 | the JVM-wide packet log interleaves two bots' lines and shares one tick counter | (diagnostic) | `HeadlessPacketLog`: one file per bot, its own tick (`HeadlessPacketLogTest`) |
+| 2 | after a respawn the first look jumped 38.85 degrees back to the pre-death aim | the mouse moves from the player's yRot, which the teleport set | the look's per-tick "updated" flag is cleared at each tick start (a fight never consumed it, so the previous look was restored over the synced one); the tick's look starts from the body's current look (`HeadlessPvpTest.theLookAfterATeleportStepsFromTheTeleportsYaw`) |
+| 3 | the killing blow's knockback moved the respawned bot 0.35 blocks | motion is applied on receipt and the teleport overwrites `deltaMovement` | a teleport drops queued motion and takes the packet's own delta; relative teleports resolve against the sim's velocity and look (`HeadlessRespawnTest`) |
+| 4 | the respawned body kept effects, attack charge, fall, sprint | `handleRespawn` makes a new `LocalPlayer` | `HeadlessPlayer.respawnReset` on the tick thread, look -180 until the teleport (`HeadlessRespawnTest`) |
+| 5 | no ClientTickEnd while waiting for terrain or a respawn | `Minecraft.tick` sends it every tick it has a level | sent from the Login packet on |
+| 6 | PlayerLoaded (and a PlayerInput EMPTY) sent from the network thread, after the tick's ClientTickEnd | PlayerLoaded from `ClientPacketListener.tick`; a new player's `lastSentInput` is EMPTY, so no PlayerInput for idle keys | PlayerLoaded on the tick; no PlayerInput at load; input and sprint memory reset on respawn. `HeadlessPacketSequenceTest` now expects vanilla's order (one tick later, no PlayerInput) |
+
+Result after the fixes (`live4`, 20 rounds, Easy, mobs off): 20 kills between the bots (Pvp2 13, Pvp1 7), 2.5 to 19 s each; 170 attacks;
+`check_packets.py`: no violations for either bot (largest look step 31.95 degrees, every step on the mouse grid, every Attack followed by
+its Punch before the move packet, ClientTickEnd on every tick); no movement warning on the server during the run. One "moved too quickly"
+did appear earlier, at `live3`'s login (11:47:04), before any fight: the server re-sent the spawn teleport and the bot's log shows no
+movement packet before it. Not reproduced in `live4`'s two logins; open, to be tested with repeated logins.
+
+Not changed, noted: the bot asks to respawn as soon as it dies (a player clicking Respawn at once); `AcceptTeleportation` is not followed by a
+`PosRot` (26.3 `handleMovePlayer` sends none, contrary to older versions).
+

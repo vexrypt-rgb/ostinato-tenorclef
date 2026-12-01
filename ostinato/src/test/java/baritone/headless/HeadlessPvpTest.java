@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -109,11 +110,42 @@ public class HeadlessPvpTest {
             BotContextScope.runWith(bot.botContext(), () -> driver.pvp(name));
         }
 
+        /** As HeadlessBot.tickOnce: the look's tick starts from the body's current look, then the movement tick. */
         void tick(int n) {
             for (int i = 0; i < n; i++) {
-                BotContextScope.runWith(bot.botContext(), () -> movement.tick(bot));
+                BotContextScope.runWith(bot.botContext(), () -> {
+                    driver.look().beginTick(movement.yaw(), movement.pitch());
+                    movement.tick(bot);
+                });
             }
         }
+    }
+
+    /**
+     * A server teleport mid-fight sets the look (HeadlessBot.handlePlayerPosition: rotation, then resync). Vanilla's mouse
+     * then moves from the player's new yRot; the bot's next look must step from the teleport's yaw (at most the 32 degree
+     * slew), not jump back to the last look it sent before the teleport (seen live: 0 -> 38.85 after a respawn).
+     */
+    @Test
+    public void theLookAfterATeleportStepsFromTheTeleportsYaw() {
+        Fight f = new Fight(2.2);
+        f.pvp("Foe");
+        f.tick(30);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        f.movement.rotation(120f, 0f);
+        f.movement.resync(0.5, -60.0, 0.5, true);
+        int from = f.transport.sent.size();
+        f.tick(3);
+        Float first = null;
+        for (Packet<?> p : f.transport.sent.subList(from, f.transport.sent.size())) {
+            if (p instanceof net.minecraft.network.protocol.game.ServerboundMovePlayerPacket m && m.hasRotation()) {
+                first = m.getYRot(0f);
+                break;
+            }
+        }
+        assertNotNull("a look went out after the teleport", first);
+        assertTrue("the first look after the teleport is within one mouse step of 120: " + first,
+                Math.abs(net.minecraft.util.Mth.wrapDegrees(first - 120f)) <= 32.0001f);
     }
 
     @Test

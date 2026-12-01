@@ -150,7 +150,8 @@ public final class PacketLog {
         }
     }
 
-    private static String describe(Packet<?> p) {
+    /** Ostinato: the one-line description this log writes for a packet, or null for one it skips. */
+    public static String describe(Packet<?> p) {
         // Ostinato: container traffic (open, click, close, slot sync), to read inventory stalls. Log only.
         String cn = p.getClass().getSimpleName();
         if (p instanceof net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket ss) {

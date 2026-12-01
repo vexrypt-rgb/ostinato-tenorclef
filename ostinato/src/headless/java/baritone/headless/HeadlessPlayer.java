@@ -32,6 +32,30 @@ public final class HeadlessPlayer extends Player {
     }
 
     /** Player.closeContainer is protected; LocalPlayer widens it, and so does this: the menu goes back to the inventory menu. */
+    /**
+     * Ostinato: the state a new LocalPlayer from ClientPacketListener.handleRespawn starts with (no KEEP flags), for
+     * the parts of this reused body a fight reads: no effects (and their attribute modifiers), no motion, no fall,
+     * no use in progress, no sprint or sneak, an empty attack charge, the hurt and death timers at zero (the
+     * invulnerability timer is the server's and private here). Health,
+     * food, inventory and attributes come from the server's packets that follow, as they do for vanilla.
+     */
+    public void respawnReset() {
+        removeAllEffects();
+        setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        resetFallDistance();
+        stopUsingItem();
+        setSprinting(false);
+        setShiftKeyDown(false);
+        resetAttackStrengthTicker();
+        hurtTime = 0;
+        hurtDuration = 0;
+        deathTime = 0;
+        dead = false;
+        setYRot(-180.0f);
+        setXRot(0.0f);
+        setHealth(getMaxHealth());
+    }
+
     public void closeContainerLocal() {
         closeContainer();
     }

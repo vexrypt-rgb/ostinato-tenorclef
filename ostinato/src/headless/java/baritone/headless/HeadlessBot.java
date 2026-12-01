@@ -148,6 +148,8 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private final String host;
     private final int port;
     private final String username;
+    /** Ostinato: this bot's own packet log ({@code -Dostinato.packetLogDir}), or null. */
+    private final HeadlessPacketLog packetLog;
     private final UUID uuid;
     private final String accessToken;
     private final BotContext botContext;
@@ -211,6 +213,12 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile boolean loadedSent;
     private volatile boolean spawnKnown;
     private final AtomicInteger movementSuppressedUntilTick = new AtomicInteger(-1);
+    /** Ostinato: a Login packet gave the client a level (vanilla ticks it, and sends ClientTickEnd, from then on). */
+    private volatile boolean levelKnown;
+    /** Ostinato: a respawn without kept data: reset the body at the start of the next tick, on the tick thread. */
+    private volatile boolean pendingRespawnReset;
+    /** Ostinato: a chunk batch finished since the last (re)spawn: the level counts as ready at the next tick. */
+    private volatile boolean batchFinished;
     private volatile int spawnTeleports;
     private volatile int positionReminder;
     private volatile boolean onGround = true;
@@ -254,6 +262,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         this.host = host;
         this.port = port;
         this.username = username;
+        this.packetLog = HeadlessPacketLog.open(username);
         this.uuid = uuid;
         this.botContext = botContext;
         this.botContext.setHeadlessHost(this);
@@ -313,6 +322,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (baritone.utils.PacketLog.ON) {
             baritone.utils.PacketLog.outbound(packet);
         }
+        HeadlessPacketLog log = packetLog;
+        if (log != null) {
+            log.outbound(packet);
+        }
         // Ostinato: one wire order, the order of send() calls, as vanilla gets by sending from one thread. The tick
         // thread's Connection.send only queues a task on the netty loop; a packet the netty thread wrote inline (a
         // pong, an AcceptTeleport) overtook tick packets still queued: Grim TransactionOrder (pong B before A) and
@@ -337,6 +350,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         packetsIn.incrementAndGet();
         if (baritone.utils.PacketLog.ON) {
             baritone.utils.PacketLog.inbound((net.minecraft.network.protocol.Packet<?>) packet);
+        }
+        HeadlessPacketLog log = packetLog;
+        if (log != null) {
+            log.inbound((net.minecraft.network.protocol.Packet<?>) packet);
         }
         try {
             BotContextScope.runWith(botContext, () -> dispatch(packet));
@@ -482,6 +499,8 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             }
             spawnKnown = false;
             loadedSent = false;
+            batchFinished = false;
+            levelKnown = true;
             chunkRadius = chunks.effectiveRetentionRadius(login.chunkRadius());
             event("play login id=" + playerId + " dim=" + dimension
                     + " view=" + login.chunkRadius() + " retainedRadius=" + chunkRadius
@@ -525,13 +544,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (p instanceof ClientboundChunkBatchFinishedPacket) {
             send(new ServerboundChunkBatchReceivedPacket(DESIRED_CHUNKS_PER_TICK));
             chunkBatchReplies.incrementAndGet();
-            if (!loadedSent) {
-                send(new ServerboundPlayerLoadedPacket());
-                send(new ServerboundPlayerInputPacket(Input.EMPTY));
-                loadedSent = true;
-                event("player loaded (" + ((ClientboundChunkBatchFinishedPacket) p).batchSize()
-                        + " chunks in first batch)");
-            }
+            // Ostinato: PlayerLoaded is the client tick's (ClientPacketListener.tick, once the level is ready), not
+            // this handler's: sent from here it went out after the tick's ClientTickEnd. maybeMarkPlayerLoaded sends it.
+            batchFinished = true;
             return;
         }
         if (p instanceof ClientboundSetChunkCacheCenterPacket) {
@@ -563,7 +578,23 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             dimension = respawn.commonPlayerSpawnInfo().dimension().identifier().toString();
             spawnKnown = false;
             loadedSent = false;
+            batchFinished = false;
             pathingLines.add("cancel");
+            // Ostinato: vanilla makes a new LocalPlayer here; unless the packet keeps the entity data (KEEP flag 2) it
+            // starts at rest facing -180 with no effects, an empty attack charge and no fall. The teleport that follows
+            // sets position and look. The old body carried its effects, charge and the killing blow's knockback.
+            boolean keepData = respawn.shouldKeep((byte) 2);
+            HeadlessMovement driver = movement;
+            if (driver != null) {
+                driver.clearPendingVelocity();
+                driver.newPlayerInputState(); // the new LocalPlayer's lastSentInput and wasSprinting
+                if (!keepData) {
+                    driver.rotation(-180.0f, 0.0f);
+                }
+            }
+            if (!keepData) {
+                pendingRespawnReset = true;
+            }
             event("respawn into " + dimension);
             return;
         }
@@ -731,8 +762,17 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     }
 
     private void handlePlayerPosition(ClientboundPlayerPositionPacket p) {
-        // Vanilla's own relative/absolute resolution, including DELTA_* and ROTATE_DELTA.
-        PositionMoveRotation current = new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, yRot, xRot);
+        // Vanilla's own relative/absolute resolution, including DELTA_* and ROTATE_DELTA, against the body's current
+        // values (vanilla: PositionMoveRotation.of(player)): the sim's velocity and the look it last moved with.
+        HeadlessMovement current0 = movement;
+        Vec3 velocity = Vec3.ZERO;
+        float curYaw = yRot, curPitch = xRot;
+        if (current0 != null && spawnKnown) {
+            velocity = new Vec3(current0.sim().vx, current0.sim().vy, current0.sim().vz);
+            curYaw = current0.yaw();
+            curPitch = current0.pitch();
+        }
+        PositionMoveRotation current = new PositionMoveRotation(new Vec3(x, y, z), velocity, curYaw, curPitch);
         PositionMoveRotation absolute = PositionMoveRotation.calculateAbsolute(current, p.change(), p.relatives());
         Vec3 pos = absolute.position();
         float yaw = Mth.wrapDegrees(absolute.yRot());
@@ -753,7 +793,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         HeadlessMovement driver = movement;
         if (driver != null) {
             driver.rotation(yRot, xRot);
-            driver.resync(x, y, z, onGround);
+            driver.resync(x, y, z, onGround, absolute.deltaMovement());
         }
         if (spawnTeleports > 1) {
             corrections.incrementAndGet();
@@ -832,14 +872,30 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (baritone.utils.PacketLog.ON) {
             baritone.utils.PacketLog.tick((int) n);
         }
+        HeadlessPacketLog log = packetLog;
+        if (log != null) {
+            log.tick((int) n);
+        }
         transport.tick();
         entities.tick(); // Ostinato: remote entities, when the fight mirror is on
         HeadlessLiveDriver physicsHost = live;
         if (physicsHost != null) {
             physicsHost.physics().tick(); // Ostinato: world changes since the last tick, then the engine's tick
         }
+        if (pendingRespawnReset) {
+            pendingRespawnReset = false;
+            HeadlessPlayer body = inventory.player();
+            if (body != null) {
+                body.respawnReset();
+            }
+        }
         maybeMarkPlayerLoaded();
         if (state != State.PLAY || !spawnKnown || !loadedSent) {
+            // Ostinato: Minecraft.tick sends ClientTickEnd on every tick it has a level (from the Login packet on),
+            // waiting for terrain or a respawn included; the bot sent it only from its movement tick.
+            if (state == State.PLAY && levelKnown) {
+                send(ServerboundClientTickEndPacket.INSTANCE);
+            }
             HeadlessSwarmLink prePlaySwarm = swarmLink;
             if (prePlaySwarm != null) {
                 prePlaySwarm.drainInbox();
@@ -858,7 +914,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             HeadlessMovement curMove = movement;
             if (curLive != null && curMove != null) {
                 curLive.sync(curMove);
-                curLive.look().beginTick(curMove.lastSentYaw(), curMove.lastSentPitch());
+                curLive.look().beginTick(curMove.yaw(), curMove.pitch());
             } else if (curLive != null) {
                 curLive.look().beginTick(yRot, xRot);
             }
@@ -877,7 +933,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 HeadlessLiveDriver curLive = live;
                 HeadlessMovement curMove = movement;
                 if (curMove != null) {
-                    curLive.look().beginTick(curMove.lastSentYaw(), curMove.lastSentPitch());
+                    curLive.look().beginTick(curMove.yaw(), curMove.pitch());
                 } else {
                     curLive.look().beginTick(yRot, xRot);
                 }
@@ -1000,11 +1056,12 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         // Do not wait for a 3x3: Moonrise may have only the spawn column so far,
         // and the vanilla batch path also fires PlayerLoaded after the first
         // finished packet rather than a full neighborhood.
-        if (chunks.chunkCount() < 1) {
+        if (chunks.chunkCount() < 1 && !batchFinished) {
             return;
         }
+        // Ostinato: no PlayerInput here. A new LocalPlayer's lastSentInput is Input.EMPTY and sendChanges sends only a
+        // change from it, so vanilla sends none for idle keys; the movement tick sends the first real change.
         send(new ServerboundPlayerLoadedPacket());
-        send(new ServerboundPlayerInputPacket(Input.EMPTY));
         loadedSent = true;
         event("player loaded (" + chunks.chunkCount() + " chunks, no ChunkBatchFinished)");
     }

@@ -268,10 +268,25 @@ public final class HeadlessMovement {
 
     /** A server teleport/correction overrides the sim; everything after it is measured from here. */
     public void resync(double x, double y, double z, boolean onGround) {
+        resync(x, y, z, onGround, Vec3.ZERO);
+    }
+
+    /**
+     * Ostinato: as ClientPacketListener.setValuesFromPositionPacket: the position and the packet's delta movement
+     * replace the body's. Motion received before the teleport is dropped: vanilla applied it on receipt and the
+     * teleport overwrote it, but here it waited for the next sim tick and survived the teleport (seen live: the
+     * killing blow's knockback moved the respawned bot 0.35 blocks on its first tick).
+     */
+    public void resync(double x, double y, double z, boolean onGround, Vec3 delta) {
+        synchronized (velocityLock) {
+            pendingVelocity = null;
+        }
         sim.x = x;
         sim.y = y;
         sim.z = z;
-        sim.vx = sim.vy = sim.vz = 0;
+        sim.vx = delta.x;
+        sim.vy = delta.y;
+        sim.vz = delta.z;
         sim.onGround = onGround;
         sim.sprinting = false;
         sim.jumpTicks = 0;
@@ -300,6 +315,28 @@ public final class HeadlessMovement {
             pendingVelocity = v;
         }
         log.add("velocity -> " + v);
+    }
+
+    boolean hasPendingVelocity() {
+        synchronized (velocityLock) {
+            return pendingVelocity != null;
+        }
+    }
+
+    /**
+     * Ostinato: what a new LocalPlayer remembers having sent: lastSentInput Input.EMPTY, wasSprinting false (the server's
+     * new ServerPlayer starts the same). Kept from before a respawn, a held key the server never heard again went unsent.
+     */
+    public void newPlayerInputState() {
+        lastInput = Input.EMPTY;
+        lastSprinting = false;
+    }
+
+    /** Ostinato: drop motion queued for the next sim tick (a respawn makes a new body). */
+    public void clearPendingVelocity() {
+        synchronized (velocityLock) {
+            pendingVelocity = null;
+        }
     }
 
     private void applyPendingVelocity() {
