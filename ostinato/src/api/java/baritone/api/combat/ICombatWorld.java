@@ -13,4 +13,14 @@ public interface ICombatWorld {
 
     /** The latency the server reports for the player in the tab list, in milliseconds; -1 when not known. */
     int latencyMs(UUID player);
+
+    /** Where this context's fight logs go; null means the default {@code pvplogs/} of a client. */
+    default java.nio.file.Path recordDir() {
+        return null;
+    }
+
+    /** A name that tells this context's fights from another's in one directory or one JVM; null for a client. */
+    default String botId() {
+        return null;
+    }
 }

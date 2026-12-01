@@ -170,6 +170,28 @@ public final class HeadlessLevel extends Level {
         this.registryAccess = registryAccess;
     }
 
+    /**
+     * Ostinato: set while remote entities are ticked, so they take the client branches (no server-side AI, damage or
+     * effects) as a vanilla client's ClientLevel does. Everything else keeps this level's own answer.
+     */
+    private volatile boolean clientView;
+
+    @Override
+    public boolean isClientSide() {
+        return clientView || super.isClientSide();
+    }
+
+    /** Runs {@code task} with this level answering as a client level. The tick thread only; not re-entrant across threads. */
+    void asClient(Runnable task) {
+        boolean was = clientView;
+        clientView = true;
+        try {
+            task.run();
+        } finally {
+            clientView = was;
+        }
+    }
+
     public void bindEntityTracker(HeadlessEntityTracker tracker) {
         this.entityTracker = tracker;
         if (tracker != null) {

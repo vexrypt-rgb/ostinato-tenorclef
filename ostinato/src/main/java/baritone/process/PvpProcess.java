@@ -76,7 +76,8 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
     /** The hit being watched. */
     private int duelOpenUntil, lastSeenTick;
     private float lastHealth = -1;
-    private final PvpRecorder recorder = new PvpRecorder();
+    private final PvpRecorder recorder = ctx.combatWorld().botId() == null ? new PvpRecorder()
+            : new PvpRecorder(ctx.combatWorld().recordDir(), ctx.combatWorld().botId()); // Ostinato: a fleet bot has its own directory and file names
     private final baritone.scherzo.Scherzo scherzo = new baritone.scherzo.Scherzo(); // Ostinato: predictive opponent model
     /** Ostinato (Bombard): the TNT layer; a game listener of its own, so its watch on burning TNT outlives the fight. */
     private final baritone.bombard.Bombard bombard;

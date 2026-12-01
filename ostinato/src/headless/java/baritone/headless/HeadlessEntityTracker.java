@@ -10,6 +10,13 @@ package baritone.headless;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
@@ -58,6 +65,7 @@ public final class HeadlessEntityTracker {
         public float yaw, pitch;
         public boolean onGround;
         public boolean alive = true;
+        boolean tickFailed;
         public float health = -1f;
         Entity entity;
 
@@ -71,6 +79,12 @@ public final class HeadlessEntityTracker {
         }
 
         void setPos(double x, double y, double z) {
+            setServerPos(x, y, z);
+            syncEntity();
+        }
+
+        /** The server's position, without moving the entity object (the mirror interpolates that one instead). */
+        void setServerPos(double x, double y, double z) {
             this.px = placed ? this.x : x;
             this.py = placed ? this.y : y;
             this.pz = placed ? this.z : z;
@@ -79,7 +93,6 @@ public final class HeadlessEntityTracker {
             this.y = y;
             this.z = z;
             codec.setBase(new Vec3(x, y, z));
-            syncEntity();
         }
 
         void syncEntity() {
@@ -126,6 +139,65 @@ public final class HeadlessEntityTracker {
 
     private final Map<Integer, Tracked> entities = new ConcurrentHashMap<>();
     private volatile Level boundLevel;
+    /** Names, game modes and latency of the players on the server. Without it remote players are named {@code player-<id>}. */
+    private volatile HeadlessTabList tabList;
+    /**
+     * Ostinato: the fight mirror. Off (the default) remote entities are snapped to each server position and never ticked,
+     * which is all pathing and mining bots read. On, they move and tick as a vanilla client's remote entities do: moves
+     * and teleports are interpolated, and each tick runs the entity's own tick (hurt flash, swing, use-item ticks).
+     */
+    private volatile boolean mirror;
+
+    public void setTabList(HeadlessTabList tabList) {
+        this.tabList = tabList;
+    }
+
+    public void setMirror(boolean on) {
+        this.mirror = on;
+    }
+
+    public boolean mirror() {
+        return mirror;
+    }
+
+    private int tickErrors;
+
+    public int tickErrors() {
+        return tickErrors;
+    }
+
+    /**
+     * One client tick of every remote living entity, when the mirror is on. A client does this in
+     * {@code ClientLevel.tickEntities}. An entity that throws is skipped for the rest of its life and counted.
+     */
+    public void tick() {
+        Level level = boundLevel;
+        if (!mirror || level == null) {
+            return;
+        }
+        Runnable body = () -> {
+            for (Tracked tracked : entities.values()) {
+                Entity e = tracked.entity;
+                if (e == null || !tracked.alive || tracked.tickFailed || !(e instanceof net.minecraft.world.entity.LivingEntity)) {
+                    continue;
+                }
+                try {
+                    // what ClientLevel.tickNonPassenger does around an entity's own tick
+                    e.setOldPosAndRot();
+                    e.tickCount++;
+                    e.tick();
+                } catch (RuntimeException ex) {
+                    tracked.tickFailed = true;
+                    tickErrors++;
+                }
+            }
+        };
+        if (level instanceof HeadlessLevel hl) {
+            hl.asClient(body);
+        } else {
+            body.run();
+        }
+    }
 
     public void bindLevel(Level level) {
         this.boundLevel = level;
@@ -154,14 +226,18 @@ public final class HeadlessEntityTracker {
         return tracked == null ? null : tracked.entity;
     }
 
-    private static Entity createEntity(Level level, Tracked tracked) {
+    private Entity createEntity(Level level, Tracked tracked) {
         if (level == null || tracked == null) {
             return null;
         }
         try {
             Entity e;
             if ("player".equals(tracked.typeId())) {
-                e = new RemoteHeadlessPlayer(level, new GameProfile(tracked.uuid, "player-" + tracked.id));
+                HeadlessTabList tab = tabList;
+                HeadlessTabList.Row row = tab == null ? null : tab.get(tracked.uuid);
+                GameProfile profile = row != null && row.profile() != null ? row.profile()
+                        : new GameProfile(tracked.uuid, "player-" + tracked.id);
+                e = new RemoteHeadlessPlayer(level, profile, tab);
             } else {
                 e = tracked.type.create(level, EntitySpawnReason.LOAD);
             }
@@ -181,13 +257,31 @@ public final class HeadlessEntityTracker {
     }
 
     private static final class RemoteHeadlessPlayer extends Player {
-        RemoteHeadlessPlayer(Level level, GameProfile profile) {
+        private final HeadlessTabList tab;
+
+        RemoteHeadlessPlayer(Level level, GameProfile profile, HeadlessTabList tab) {
             super(level, profile);
+            this.tab = tab;
         }
 
+        /**
+         * The client's RemotePlayer steps the entity's interpolation toward the last server position once a tick, ahead
+         * of the rest of aiStep. The step itself is vanilla's InterpolationHandler; only the call is made here.
+         * ASSUMPTION to check against a real client's per-tick remote positions in the parity run.
+         */
+        @Override
+        public void aiStep() {
+            if (isInterpolating()) {
+                getInterpolation().interpolate();
+            }
+            super.aiStep();
+        }
+
+        /** What the client's RemotePlayer answers: the game mode the tab list shows for it. */
         @Override
         public GameType gameMode() {
-            return GameType.SURVIVAL;
+            HeadlessTabList.Row row = tab == null ? null : tab.get(getUUID());
+            return row == null ? GameType.SURVIVAL : row.gameMode();
         }
     }
 
@@ -196,6 +290,17 @@ public final class HeadlessEntityTracker {
      * referred to the bot itself and was ignored here).
      */
     public boolean handle(Object packet, int selfId) {
+        // a client handles every packet with a client level; with the mirror on, so does this
+        Level level = boundLevel;
+        if (mirror && level instanceof HeadlessLevel hl) {
+            boolean[] handled = new boolean[1];
+            hl.asClient(() -> handled[0] = handleInner(packet, selfId));
+            return handled[0];
+        }
+        return handleInner(packet, selfId);
+    }
+
+    private boolean handleInner(Object packet, int selfId) {
         if (packet instanceof ClientboundAddEntityPacket add) {
             if (add.getId() != selfId) {
                 add(add);
@@ -215,7 +320,11 @@ public final class HeadlessEntityTracker {
             if (id != selfId) {
                 Tracked tracked = entities.get(id);
                 if (tracked != null) {
-                    applyMove(tracked, move);
+                    if (mirror && tracked.entity != null) {
+                        applyMoveInterpolated(tracked, move);
+                    } else {
+                        applyMove(tracked, move);
+                    }
                 }
             }
             return true;
@@ -226,14 +335,24 @@ public final class HeadlessEntityTracker {
                 if (tracked != null) {
                     PositionMoveRotation change = teleport.change();
                     Vec3 pos = change.position();
-                    tracked.setPos(pos.x, pos.y, pos.z);
+                    boolean interpolate = mirror && tracked.entity != null;
+                    if (interpolate) {
+                        tracked.setServerPos(pos.x, pos.y, pos.z);
+                    } else {
+                        tracked.setPos(pos.x, pos.y, pos.z);
+                    }
                     tracked.vx = change.deltaMovement().x;
                     tracked.vy = change.deltaMovement().y;
                     tracked.vz = change.deltaMovement().z;
                     tracked.yaw = change.yRot();
                     tracked.pitch = change.xRot();
                     tracked.onGround = teleport.onGround();
-                    tracked.syncEntity();
+                    if (interpolate) {
+                        tracked.entity.moveOrInterpolateTo(pos, change.yRot(), change.xRot());
+                        tracked.entity.setOnGround(tracked.onGround);
+                    } else {
+                        tracked.syncEntity();
+                    }
                 }
             }
             return true;
@@ -243,11 +362,21 @@ public final class HeadlessEntityTracker {
                 Tracked tracked = entities.get(sync.id());
                 if (tracked != null) {
                     Vec3 pos = sync.position().endPosition();
-                    tracked.setPos(pos.x, pos.y, pos.z);
+                    boolean interpolate = mirror && tracked.entity != null;
+                    if (interpolate) {
+                        tracked.setServerPos(pos.x, pos.y, pos.z);
+                    } else {
+                        tracked.setPos(pos.x, pos.y, pos.z);
+                    }
                     tracked.yaw = sync.yRot();
                     tracked.pitch = sync.xRot();
                     tracked.onGround = sync.onGround();
-                    tracked.syncEntity();
+                    if (interpolate) {
+                        tracked.entity.moveOrInterpolateTo(sync.position(), sync.yRot(), sync.xRot());
+                        tracked.entity.setOnGround(tracked.onGround);
+                    } else {
+                        tracked.syncEntity();
+                    }
                 }
             }
             return true;
@@ -285,6 +414,59 @@ public final class HeadlessEntityTracker {
                     tracked.alive = false;
                     tracked.health = 0f;
                     tracked.syncEntity();
+                }
+            } else if (id != selfId && mirror) {
+                // the client calls Entity.handleEntityEvent: hurt flash (2), shield block (29), item use finished (9), ...
+                Tracked tracked = entities.get(id);
+                if (tracked != null && tracked.entity != null) {
+                    try {
+                        tracked.entity.handleEntityEvent(event.getEventId());
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+            return true;
+        }
+        if (packet instanceof ClientboundSetEquipmentPacket equip) {
+            if (equip.getEntity() != selfId && entities.get(equip.getEntity()) != null
+                    && entities.get(equip.getEntity()).entity instanceof LivingEntity living) {
+                for (com.mojang.datafixers.util.Pair<EquipmentSlot, net.minecraft.world.item.ItemStack> slot : equip.getSlots()) {
+                    try {
+                        living.setItemSlot(slot.getFirst(), slot.getSecond());
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+            return true;
+        }
+        if (packet instanceof ClientboundAnimatePacket animate) {
+            Tracked tracked = animate.getId() == selfId ? null : entities.get(animate.getId());
+            if (tracked != null && tracked.entity instanceof LivingEntity living) {
+                // 0 swings the main hand, 3 the offhand: the two the client's handleAnimate turns into a swing
+                InteractionHand hand = animate.getAction() == 0 ? InteractionHand.MAIN_HAND
+                        : animate.getAction() == 3 ? InteractionHand.OFF_HAND : null;
+                if (hand != null) {
+                    // the packet does not say attack or interact, so the default swing, as FreecamSpar's ghost does
+                    living.swing(hand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, false);
+                }
+            }
+            return true;
+        }
+        if (packet instanceof ClientboundHurtAnimationPacket hurt) {
+            Tracked tracked = hurt.id() == selfId ? null : entities.get(hurt.id());
+            if (tracked != null && tracked.entity instanceof LivingEntity living) {
+                living.animateHurt(hurt.yaw());
+            }
+            return true;
+        }
+        if (packet instanceof ClientboundDamageEventPacket damage) {
+            Tracked tracked = damage.entityId() == selfId ? null : entities.get(damage.entityId());
+            if (tracked != null && tracked.entity instanceof LivingEntity living && boundLevel != null) {
+                try {
+                    living.handleDamageEvent(damage.getSource(boundLevel));
+                } catch (RuntimeException e) {
+                    // a source the level cannot resolve: the flash is what the fight reads, and a plain hurt gives it
+                    living.animateHurt(0f);
                 }
             }
             return true;
@@ -348,6 +530,30 @@ public final class HeadlessEntityTracker {
         }
         tracked.onGround = packet.isOnGround();
         tracked.syncEntity();
+    }
+
+    /** A move packet for a mirrored entity: the server position is kept as it is, the entity object moves as a client's does. */
+    private static void applyMoveInterpolated(Tracked tracked, ClientboundMoveEntityPacket packet) {
+        PositionPath path = null;
+        if (packet.hasPosition()) {
+            path = packet.getPositionDelta().decode(tracked.codec);
+            Vec3 end = path.endPosition();
+            tracked.setServerPos(end.x, end.y, end.z);
+        }
+        if (packet.hasRotation()) {
+            tracked.yaw = packet.getYRot();
+            tracked.pitch = packet.getXRot();
+        }
+        tracked.onGround = packet.isOnGround();
+        Entity e = tracked.entity;
+        if (path != null && packet.hasRotation()) {
+            e.moveOrInterpolateTo(path, tracked.yaw, tracked.pitch);
+        } else if (path != null) {
+            e.moveOrInterpolateTo(path);
+        } else if (packet.hasRotation()) {
+            e.moveOrInterpolateTo(tracked.yaw, tracked.pitch);
+        }
+        e.setOnGround(tracked.onGround);
     }
 
     public Tracked get(int id) {

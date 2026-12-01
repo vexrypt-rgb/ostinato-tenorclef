@@ -43,19 +43,28 @@ public final class PvpRecorder {
     // Ostinato: spectated fights are written in the same format to their own directory, whatever ostinato.record says
     private final Path dir;
     private final boolean force;
+    /** Ostinato: names the bot in the file name, and numbers its fights, so two bots (or two fights in one second) never share a file. Null: the client's name. */
+    private final String botId;
+    private int fightNo;
 
     public PvpRecorder() {
-        this(Paths.get("pvplogs"), false);
+        this(Paths.get("pvplogs"), false, null);
+    }
+
+    /** Ostinato: a fleet bot's recorder: {@code dir} (null for the default) and a file name that carries {@code botId}. */
+    public PvpRecorder(Path dir, String botId) {
+        this(dir == null ? Paths.get("pvplogs") : dir, false, botId);
     }
 
     /** Ostinato: a recorder that writes to {@code dir} even with {@code -Dostinato.record=false} (spectator logs). */
     public PvpRecorder(Path dir) {
-        this(dir, true);
+        this(dir, true, null);
     }
 
-    private PvpRecorder(Path dir, boolean force) {
+    private PvpRecorder(Path dir, boolean force, String botId) {
         this.dir = dir;
         this.force = force;
+        this.botId = botId;
     }
 
     public void markWin() {
@@ -71,8 +80,13 @@ public final class PvpRecorder {
         try {
             Files.createDirectories(dir); // Ostinato: dir set by the constructor
             targetName = target.getName().getString();
-            file = dir.resolve("fight-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + "-" + targetName.replaceAll("[^A-Za-z0-9_]", "") + ".log.gz");
-            out = new BufferedWriter(new OutputStreamWriter(new GZIPOutputStream(Files.newOutputStream(file), true), StandardCharsets.UTF_8));
+            String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+            String foe = targetName.replaceAll("[^A-Za-z0-9_]", "");
+            // a fleet bot's name carries its id and fight number; CREATE_NEW so a name in use is never truncated
+            file = botId == null ? dir.resolve("fight-" + stamp + "-" + foe + ".log.gz")
+                    : dir.resolve("fight-" + stamp + "-" + botId.replaceAll("[^A-Za-z0-9_]", "") + "-" + (++fightNo) + "-" + foe + ".log.gz");
+            out = new BufferedWriter(new OutputStreamWriter(new GZIPOutputStream(botId == null ? Files.newOutputStream(file)
+                    : Files.newOutputStream(file, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE), true), StandardCharsets.UTF_8));
             ticks = attacks = lastAttacks = hits = lastTargetHurt = 0;
             dealt = taken = 0;
             targetDied = false;

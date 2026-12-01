@@ -169,6 +169,12 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private final HeadlessInventory inventory = new HeadlessInventory();
     // Ostinato: nearby entities, for combat. Packets can arrive before the pathing host exists.
     private final HeadlessEntityTracker entities = new HeadlessEntityTracker();
+    // Ostinato: the tab list (names, latency, game mode) and scoreboard teams, for the fight modules.
+    private final HeadlessTabList tabList = new HeadlessTabList();
+    private final HeadlessTeams teams = new HeadlessTeams();
+    {
+        entities.setTabList(tabList);
+    }
     // Ostinato: once spawned, this driver ticks PlayerSim and sends a movement packet every tick,
     // including while idle — a real client does the same, and a frozen mid-air pose is a flying flag.
     private volatile HeadlessMovement movement;
@@ -648,6 +654,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             }
             return;
         }
+        if (tabList.handle(p) || teams.handle(p)) {
+            return;
+        }
         if (entities.handle(p, playerId)) {
             if (p instanceof ClientboundTakeItemEntityPacket take && take.getPlayerId() == playerId) {
                 // Ostinato: TakeItemEntity is the authoritative vanilla pickup signal.
@@ -820,6 +829,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             baritone.utils.PacketLog.tick((int) n);
         }
         transport.tick();
+        entities.tick(); // Ostinato: remote entities, when the fight mirror is on
         maybeMarkPlayerLoaded();
         if (state != State.PLAY || !spawnKnown || !loadedSent) {
             HeadlessSwarmLink prePlaySwarm = swarmLink;
@@ -1266,6 +1276,14 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 movement.start(x, y, z, onGround);
             }
         }
+    }
+
+    public HeadlessTabList tabList() {
+        return tabList;
+    }
+
+    public HeadlessTeams teams() {
+        return teams;
     }
 
     public HeadlessEntityTracker entities() {
