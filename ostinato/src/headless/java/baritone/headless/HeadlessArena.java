@@ -121,6 +121,13 @@ public final class HeadlessArena {
     private int started, finished, timeouts;
     private long firstStartMs = -1, lastEndMs = -1;
     private boolean running = true;
+    /** Ostinato: the fleet's shared learner, when the arena tunes (duels are then head-to-head pairs); null otherwise. */
+    private volatile baritone.process.FleetSpsa tuning;
+    private long lastExpire;
+
+    public void setTuning(baritone.process.FleetSpsa tuning) {
+        this.tuning = tuning;
+    }
 
     public HeadlessArena(Config config, ArenaAdmin admin, Supplier<List<ArenaSeat>> seats) {
         if (config.padSpacing() < 96) {
@@ -321,6 +328,11 @@ public final class HeadlessArena {
     private void fight(Match m, long nowMs) {
         m.phase = Phase.FIGHT;
         m.fightMs = nowMs;
+        baritone.process.FleetSpsa learner = tuning;
+        if (learner != null && m.sides.size() == 2 && config.format().size() == 1) {
+            // a duel of two bots of one kit: one fight is a whole head-to-head pair (plus arm against minus arm)
+            learner.pairUp(m.sides.get(0).get(0).name(), m.sides.get(1).get(0).name());
+        }
         // the setup's deaths (a fighter killed between matches) do not count against it
         for (List<ArenaSeat> side : m.sides) for (ArenaSeat s : side) m.deathsAtStart.put(s, s.deaths());
         boolean duel = m.sides.size() == 2 && config.format().size() == 1;
@@ -353,6 +365,14 @@ public final class HeadlessArena {
 
     private void end(Match m, long nowMs, String how) {
         onPad[m.pad] = null;
+        baritone.process.FleetSpsa learner = tuning;
+        if (learner != null) {
+            for (List<ArenaSeat> side : m.sides) for (ArenaSeat seat : side) learner.unpair(seat.name());
+            if (nowMs - lastExpire > 60_000) {
+                lastExpire = nowMs;
+                learner.expire(10 * 60_000L); // a pair whose bot left mid-fight
+            }
+        }
         lastEndMs = nowMs;
         finished++;
         List<String> cmds = new ArrayList<>();
@@ -461,6 +481,12 @@ public final class HeadlessArena {
         recent.forEach(rs::add);
         o.add("recent", rs);
         o.addProperty("queued", queue.size());
+        baritone.process.FleetSpsa learner = tuning;
+        if (learner != null) {
+            JsonArray tl = new JsonArray();
+            learner.report().forEach(tl::add);
+            o.add("tuning", tl);
+        }
         return o;
     }
 }

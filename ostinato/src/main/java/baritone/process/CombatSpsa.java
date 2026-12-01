@@ -34,7 +34,7 @@ import java.util.function.Consumer;
  * judged for nothing ({@link CombatOutcome.Fight#unsynced} or {@code mixed}) is fought again under the same arm.
  * Nothing here reads or moves how the bot aims or clicks: those are not tuned numbers.
  */
-final class CombatSpsa {
+final class CombatSpsa implements SpsaLearner {
     /** Every number that decides how fast it moves and how sure it must be. */
     static final class Rules {
         /** Perturbation at the first pair, in steps; it decays by {@link #GAMMA} but never below one step. */
@@ -158,23 +158,23 @@ final class CombatSpsa {
         this.rng = rng;
     }
 
-    boolean on() {
+    public boolean on() {
         return on;
     }
 
-    void on(boolean on) {
+    public void on(boolean on) {
         if (this.on == on) return;
         this.on = on;
         contexts.values().forEach(Ctx::newPair); // a pair cut by switching is started again
     }
 
-    void clear() {
+    public void clear() {
         contexts.clear();
         dirty = urgent = true;
     }
 
     /** The value of one number for the next fight in this context; its baseline while off. Asked between fights only. */
-    int value(String context, int knob) {
+    public int value(String context, int knob) {
         if (!on) return knobs.get(knob).base;
         return ctx(context).value(knob);
     }
@@ -195,7 +195,7 @@ final class CombatSpsa {
     }
 
     /** A fight has ended; it was fought under the arm {@link #value} named for its context. */
-    void fight(CombatOutcome.Fight f) {
+    public void fight(CombatOutcome.Fight f) {
         if (!on || f == null || f.context == null) return;
         if (f.unsynced || f.mixed) return; // judged for nothing: the same arm is fought again
         Ctx s = ctx(f.context);
@@ -312,19 +312,19 @@ final class CombatSpsa {
         return contexts.computeIfAbsent(context, Ctx::new);
     }
 
-    boolean dirty() {
+    public boolean dirty() {
         return dirty;
     }
 
-    boolean urgent() {
+    public boolean urgent() {
         return urgent;
     }
 
-    void saved() {
+    public void saved() {
         dirty = urgent = false;
     }
 
-    List<String> report() {
+    public List<String> report() {
         List<String> lines = new ArrayList<>();
         contexts.forEach((name, s) -> lines.add(String.format(Locale.ROOT, "%s: spsa %s, %d pairs, %d tests, %d kept, %d dropped; trusted %s; last: %s",
                 name, s.phase == Phase.TUNE ? "tuning" : "testing (" + s.cn + " pairs, llr " + String.format(Locale.ROOT, "%.2f", llr(s.cn, s.cs, s.cs2)) + ")",
@@ -344,7 +344,7 @@ final class CombatSpsa {
      * What is learned: point, trusted values, counts, and a test under way with its pairs so far (Ostinato: a restart
      * used to drop it back to tuning, and the next test came 150 pairs later; a 117-pair mace test was lost so).
      */
-    List<String> save() {
+    public List<String> save() {
         List<String> lines = new ArrayList<>();
         lines.add(VERSION);
         contexts.forEach((name, s) -> {
@@ -362,7 +362,7 @@ final class CombatSpsa {
     }
 
     /** Reads what {@link #save} wrote among other lines; a context line that does not fit the numbers as they are now is left out. */
-    int load(Iterable<String> lines) {
+    public int load(Iterable<String> lines) {
         contexts.clear();
         int taken = 0;
         boolean in = false;

@@ -31,4 +31,20 @@ public interface ICombatWorld {
     default boolean isTeammate(net.minecraft.world.entity.Entity entity) {
         return false;
     }
+
+    /**
+     * Ostinato: a learner shared by a fleet of bots (a {@code baritone.process.FleetSpsa}) for this context to tune with
+     * instead of its own; null for a client, which keeps its own.
+     */
+    default Object fleetTuning() {
+        return null;
+    }
+
+    /**
+     * Ostinato: how many deaths the server has told this player of (PlayerCombatKill), for a host that keeps one player
+     * object across respawns; -1 for a client, whose respawn makes a new player object and is seen by that.
+     */
+    default int deaths() {
+        return -1;
+    }
 }

@@ -215,6 +215,27 @@ public class HeadlessArenaTest {
         assertTrue(a.releaseCommands().isEmpty());
     }
 
+    /** Tuning: a duel's two fighters lease the two arms of one head-to-head pair, and the pairing ends with the match. */
+    @Test
+    public void tunedDuelsAreHeadToHeadPairs() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(2);
+        HeadlessArena a = arena("1v1", 1, 120_000, null, admin, s);
+        baritone.process.FleetSpsa learner = new baritone.process.FleetSpsa(null, 1, 8, 0.16, x -> {});
+        a.setTuning(learner);
+        a.step(0);
+        a.step(1500);
+        String ctx = "sword/player@0";
+        baritone.process.FleetSpsa.Ticket t1 = learner.lease("B1", ctx), t2 = learner.lease("B2", ctx);
+        assertEquals("one pair, both arms", -t1.arm(), t2.arm());
+        assertTrue(t1.counted() && t2.counted());
+        s.get(1).deaths++;
+        a.step(1750);
+        baritone.process.FleetSpsa.Ticket t3 = learner.lease("B1", ctx);
+        assertTrue("after the match B1 is no longer paired: a solo arm", t3.counted());
+        assertTrue(a.statusJson().has("tuning"));
+    }
+
     @Test
     public void padsTooCloseAreRefused() {
         HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 2, 0, -60, 0, 32, 3.0,

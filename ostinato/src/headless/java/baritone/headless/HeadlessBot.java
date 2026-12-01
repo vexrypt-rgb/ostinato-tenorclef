@@ -1656,6 +1656,17 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         return health() <= 0.0f;
     }
 
+    /** Ostinato: the fleet's shared learner (a FleetSpsa) this bot's fights tune, or null. */
+    private volatile Object fleetTuning;
+
+    public Object fleetTuning() {
+        return fleetTuning;
+    }
+
+    public void setFleetTuning(Object fleetTuning) {
+        this.fleetTuning = fleetTuning;
+    }
+
     /** Ostinato: how many times the server has told this bot it died (PlayerCombatKill for its own id). */
     public int deaths() {
         return deaths.get();

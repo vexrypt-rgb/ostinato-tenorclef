@@ -74,7 +74,14 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     private int pearlGrace;
     private String label;
     private LivingEntity target;
-    private final Random rng = new Random(7);
+    private final Random rng = new Random(rngSeed(ctx)); // Ostinato: 7 on a client as before; per bot in a fleet
+
+    /** Ostinato: a client keeps its fixed seed; each headless bot gets its own, or a fleet fights its duels in lockstep. */
+    private static long rngSeed(baritone.api.utils.IPlayerContext ctx) {
+        var world = ctx == null ? null : ctx.combatWorld();
+        String bot = world == null ? null : world.botId();
+        return bot == null ? 7 : 7L * 31 + bot.hashCode();
+    }
     private boolean chase;
     /** The hit being watched. */
     private int duelOpenUntil, lastSeenTick;
@@ -204,6 +211,15 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         // a new player object in the level we were in is a respawn: when it is immediate the client never ticks at 0 health
         if (outcomeMe != null && me != outcomeMe && (me.level() == outcomeMe.level() || outcomeMe.getHealth() <= 0)) outcome.died();
         outcomeMe = me;
+        // Ostinato: a host that keeps its player object across a respawn (a headless bot) counts the deaths instead; a
+        // client answers -1 and is judged by the object above, as before. Missing, every lost fight of an arena bot
+        // closed as a draw when the arena stopped it (the loser's 0 read as 0.5 by the tuner).
+        var deathWorld = ctx.combatWorld();
+        int deaths = deathWorld == null ? -1 : deathWorld.deaths();
+        if (deaths >= 0) {
+            if (outcomeDeaths >= 0 && deaths != outcomeDeaths) outcome.died();
+            outcomeDeaths = deaths;
+        }
         inv.closeAbandoned(me);
         checkEnemyReset(me);
         if (filter == null && enemies.isEmpty()) {
@@ -257,11 +273,11 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         tuneContext = CombatOutcome.context(tuneKit, target instanceof Player, tuneLag);
         boolean auto = Baritone.settings().pvpAutotune.value;
         // Ostinato: the spsa mode stands in for both learners while it is chosen; a change of mode starts from the baselines
-        boolean spsaMode = auto && "spsa".equalsIgnoreCase(Baritone.settings().pvpAutotuneMode.value);
-        if ((auto && !spsaMode) != tuner.on() || spsaMode != spsa.on()) {
+        boolean spsaMode = auto && "spsa".equalsIgnoreCase(Baritone.settings().pvpAutotuneMode.value) || spsa().fleet(); // Ostinato: a fleet learner is spsa
+        if ((auto && !spsaMode) != tuner.on() || spsaMode != spsa().on()) {
             tuner.on(auto && !spsaMode);
             fights.on(auto && !spsaMode);
-            spsa.on(spsaMode);
+            spsa().on(spsaMode);
             policy.tuned.forEach(CombatPolicy.Tuned::reset); // off is the baselines, whatever was trusted or on trial
             policy.whole.forEach(CombatPolicy.Tuned::reset);
         }
@@ -269,8 +285,8 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             // Ostinato: every number, of both kinds, is the same for a whole fight: they move only between two
             if (outcome.between()) {
                 int nt = policy.tuned.size();
-                for (int i = 0; i < nt; i++) policy.tuned.get(i).set(spsa.value(tuneContext, i));
-                for (int i = 0; i < policy.whole.size(); i++) policy.whole.get(i).set(spsa.value(tuneContext, nt + i));
+                for (int i = 0; i < nt; i++) policy.tuned.get(i).set(spsa().value(tuneContext, i));
+                for (int i = 0; i < policy.whole.size(); i++) policy.whole.get(i).set(spsa().value(tuneContext, nt + i));
             }
         } else if (auto) {
             boolean opening = outcome.opening();
@@ -449,7 +465,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                 outcome.tick(target.getId(), target instanceof Player, life(target), target.hurtTime, target.hurtDuration, life(me), seen,
                         attacks != outcomeAttacks, tuneKit, policy.setting(), tuneLag);
                 outcomeAttacks = attacks;
-                if (tuner.urgent() || fights.urgent() || spsa.urgent()) remember(true); // a verdict is the one thing not to lose // Ostinato: spsa too
+                if (tuner.urgent() || fights.urgent() || spsa().urgent()) remember(true); // a verdict is the one thing not to lose // Ostinato: spsa too
             } else outcomeAttacks = attacks; // TNT effects cannot be credited to ACS's melee settings.
         }
     }
@@ -508,7 +524,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         if ("reset".equals(arg)) {
             tuner.clear();
             fights.clear();
-            spsa.clear(); // Ostinato: spsa forgets too
+            spsa().clear(); // Ostinato: spsa forgets too
             all.forEach(CombatPolicy.Tuned::reset);
             remember(true);
         } else if ("clear".equals(arg)) {
@@ -538,7 +554,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         for (String line : outcome.report()) sb.append('\n').append(line);
         for (String line : tuner.report()) sb.append('\n').append(line);
         for (String line : fights.report()) sb.append('\n').append(line);
-        for (String line : spsa.report()) sb.append('\n').append(line); // Ostinato: spsa mode
+        for (String line : spsa().report()) sb.append('\n').append(line); // Ostinato: spsa mode
         return sb.toString();
     }
 
@@ -565,7 +581,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
      * the memory.
      */
     private void remember(boolean now) {
-        if (!tuner.dirty() && !fights.dirty() && !spsa.dirty()) return; // Ostinato: spsa too
+        if (!tuner.dirty() && !fights.dirty() && !spsa().dirty()) return; // Ostinato: spsa too
         long ms = System.currentTimeMillis();
         if (!now && ms - rememberedAt < 60_000) return;
         rememberedAt = ms;
@@ -574,7 +590,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             Files.createDirectories(tunerFile.getParent());
             List<String> lines = tuner.save();
             lines.addAll(fights.save());
-            lines.addAll(spsa.save()); // Ostinato: spsa after both, read back by its own version line
+            lines.addAll(spsa().save()); // Ostinato: spsa after both, read back by its own version line
             Files.write(tmp, lines, StandardCharsets.UTF_8);
             Files.move(tmp, tunerFile, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException | RuntimeException e) {
@@ -583,7 +599,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         }
         tuner.saved(); // not again until there is something new to write
         fights.saved();
-        spsa.saved(); // Ostinato
+        spsa().saved(); // Ostinato
     }
 
     /** Reads back what an earlier session learned. Nothing read is in force while {@code pvpAutotune} is off. */
@@ -593,7 +609,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             List<String> lines = Files.readAllLines(tunerFile, StandardCharsets.UTF_8);
             tuner.load(lines);
             fights.load(lines);
-            spsa.load(lines); // Ostinato
+            spsa().load(lines); // Ostinato
         } catch (IOException | RuntimeException e) {
             // an unreadable file is a first session
         }
@@ -670,7 +686,18 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     /** Moves the numbers a fight is fought whole under, between two fights, while it is on. Off, it is never asked either. */
     private final CombatFightTuner fights = new CombatFightTuner(policy.whole, recorder::note, OstinatoRandom.create("pvp.fights")); // Ostinato: seedable
     /** Ostinato: the spsa mode of the autotune, over both kinds of numbers (per-window ones first, then the whole-fight ones). */
-    private final CombatSpsa spsa = new CombatSpsa(spsaKnobs(policy), recorder::note, OstinatoRandom.create("pvp.spsa")); // Ostinato: seedable
+    private final CombatSpsa localSpsa = new CombatSpsa(spsaKnobs(policy), recorder::note, OstinatoRandom.create("pvp.spsa")); // Ostinato: seedable
+
+    /**
+     * Ostinato: the spsa learner in force: the fleet's, while the host offers one ({@link baritone.api.combat.ICombatWorld#fleetTuning},
+     * a fleet of headless bots in one JVM), else this process's own (a client always).
+     */
+    private SpsaLearner spsa() {
+        var world = ctx.combatWorld();
+        Object fleet = world == null ? null : world.fleetTuning();
+        if (fleet instanceof FleetSpsa f && world.botId() != null) return f.client(world.botId());
+        return localSpsa;
+    }
 
     // Ostinato: the order CombatSpsa indexes the numbers in
     private static List<CombatPolicy.Tuned> spsaKnobs(CombatPolicy policy) {
@@ -683,7 +710,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         public void window(String context, String setting, CombatOutcome.Tally window, String end) { tuner.window(context, setting, window, end); }
         public void fight(CombatOutcome.Fight fight) {
             fights.fight(fight);
-            spsa.fight(fight); // Ostinato: off, it ignores the fight
+            spsa().fight(fight); // Ostinato: off, it ignores the fight
         }
     });
     private String tuneKit, tuneContext; // this tick's kit and what its windows are kept under
@@ -691,6 +718,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     private Object lagServer; // the connection the measure was made on
     private int tuneLag, notedLag = -1; // this tick's lag band, and the last one the fight log was told of
     private Player outcomeMe;
+    private int outcomeDeaths = -1; // Ostinato: the host's death count when last ticked (-1: a client)
     private int outcomeAttacks;
     private final CombatShield shield = new CombatShield(ctx, inv, aimer, targeting, defense, phase, policy.shield, new CombatShield.Hands() {
         public boolean select(Player me, int slot) { return PvpProcess.this.select(me, slot); }
@@ -965,9 +993,15 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     public void onLostControl() {
         if (Boolean.getBoolean("ostinato.bombardtest.trace")) new Throwable("BOMBARDTRACE onLostControl").printStackTrace(System.out); // Ostinato: opt-in rod diagnosis
         bombardHands.cancel();
+        // Ostinato: stopped right after a death the server announced (a headless bot cancels its pathing at death, before
+        // the fight's next tick could see it): the fight ended in that death, not in a draw
+        var deathWorld = ctx.combatWorld();
+        int deaths = deathWorld == null ? -1 : deathWorld.deaths();
+        if (deaths >= 0 && outcomeDeaths >= 0 && deaths != outcomeDeaths) outcome.died();
         outcome.interrupt("lost");
         remember(true);
         outcomeMe = null;
+        outcomeDeaths = -1; // Ostinato: the next fight takes its own baseline
         endFight(ctx.entity(), "lost");
         scherzo.reset(); // Ostinato (Scherzo): whatever takes over, the path we watched is not the one we come back to
         bombard.foe(null); // Ostinato (Bombard): the fight is over; the TNT it watches burn on and are still watched

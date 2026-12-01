@@ -202,6 +202,55 @@ public class HeadlessPvpTest {
         assertTrue("a new object", now != ghost);
     }
 
+    /**
+     * A headless bot keeps its player object across a respawn, so the fight learns of its death from the server's
+     * PlayerCombatKill count (ICombatWorld.deaths): the fight closes as a death, not a draw when the arena stops it.
+     * Checked through the fleet learner: the bot's result arrives and counts no draw.
+     */
+    @Test
+    public void aDeathAnnouncedByTheServerClosesTheFightAsADeath() {
+        Fight f = new Fight(2.2);
+        baritone.process.FleetSpsa learner = new baritone.process.FleetSpsa(null, 1, 8, 0.16, x -> {});
+        f.bot.setFleetTuning(learner);
+        learner.pairUp("Me", "X");
+        f.pvp("Foe");
+        f.tick(20);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        f.bot.onPacket(new net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket(f.bot.playerId(),
+                net.minecraft.network.chat.Component.literal("Me was slain")));
+        assertEquals(1, f.bot.deaths());
+        f.tick(3);
+        // checked before any stop: here the foe stays in reach, so a second fight opens at once (the arena's loser
+        // respawns far away instead), and stopping that one is a draw of its own
+        String ctx = learner.report().get(0).split(":")[0];
+        baritone.process.FleetSpsa.Ticket x = learner.lease("X", ctx);
+        assertTrue("X holds the other arm of Me's pair", x.counted());
+        learner.report(x, 1.0, "", false);
+        String line = learner.report().get(0);
+        assertTrue("Me's fight was reported and completed the pair: " + line, line.contains(", 1 pairs,"));
+        assertTrue("and it was a death, not a draw: " + line, line.contains(" 0 draws"));
+    }
+
+    /** As live: the death's "cancel" stops the fight before its next tick; the fight still ends in the death. */
+    @Test
+    public void aFightStoppedRightAfterTheDeathEndsInTheDeath() {
+        Fight f = new Fight(2.2);
+        baritone.process.FleetSpsa learner = new baritone.process.FleetSpsa(null, 1, 8, 0.16, x -> {});
+        f.bot.setFleetTuning(learner);
+        learner.pairUp("Me", "X");
+        f.pvp("Foe");
+        f.tick(20);
+        f.bot.onPacket(new net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket(f.bot.playerId(),
+                net.minecraft.network.chat.Component.literal("Me was slain")));
+        BotContextScope.runWith(f.bot.botContext(), () -> f.driver.pvp("@stop"));
+        String ctx = learner.report().get(0).split(":")[0];
+        baritone.process.FleetSpsa.Ticket x = learner.lease("X", ctx);
+        learner.report(x, 1.0, "", false);
+        String line = learner.report().get(0);
+        assertTrue("reported: " + line, line.contains(", 1 pairs,"));
+        assertTrue("a death, not a draw: " + line, line.contains(" 0 draws"));
+    }
+
     @Test
     public void pvpFoeRunsTheClientsProcessAndSwingsAtAFoeInReach() {
         Fight f = new Fight(2.2);

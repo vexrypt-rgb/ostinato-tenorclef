@@ -646,3 +646,68 @@ megabytes; the 10-bot run's are). The wall-clock bound `PiCheapPathTest` query f
 next to it (its slow query takes 6.6 s off and 9.2 s on, against 10 s, alone on this machine); with the server stopped the suite passed
 (logs `phase2/throughput-gradlew-test*.log`). The test is unchanged.
 
+## 15. Phase 3 log: fleet autotune
+
+### 15.1 What was built
+
+- `FleetSpsa` (main, `baritone.process`): `CombatSpsa`'s method shared by a whole fleet, thread-safe (one lock per learner; bots
+  call it between fights only). Many pairs in flight (`maxOpen` per learner, the rest fight the trusted values uncounted); the
+  gradient from completed pairs only; stale pairs of an earlier phase are discarded. **Head-to-head pairs**: the arena calls
+  `pairUp(a, b)` for a duel and the two bots lease the plus and minus arm of one pair, so one fight completes it. Solo arms for
+  everything else. The same GSPRT confirm step, with `deltaH2H` for head-to-head learners; the self-play guard (6.2.3) applies when
+  solo pairs are in a test. Persistence: `autotune.txt` in `CombatSpsa`'s own `spsa 1` format by atomic replace (a client
+  loads it unchanged, `FleetSpsaTest.theSavedFileLoadsIntoAClient`), and `autotune-history.jsonl`, one line per verdict
+  with pairs, mean, llr, bounds, delta, guard, both sides' means and every number's baseline/before/after.
+  **Validation mode**: matched bots fight the trusted setting against the frozen baselines; nothing learned moves; win rate with
+  a 95% Wilson interval, mean difference and its own GSPRT.
+- Seam: `SpsaLearner` (what PvpProcess asks of the learner; `CombatSpsa` implements it unchanged), `ICombatWorld.fleetTuning()`
+  (default null: a client keeps its own `CombatSpsa`). PvpProcess picks the learner each call (`spsa()`); a fleet learner turns
+  the spsa mode on.
+- Per-bot randomness: `PvpProcess`'s `Random(7)` becomes `Random(7)` on a client and a seed from the bot id on a headless bot
+  (2.x: identical setups had played identical fights).
+- Arena: `"tune": {"dir", "seed", "maxOpen", "deltaH2H", "validate", "load"}` on `POST /arena/start`; duels are paired, the
+  pairing ends with the match, stale pairs expire, the learner saves every minute and on stop, `GET /arena` shows its report.
+
+### 15.2 Sizing the head-to-head test (`FleetSpsaSimTest`, made-up fights, 40 seeds, Bradley-Terry head-to-head)
+
+| world | learner | true win chance of trusted after 500 / 1000 / 2000 / 4000 fights | below baseline | keeps per test |
+|---|---|---|---|---|
+| hill (+10 points, 2 steps off on 3 numbers) | solo pairs | 0.500 / 0.506 / 0.513 / 0.526 | 2/40 | 0.15 |
+| | head-to-head, delta 0.08 | 0.504 / 0.519 / 0.551 / 0.567 | 0/40 | 0.16 |
+| | head-to-head, delta 0.16 | 0.512 / 0.539 / 0.567 / **0.583** | 1/40 | 0.19 |
+| none (baselines are the top) | solo pairs | 0.500 throughout | 0/40 | **0.08** |
+| | head-to-head, delta 0.08 | 0.500 throughout | 0/40 | **0.05** |
+| | head-to-head, delta 0.16 | 0.500 throughout | 0/40 | **0.10** |
+
+Head-to-head pairs learn faster per fight, and delta 0.16 (6.2.2's "the same effect" on the head-to-head scale) keeps the chance-keep
+rate at the test's nominal 0.10 per test. `deltaH2H = 0.16` is the default.
+
+### 15.3 A fault the first live run found
+
+Every lost fight of an arena bot closed as a **draw** (CombatOutcome `end=draw` where the recorder said `death`): a client learns of
+its death from the new player object a respawn makes, the headless bot keeps its object (`respawnReset`), and its own death handler
+cancels the fight before the fight's next tick. The loser's 0 read as 0.5, half the signal. Fixed by `ICombatWorld.deaths()` (the
+server's PlayerCombatKill count; -1 on a client, so its check is unchanged), read on each tick and in `onLostControl`.
+`HeadlessPvpTest.aDeathAnnouncedByTheServerClosesTheFightAsADeath` and `...aFightStoppedRightAfterTheDeathEndsInTheDeath` (both fail
+without it). Draws fell from about half of all fights (`tune1`, `tune2`) to 1.5% (`tune3`).
+
+### 15.4 Live result (vanilla 26.3, Easy, mobs off, 50 bots, sword and iron armour mirror kit, lag band 0)
+
+**Tuning** (`phase3/tune3`, 20 minutes): 2,400 tuning pairs, 16 tests: 3 kept, 12 dropped, 1 under way at the stop (history:
+`tune3/tune/autotune-history.jsonl`). Trusted at the end, against the baselines: `melee.duelCharge 0.90>1.00, melee.duelSpace 2.9>3.1,
+melee.spaceCharge 0.75>0.65, melee.jumpCharge 0.55>0.75, melee.spaceAny 0>1, melee.shieldWait 0>10`. At about one chance keep in ten
+tests, 3 keeps in 15 decided tests would not by themselves show a gain; that is what the validation is for.
+
+**Validation** (`phase3/validate1`, 20 minutes, fresh fights, the trusted setting loaded from `tune3`'s `autotune.txt`, every duel
+trusted against the frozen baselines, sides at random): **5,418 fights, trusted 3,239-2,164 (59.9%, 95% 58.6% to 61.2%), mean
+head-to-head difference +0.231, llr 113.7 against the keep bound 2.08**. 5 timeouts; 184 of 10,836 fight records ended "lost"
+(interrupted). The gain holds against the frozen baseline.
+
+What this does and does not show: the setting beats the baselines **in this setup**: headless bots of this code, mirror sword kit,
+on a flat walled pad, at no added latency. It is not shown against other opponents (players, Carpet bots, other kits), at other lag
+bands, or for the client bot on a real server. `docs/ACS_TUNING.md` found the defaults at the ceiling against its client pool; a
+self-play gain can be a gain against itself only. The next check is the client bot with this `autotune.txt` against the 2026-10-18
+pool (it loads the file unchanged).
+
+Throughput: about 16,000 fights an hour at 50 bots (5,402 matches in 20 minutes in validation); the client measured 112 an hour.
+

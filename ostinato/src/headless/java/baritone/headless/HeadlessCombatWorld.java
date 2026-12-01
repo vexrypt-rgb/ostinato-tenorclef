@@ -41,6 +41,17 @@ final class HeadlessCombatWorld implements ICombatWorld {
         return bot.botId();
     }
 
+    /** The headless body survives a respawn (HeadlessPlayer.respawnReset): the fight learns of a death by this count. */
+    @Override
+    public int deaths() {
+        return bot.deaths();
+    }
+
+    @Override
+    public Object fleetTuning() {
+        return bot.fleetTuning();
+    }
+
     /** Same scoreboard team as this bot, from the mirrored team packets (HeadlessTeams). */
     @Override
     public boolean isTeammate(net.minecraft.world.entity.Entity entity) {

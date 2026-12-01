@@ -24,10 +24,13 @@ final class ArenaRunner {
     private final HeadlessArena arena;
     private final ArenaAdmin admin;
     private final ScheduledExecutorService exec;
+    private final baritone.process.FleetSpsa tuning;
+    private long lastSave = System.currentTimeMillis();
 
-    private ArenaRunner(HeadlessArena arena, ArenaAdmin admin) {
+    private ArenaRunner(HeadlessArena arena, ArenaAdmin admin, baritone.process.FleetSpsa tuning) {
         this.arena = arena;
         this.admin = admin;
+        this.tuning = tuning;
         this.exec = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "headless-arena");
             t.setDaemon(true);
@@ -40,7 +43,12 @@ final class ArenaRunner {
         try {
             long now = System.currentTimeMillis();
             arena.step(now);
+            if (tuning != null && now - lastSave > 60_000) {
+                lastSave = now;
+                tuning.save(); // what the fleet has learned, every minute as well as at each verdict
+            }
             if (!running() && arena.idle()) {
+                if (tuning != null) tuning.save();
                 List<String> release = arena.releaseCommands();
                 if (!release.isEmpty()) admin.run(release);
                 admin.close();
@@ -112,7 +120,31 @@ final class ArenaRunner {
             for (JsonElement e : req.getAsJsonArray("worldRules")) rules.add(e.getAsString());
         }
         if (!rules.isEmpty()) admin.run(rules);
-        return new ArenaRunner(arena, admin);
+        // Ostinato: "tune": {"dir": "...", "seed": 1, "maxOpen": 16, "deltaH2H": 0.16}: the fleet's shared spsa learner
+        // (FleetSpsa); every bot in the arena tunes with it, duels are head-to-head pairs, autotune.txt and
+        // autotune-history.jsonl go to dir.
+        if (req.has("tune")) {
+            JsonObject t = req.getAsJsonObject("tune");
+            baritone.process.FleetSpsa fs = new baritone.process.FleetSpsa(Path.of(str(t, "dir", "headless-bot-logs/pvp/phase3/tune")),
+                    t.has("seed") ? t.get("seed").getAsLong() : System.nanoTime(), num(t, "maxOpen", 16),
+                    t.has("deltaH2H") ? t.get("deltaH2H").getAsDouble() : 0.16, line -> System.out.println("[FleetSpsa] " + line));
+            // "load": an autotune.txt to start from (a validation run puts an earlier run's trusted setting to fresh fights);
+            // "validate": true fights trusted against the baselines instead of tuning (FleetSpsa.validate)
+            if (t.has("load")) {
+                try {
+                    System.out.println("[FleetSpsa] loaded " + fs.load(java.nio.file.Files.readAllLines(Path.of(t.get("load").getAsString()))) + " contexts");
+                } catch (java.io.IOException e) {
+                    throw new IllegalArgumentException("tune.load: " + e.getMessage());
+                }
+            }
+            if (t.has("validate") && t.get("validate").getAsBoolean()) fs.validate(true);
+            for (HeadlessFleetController.ManagedBot b : fleet.listBots()) {
+                if (only.isEmpty() || only.contains(b.id()) || only.contains(b.bot().username())) b.bot().setFleetTuning(fs);
+            }
+            arena.setTuning(fs);
+            return new ArenaRunner(arena, admin, fs);
+        }
+        return new ArenaRunner(arena, admin, null);
     }
 
     private static String str(JsonObject o, String k, String d) {
