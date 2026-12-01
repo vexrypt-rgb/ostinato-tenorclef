@@ -38,7 +38,11 @@ public final class HeadlessPredictivePhysics implements IPredictivePhysics, Head
     private final Supplier<Level> level;
     private final Supplier<Entity> self;
     private final IHealthEstimator health;
+    /** Changes past this many before a tick (a bot that stopped ticking, a whole region reloading) drop everything. */
+    static final int MAX_PENDING = 4096;
+
     private final ConcurrentLinkedQueue<long[]> changes = new ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
     private volatile Thread owner;
     private volatile boolean cleared;
 
@@ -52,13 +56,15 @@ public final class HeadlessPredictivePhysics implements IPredictivePhysics, Head
     public void tick() {
         owner = Thread.currentThread();
         if (cleared) {
-            cleared = false;
             changes.clear();
+            pending.set(0);
+            cleared = false;
             engine.worldChanged();
         }
         Level world = level.get();
         long[] c;
         while ((c = changes.poll()) != null) {
+            pending.decrementAndGet();
             if (c.length == 3) {
                 engine.blockChanged((int) c[0], (int) c[1], (int) c[2]);
             } else if (world != null) {
@@ -102,6 +108,7 @@ public final class HeadlessPredictivePhysics implements IPredictivePhysics, Head
     /** The host is gone: drop the copies and stop the worker. */
     public void close() {
         changes.clear();
+        pending.set(0);
         engine.worldChanged();
     }
 
@@ -127,12 +134,26 @@ public final class HeadlessPredictivePhysics implements IPredictivePhysics, Head
 
     @Override
     public void blockChanged(int x, int y, int z) {
-        changes.add(new long[]{x, y, z});
+        note(new long[]{x, y, z});
     }
 
     @Override
     public void columnChanged(int cx, int cz) {
-        changes.add(new long[]{cx, cz});
+        note(new long[]{cx, cz});
+    }
+
+    /** Queue a change; past {@link #MAX_PENDING} the next tick drops every copy instead (the queue stays bounded). */
+    private void note(long[] change) {
+        if (cleared) return;
+        if (pending.incrementAndGet() > MAX_PENDING) {
+            cleared = true;
+            return;
+        }
+        changes.add(change);
+    }
+
+    int pendingChanges() {
+        return pending.get();
     }
 
     @Override

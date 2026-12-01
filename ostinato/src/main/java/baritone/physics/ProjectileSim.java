@@ -182,7 +182,13 @@ final class ProjectileSim {
                 recordTarget(i, ex, ey, ez, mx, my, mz);
             }
         }
-        if (hit) {
+        if (hit && hitTarget < 0) {
+            // Ostinato: AbstractArrow.onHitBlock: set at the contact point, then backed off 0.05F per axis against the
+            // motion (signum, not the direction), where the stuck arrow rests. The Hit keeps the contact point.
+            b.x = hitX - Math.signum(mx) * (double) 0.05F;
+            b.y = hitY - Math.signum(my) * (double) 0.05F;
+            b.z = hitZ - Math.signum(mz) * (double) 0.05F;
+        } else if (hit) {
             b.x = hitX;
             b.y = hitY;
             b.z = hitZ;

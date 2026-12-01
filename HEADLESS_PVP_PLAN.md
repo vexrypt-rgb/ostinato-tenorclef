@@ -502,8 +502,24 @@ existing tests (`baritone.physics.*`, 62 tests) pass unchanged.
 The headless host: one `PhysicsEngine` per bot (own section copies, cache, scheduler, telemetry), the "game thread" is whichever
 thread is ticking that bot (other threads are refused `NOT_MAIN_THREAD`, as the client refuses off-thread requests), block and column
 changes come from the chunk store's listener and are applied at the next tick. Pinned by `HeadlessPredictivePhysicsTest` (including a
-two-bot isolation case). Not yet compared with vanilla: projectiles, TNT and explosions (`ProjectileSim`, `ExplosionSim`); an
-engine worker thread per bot is started on a bot's first `submit` (100 fighting bots could mean 100 idle workers; to measure in Phase 2).
+two-bot isolation case). An engine worker thread per bot is started on a bot's first `submit` (100 fighting bots could mean 100
+idle workers, each waking every 50 ms; to measure in Phase 2). The store-change queue is bounded (4096 pending; past that the next
+tick drops every copy), so a bot that stops ticking cannot grow it.
+
+Projectiles, TNT and explosions, against vanilla's own entities and `ServerExplosion` code on the same headless level:
+
+- `PpeProjectileVanillaDiffTest`: vanilla `Arrow`, `Snowball` and `PrimedTnt` ticked in the level's server view (the server owns these
+  bodies), the engine asked for every horizon. Arrows (level, lobbed, crosswise, into a wall), a lobbed snowball, TNT sliding and TNT
+  falling into a pit: every compared horizon bit-exact; the crosswise arrow ends where the engine's 40-block snapshot cap ends it
+  (`PARTIAL`, as designed, not a guess). Control: a snowball 1e-6 faster sideways diverges at horizon 1.
+- `PpeExplosionVanillaDiffTest`: a power-4 blast and 16 targets in the open, behind a wall, at its edges and under a roof: exposure
+  (`ServerExplosion.getSeenPercent`) and knockback (`hurtEntities`' arithmetic) bit-exact for every target in reach, including partial
+  cover (1/9 and 4/9 exposure).
+
+One more engine fix came from this: a stuck arrow's end position was the contact point, but `AbstractArrow.onHitBlock` backs the
+arrow off 0.05F per axis against its motion (by sign). The end position is now vanilla's rest position; `Hit` keeps the contact
+point. Damage after armour and
+difficulty is not compared here (it needs a `ServerLevel` to hurt an entity).
 
 Test-suite note: two full runs of this change failed one existing test, `PiCheapPathTest.onMatchesOffOnShortAndOneMedium`
 (`BREAK_PLACE/MEDIUM/0`: the pi-cheap search hit `PathBench.TIMEOUT_MS` = 10 s). The query takes 7.0 s (off) and 8.3 s (on) alone in this

@@ -91,6 +91,27 @@ public class HeadlessPredictivePhysicsTest {
         assertEquals(0, ppe.retainedSections());
     }
 
+    /** A bot that stops ticking cannot grow the change queue past its bound; the next tick starts from fresh copies. */
+    @Test
+    public void changeQueueIsBounded() {
+        HeadlessChunkStore store = PlayerSimVanillaDiff.flat(Blocks.STONE.defaultBlockState());
+        HeadlessLevel level = HeadlessLevel.create(store, PlayerSimVanillaDiffTest.access());
+        HeadlessPredictivePhysics ppe = new HeadlessPredictivePhysics(() -> level, () -> null, null);
+        store.setChangeListener(ppe);
+        ppe.tick();
+        BodyState body = BodyState.builder(BodyState.Type.PLAYER).pos(0.5, -55, 0.5).build();
+        ppe.predict(fall(body));
+        for (int i = 0; i < HeadlessPredictivePhysics.MAX_PENDING * 3; i++) {
+            store.setBlockState(new BlockPos(20, -60, (i % 50) - 25), (i & 1) == 0 ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState());
+        }
+        assertTrue(ppe.pendingChanges() <= HeadlessPredictivePhysics.MAX_PENDING + 1);
+        store.setBlockState(new BlockPos(0, -58, 0), Blocks.STONE.defaultBlockState());
+        ppe.tick();
+        assertEquals(0, ppe.pendingChanges());
+        assertEquals("the overflow dropped the old copy too", -57.0, ppe.predict(fall(body)).landing.y, 1e-9);
+        ppe.close();
+    }
+
     /** Per-bot isolation: two bots' engines keep their own copies, caches and telemetry. */
     @Test
     public void twoBotsShareNothing() {
