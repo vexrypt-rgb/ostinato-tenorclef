@@ -190,6 +190,31 @@ public class HeadlessArenaTest {
         assertTrue(a.idle());
     }
 
+    /** Walls: chunks force-loaded first, the four barrier sides filled next step, and no match before the walls are up. */
+    @Test
+    public void padsAreWalledBeforeTheFirstMatch() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(2);
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 1, 1000, -60, 1000, 128, 3.0,
+                1500, 120_000, HeadlessArena.Config.defaultKit(), null, 0, 16);
+        HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+        a.step(0);
+        assertEquals(List.of("forceload add 984 984 1016 1016"), admin.ran);
+        assertEquals("no match until the walls stand", 0, a.statusJson().get("started").getAsInt());
+        a.step(250);
+        assertTrue(admin.ran.contains("fill 984 -60 984 1016 -57 984 barrier"));
+        assertTrue(admin.ran.contains("fill 1016 -60 984 1016 -57 1016 barrier"));
+        assertEquals(1, a.statusJson().get("started").getAsInt());
+        int before = admin.ran.size();
+        s.get(0).deaths++;
+        a.step(1750);
+        a.step(2000);
+        assertTrue("built once", admin.ran.subList(before, admin.ran.size()).stream().noneMatch(x -> x.startsWith("fill")));
+        a.stop(true, 2250);
+        assertEquals("the force-loads go when the arena stops", List.of("forceload remove 984 984 1016 1016"), a.releaseCommands());
+        assertTrue(a.releaseCommands().isEmpty());
+    }
+
     @Test
     public void padsTooCloseAreRefused() {
         HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 2, 0, -60, 0, 32, 3.0,

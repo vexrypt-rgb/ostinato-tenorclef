@@ -1,0 +1,391 @@
+{
+ "bots": 10,
+ "pads": 5,
+ "seconds": 180,
+ "finished": 138,
+ "timeouts": 2,
+ "matchesPerHour": 2760.0,
+ "mspt_mean": 6.266666666666667,
+ "mspt_max": 8.9,
+ "tps_estimate": 20.0,
+ "samples": [
+  {
+   "t": 10,
+   "server": {
+    "avg": 8.8,
+    "p50": 6.1,
+    "p95": 26.7,
+    "p99": 41.0
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 501,
+    "overruns": 6,
+    "avgTickWorkMs": 6.37939,
+    "lastTickWorkMs": 2.103721,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 5,
+   "timeouts": 0
+  },
+  {
+   "t": 20,
+   "server": {
+    "avg": 4.7,
+    "p50": 4.3,
+    "p95": 7.7,
+    "p99": 17.2
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 702,
+    "overruns": 6,
+    "avgTickWorkMs": 5.347237,
+    "lastTickWorkMs": 2.047266,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 11,
+   "timeouts": 0
+  },
+  {
+   "t": 30,
+   "server": {
+    "avg": 4.8,
+    "p50": 4.5,
+    "p95": 7.0,
+    "p99": 18.7
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 903,
+    "overruns": 6,
+    "avgTickWorkMs": 4.624506,
+    "lastTickWorkMs": 1.471137,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 18,
+   "timeouts": 0
+  },
+  {
+   "t": 40,
+   "server": {
+    "avg": 4.5,
+    "p50": 4.3,
+    "p95": 7.2,
+    "p99": 12.2
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 1104,
+    "overruns": 6,
+    "avgTickWorkMs": 4.096892,
+    "lastTickWorkMs": 1.349386,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 25,
+   "timeouts": 0
+  },
+  {
+   "t": 50,
+   "server": {
+    "avg": 4.6,
+    "p50": 4.6,
+    "p95": 6.9,
+    "p99": 9.7
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 1305,
+    "overruns": 6,
+    "avgTickWorkMs": 3.732966,
+    "lastTickWorkMs": 1.711327,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 32,
+   "timeouts": 0
+  },
+  {
+   "t": 60,
+   "server": {
+    "avg": 4.5,
+    "p50": 4.5,
+    "p95": 6.6,
+    "p99": 7.6
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 1505,
+    "overruns": 6,
+    "avgTickWorkMs": 3.493729,
+    "lastTickWorkMs": 1.416283,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 37,
+   "timeouts": 0
+  },
+  {
+   "t": 70,
+   "server": {
+    "avg": 5.1,
+    "p50": 4.1,
+    "p95": 7.0,
+    "p99": 62.1
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 1706,
+    "overruns": 6,
+    "avgTickWorkMs": 3.278495,
+    "lastTickWorkMs": 1.42821,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 44,
+   "timeouts": 0
+  },
+  {
+   "t": 80,
+   "server": {
+    "avg": 4.9,
+    "p50": 4.6,
+    "p95": 7.3,
+    "p99": 16.3
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 1907,
+    "overruns": 6,
+    "avgTickWorkMs": 3.10344,
+    "lastTickWorkMs": 2.058602,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 50,
+   "timeouts": 0
+  },
+  {
+   "t": 90,
+   "server": {
+    "avg": 5.1,
+    "p50": 4.6,
+    "p95": 7.6,
+    "p99": 14.3
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 2108,
+    "overruns": 6,
+    "avgTickWorkMs": 2.954994,
+    "lastTickWorkMs": 7.761311,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 55,
+   "timeouts": 0
+  },
+  {
+   "t": 100,
+   "server": {
+    "avg": 5.5,
+    "p50": 4.9,
+    "p95": 10.1,
+    "p99": 18.2
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 2309,
+    "overruns": 6,
+    "avgTickWorkMs": 2.836163,
+    "lastTickWorkMs": 1.260889,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 62,
+   "timeouts": 0
+  },
+  {
+   "t": 110,
+   "server": {
+    "avg": 4.9,
+    "p50": 4.5,
+    "p95": 7.3,
+    "p99": 13.8
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 2509,
+    "overruns": 6,
+    "avgTickWorkMs": 2.718307,
+    "lastTickWorkMs": 1.410958,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 68,
+   "timeouts": 0
+  },
+  {
+   "t": 120,
+   "server": {
+    "avg": 5.8,
+    "p50": 5.3,
+    "p95": 9.5,
+    "p99": 16.6
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 2710,
+    "overruns": 6,
+    "avgTickWorkMs": 2.629104,
+    "lastTickWorkMs": 1.229183,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 74,
+   "timeouts": 0
+  },
+  {
+   "t": 130,
+   "server": {
+    "avg": 7.8,
+    "p50": 6.0,
+    "p95": 20.7,
+    "p99": 48.1
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 2910,
+    "overruns": 6,
+    "avgTickWorkMs": 2.567462,
+    "lastTickWorkMs": 1.485428,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 85,
+   "timeouts": 2
+  },
+  {
+   "t": 140,
+   "server": {
+    "avg": 7.5,
+    "p50": 5.7,
+    "p95": 20.5,
+    "p99": 25.3
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 3111,
+    "overruns": 6,
+    "avgTickWorkMs": 2.542433,
+    "lastTickWorkMs": 1.116248,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 97,
+   "timeouts": 2
+  },
+  {
+   "t": 151,
+   "server": {
+    "avg": 8.8,
+    "p50": 6.0,
+    "p95": 28.5,
+    "p99": 33.7
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 3312,
+    "overruns": 6,
+    "avgTickWorkMs": 2.534364,
+    "lastTickWorkMs": 0.933359,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 108,
+   "timeouts": 2
+  },
+  {
+   "t": 161,
+   "server": {
+    "avg": 8.2,
+    "p50": 6.2,
+    "p95": 21.9,
+    "p99": 27.5
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 3513,
+    "overruns": 6,
+    "avgTickWorkMs": 2.505967,
+    "lastTickWorkMs": 1.091321,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 119,
+   "timeouts": 2
+  },
+  {
+   "t": 171,
+   "server": {
+    "avg": 8.4,
+    "p50": 6.8,
+    "p95": 22.1,
+    "p99": 31.3
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 3713,
+    "overruns": 6,
+    "avgTickWorkMs": 2.486645,
+    "lastTickWorkMs": 1.223552,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 128,
+   "timeouts": 2
+  },
+  {
+   "t": 181,
+   "server": {
+    "avg": 8.9,
+    "p50": 6.9,
+    "p95": 23.0,
+    "p99": 30.1
+   },
+   "scheduler": {
+    "activeBots": 10,
+    "ticks": 3914,
+    "overruns": 6,
+    "avgTickWorkMs": 2.486016,
+    "lastTickWorkMs": 1.579161,
+    "maxDriftMs": 182.475802,
+    "errors": 0
+   },
+   "connected": 10,
+   "finished": 138,
+   "timeouts": 2
+  }
+ ]
+}

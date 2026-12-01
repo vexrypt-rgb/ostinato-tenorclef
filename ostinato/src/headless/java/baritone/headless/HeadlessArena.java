@@ -61,7 +61,13 @@ public final class HeadlessArena {
      * starting matches after this many (0: no limit).
      */
     public record Config(Format format, int pads, int originX, int originY, int originZ, int padSpacing, double radius,
-                         long settleMs, long timeoutMs, List<String> kit, Path results, int maxMatches) {
+                         long settleMs, long timeoutMs, List<String> kit, Path results, int maxMatches, int wallRadius) {
+        /** Without walls (tests and callers that place their own arena). */
+        public Config(Format format, int pads, int originX, int originY, int originZ, int padSpacing, double radius,
+                      long settleMs, long timeoutMs, List<String> kit, Path results, int maxMatches) {
+            this(format, pads, originX, originY, originZ, padSpacing, radius, settleMs, timeoutMs, kit, results, maxMatches, 0);
+        }
+
         public static List<String> defaultKit() {
             return List.of("clear {p}", "effect clear {p}", "effect give {p} instant_health 1 10", "effect give {p} saturation 1 10",
                     "item replace entity {p} hotbar.0 with diamond_sword",
@@ -106,6 +112,9 @@ public final class HeadlessArena {
     private final Deque<ArenaSeat> queue = new ArrayDeque<>();
     private final Map<String, ArenaSeat> busy = new HashMap<>();
     private final Match[] onPad;
+    /** Ostinato: pads whose walls are up (or that need none). */
+    private final boolean[] walled;
+    private final boolean[] forceloaded;
     private final Map<String, int[]> record = new LinkedHashMap<>(); // name -> {wins, losses, draws}
     private final Map<String, String> lastOpponent = new HashMap<>(); // duels: whom each seat fought last
     private final Deque<JsonObject> recent = new ArrayDeque<>();
@@ -123,6 +132,10 @@ public final class HeadlessArena {
         this.admin = admin;
         this.seats = seats;
         this.onPad = new Match[Math.max(1, config.pads())];
+        this.walled = new boolean[onPad.length];
+        this.forceloaded = new boolean[onPad.length];
+        if (config.wallRadius() <= 0) java.util.Arrays.fill(walled, true);
+        else if (config.wallRadius() * 2 + 2 > config.padSpacing()) throw new IllegalArgumentException("walls wider than the pad spacing");
     }
 
     public Config config() {
@@ -145,6 +158,7 @@ public final class HeadlessArena {
         for (int pad = 0; pad < onPad.length; pad++) {
             if (onPad[pad] != null) continue;
             if (config.maxMatches() > 0 && started >= config.maxMatches()) break;
+            if (!walled[pad] && !buildWalls(pad)) continue;
             List<ArenaSeat> picked = take(config.format().players());
             if (picked == null) break;
             List<List<ArenaSeat>> sides = new ArrayList<>();
@@ -170,6 +184,23 @@ public final class HeadlessArena {
                 if (m != null) end(m, nowMs, "aborted");
             }
         }
+    }
+
+    /**
+     * Ostinato: the server state the arena leaves that costs it every tick: the pads' force-loaded chunks (450 of them for
+     * 50 pads kept an idle server busy). Run when the arena has stopped and emptied; the walls stay for the next arena.
+     */
+    public synchronized List<String> releaseCommands() {
+        List<String> out = new ArrayList<>();
+        for (int pad = 0; pad < forceloaded.length; pad++) {
+            if (!forceloaded[pad]) continue;
+            double[] c = padCentre(pad);
+            int cx = (int) Math.floor(c[0]), cz = (int) Math.floor(c[2]), r = config.wallRadius();
+            out.add(String.format(Locale.ROOT, "forceload remove %d %d %d %d", cx - r, cz - r, cx + r, cz + r));
+            forceloaded[pad] = false;
+            walled[pad] = false; // re-checked (and the chunks loaded again) if this arena starts more matches
+        }
+        return out;
     }
 
     public synchronized boolean idle() {
@@ -225,6 +256,36 @@ public final class HeadlessArena {
                 return;
             }
         }
+    }
+
+    /**
+     * Ostinato: a ring of barrier blocks {@link Config#wallRadius} out from the pad centre, 4 high: a fight stays on its
+     * pad. Without it a fighter that fled at low health (the process's own choice) ran 600 blocks across the other pads
+     * with its chaser at the same speed, until the 120 s timeout (tp50: 6 of 959 matches). The pad's chunks are
+     * force-loaded first (fill needs them loaded) and stay so while the arena runs; a fill the server refuses is retried
+     * on the next step and the pad waits.
+     */
+    private boolean buildWalls(int pad) {
+        double[] c = padCentre(pad);
+        int cx = (int) Math.floor(c[0]), cz = (int) Math.floor(c[2]), r = config.wallRadius(), y = config.originY(), top = y + 3;
+        if (!forceloaded[pad]) {
+            admin.run(List.of(String.format(Locale.ROOT, "forceload add %d %d %d %d", cx - r, cz - r, cx + r, cz + r)));
+            forceloaded[pad] = true;
+            return false; // the chunks load over the next ticks
+        }
+        List<String> fills = List.of(
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - r, y, cz - r, cx + r, top, cz - r),
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - r, y, cz + r, cx + r, top, cz + r),
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - r, y, cz - r, cx - r, top, cz + r),
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx + r, y, cz - r, cx + r, top, cz + r));
+        for (String reply : admin.run(fills)) {
+            String low = reply == null ? "" : reply.toLowerCase(Locale.ROOT);
+            if (!(low.contains("filled") || low.contains("no blocks were filled") || low.equals("ok"))) {
+                return false;
+            }
+        }
+        walled[pad] = true;
+        return true;
     }
 
     private double[] padCentre(int pad) {

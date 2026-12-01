@@ -571,7 +571,8 @@ Not changed, noted: the bot asks to respawn as soon as it dies (a player clickin
 
 1. **Inbound packets on the bot's tick thread (vanilla's model).** Today the headless bot handles play packets on the network thread and
    answers pings and teleports there. Vanilla queues them for its main thread. Evidence for the change: the 1-in-20 login correction
-   above. Risk: it touches the ping/pong ordering that earlier Grim TransactionOrder and Post fixes were built on, so it needs its own
+   above, and in the 50-bot arena (14.1) look flicks after respawn teleports, a respawn request between an Attack and its Punch, and
+   positions from the previous pad after arena teleports, all orders vanilla cannot produce. Risk: it touches the ping/pong ordering that earlier Grim TransactionOrder and Post fixes were built on, so it needs its own
    anticheat run. Default if no answer: leave as is and count the login correction as a known, explained server warning.
 
 ## 14. Phase 2 log: the fleet arena
@@ -600,5 +601,40 @@ no server movement warning. Unit tests: `HeadlessArenaTest` (7).
 
 Seen, for Phase 3: every `PvpProcess` uses `new Random(7)`, so identical setups play near-identical fights (in `arena1` both pads'
 duels ended in the same millisecond). Changing it would change the client; a per-bot seed belongs in Phase 3 with the tuners' seeds.
-Not done yet: throughput at 10/50/100 bots with server tick time, pad spacing from a measured tracking range (128 is a safe constant).
+### 14.1 Throughput (vanilla 26.3 server and the fleet on one 4-core machine, 1v1 on N/2 walled pads, 5 minutes each)
+
+`throughput.py` starts the arena and samples the server's `tick query` and the fleet scheduler every 10 s (`phase2/tp*/throughput.json`).
+
+| bots | pads | matches in 300 s | matches/hour | timeouts | server ms/tick mean / max | server TPS | fleet tick ms (avg) | fleet overruns | server move warnings |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 (`tp10b`) | 5 | 349 | 4,188 | 0 | 4.7 / 5.6 | 20 | 2.1 | 5 | 0 |
+| 50 (`tp50b`) | 25 | 1,390 | 16,680 | 1 | 17.9 / 22.2 | 20 | 11.3 | 59 | 1 |
+| 100 (`tp100`) | 50 | 2,238 | 26,856 | 3 | 32.6 / 36.2 | 20 | 23.8 | 442 (7% of ticks) | 0 |
+
+The brief's baseline was about 112 rounds/hour on the client; 50 headless bots give about 150x that, 100 about 240x. The server never left 20 TPS.
+At 100 bots the fleet (sharing the 4 cores with the server, load 7) overran its 50 ms tick on 7% of ticks: those bots ticked late, like a
+client with a hitch. A dedicated fleet machine would remove it; noted for Phase 3 (late ticks are a lag band the tuner must not learn from).
+
+What the throughput runs found and fixed:
+
+| # | Found | Fix |
+|---|---|---|
+| 1 | dropped kits piled up (646 items in 3 minutes on 5 pads) and doubled the server's tick time | the arena's world rules at start: `keep_inventory true`, items cleared (`worldRules` overrides) |
+| 2 | after an arena teleport across chunks, both duellists fought the other's frozen ghost for 120 s (`tp10`, 2 timeouts): the mirror forgot a removed entity but did not mark it removed, so the fight kept the old object while the server re-added the player as a new one | `HeadlessEntityTracker.discard`: removed, replaced (same id) and cleared entities are `setRemoved` + `onClientRemoval`, as `ClientLevel.removeEntity`; `HeadlessPvpTest.aRemovedAndReAddedFoeIsFoughtAsTheNewEntity` (fails without the fix) |
+| 3 | a fighter at low health fled (the process's own choice) 600 blocks across other pads with its chaser at the same speed (`tp50`, 6 timeouts in 959) | barrier walls round each pad (radius 16, 4 high; chunks force-loaded first, `HeadlessArenaTest.padsAreWalledBeforeTheFirstMatch`): 1 timeout in 1,390 |
+
+Still seen, all from one cause (open decision 13.1, inbound packets handled on the network thread while the bot ticks): in `tp50b`,
+10 of 50 bots had one or two packet-rule violations in about 6,500 ticks each: a look step over 32 degrees right after a respawn teleport
+(the teleport applied mid-tick: AcceptTeleport says yaw 0, the tick's PosRot still carries the old yaw, then Rot 0), and once a respawn
+request (ClientCommand, sent from the network thread) between an Attack and its Punch. Server movement warnings from the same race: 1 in
+`tp50b` (a position from the old pad after an arena teleport), 2 in `tp50`. Vanilla cannot produce these orders because it handles packets
+on its main thread.
+
+Pad spacing stays the 128-block constant (no tracking-range measurement yet); with walls a fight cannot leave its pad anyway.
+
+Two more things from these runs: the arena left its pads' chunks force-loaded (450 chunks for 50 pads), which kept an idle server busy;
+it now releases them when it stops (`HeadlessArena.releaseCommands`). Fight recordings of the 50 and 100-bot runs were not kept (tens of
+megabytes; the 10-bot run's are). The wall-clock bound `PiCheapPathTest` query failed the full suite twice while the game server ran
+next to it (its slow query takes 6.6 s off and 9.2 s on, against 10 s, alone on this machine); with the server stopped the suite passed
+(logs `phase2/throughput-gradlew-test*.log`). The test is unchanged.
 

@@ -399,6 +399,20 @@ public final class HeadlessEntityTracker {
         return handleInner(packet, selfId);
     }
 
+    /**
+     * Ostinato: ClientLevel.removeEntity: the entity object is marked removed (setRemoved, onClientRemoval), not only
+     * forgotten. Forgotten only, a fight kept its target object, alive and frozen where the server stopped sending it:
+     * after an arena teleport the server removed and re-added each opponent, and both bots fought the other's ghost for
+     * the full 120 s (tp10, matches 5 and 7).
+     */
+    private static void discard(Tracked tracked) {
+        Entity e = tracked == null ? null : tracked.entity;
+        if (e != null && !e.isRemoved()) {
+            e.setRemoved(Entity.RemovalReason.DISCARDED);
+            e.onClientRemoval();
+        }
+    }
+
     private boolean handleInner(Object packet, int selfId) {
         if (packet instanceof ClientboundAddEntityPacket add) {
             if (add.getId() != selfId) {
@@ -409,7 +423,7 @@ public final class HeadlessEntityTracker {
         if (packet instanceof ClientboundRemoveEntitiesPacket remove) {
             for (int id : remove.entityIds()) {
                 if (id != selfId) {
-                    entities.remove(id);
+                    discard(entities.remove(id));
                 }
             }
             return true;
@@ -599,7 +613,7 @@ public final class HeadlessEntityTracker {
             lastTakePlayerId = take.getPlayerId();
             lastTakeAmount = take.getAmount();
             lastTakeAtNanos = System.nanoTime();
-            entities.remove(take.getItemId());
+            discard(entities.remove(take.getItemId()));
             return true;
         }
         return false;
@@ -640,7 +654,7 @@ public final class HeadlessEntityTracker {
             }
         }
         tracked.syncEntity();
-        entities.put(tracked.id, tracked);
+        discard(entities.put(tracked.id, tracked)); // ClientLevel.addEntity removes an entity with the same id first
     }
 
     private static void applyMove(Tracked tracked, ClientboundMoveEntityPacket packet) {
@@ -690,6 +704,9 @@ public final class HeadlessEntityTracker {
     }
 
     public void clear() {
+        for (Tracked t : entities.values()) {
+            discard(t); // a new level: nothing of the old one is alive for whoever still holds it
+        }
         entities.clear();
     }
 

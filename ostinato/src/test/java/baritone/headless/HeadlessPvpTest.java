@@ -176,6 +176,32 @@ public class HeadlessPvpTest {
         assertTrue("the enemy: " + hit, hit.contains(8));
     }
 
+    /**
+     * The server removes and re-adds a player (an arena teleport across chunks): the fight drops the removed object and
+     * fights the new one, as vanilla's ClientLevel.removeEntity marks it removed. Seen live: both bots fought the other's
+     * frozen ghost for 120 s.
+     */
+    @Test
+    public void aRemovedAndReAddedFoeIsFoughtAsTheNewEntity() {
+        Fight f = new Fight(6.0);
+        f.pvp("Foe");
+        f.tick(5);
+        net.minecraft.world.entity.Entity ghost = f.bot.entities().commonEntity(7);
+        f.bot.entities().handle(new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(7), 1);
+        assertTrue("the removed entity is marked removed", ghost.isRemoved());
+        f.bot.entities().handle(new ClientboundAddEntityPacket(7, f.foeUuid, 0.5, -60.0, -2.2, 0f, 0f,
+                EntityTypes.PLAYER, 0, Vec3.ZERO, 0.0), 1);
+        f.tick(80);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        int attacks = 0;
+        for (Packet<?> p : f.transport.sent) {
+            if (p instanceof ServerboundAttackPacket a && a.entityId() == 7) attacks++;
+        }
+        assertTrue("it found the re-added foe 2.2 blocks behind and hit it", attacks >= 1);
+        net.minecraft.world.entity.Entity now = f.bot.entities().commonEntity(7);
+        assertTrue("a new object", now != ghost);
+    }
+
     @Test
     public void pvpFoeRunsTheClientsProcessAndSwingsAtAFoeInReach() {
         Fight f = new Fight(2.2);
