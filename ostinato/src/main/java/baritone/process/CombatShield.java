@@ -9,7 +9,6 @@ import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 import static baritone.process.CombatInventory.*;
 
@@ -231,7 +230,7 @@ final class CombatShield {
                 if (!hands.select(me, pearlSlot)) return hands.decide("swap");
                 Rotation r = RotationUtils.calcRotationFromVec3d(eye, eye.add(need), ctx.playerRotations());
                 if (!aimer.face(r.getYaw(), r.getPitch(), 2.5f)) return hands.decide("pearl");
-                press(ctx.minecraft().options.keyUse);
+                ctx.combatInput().pressUse();
                 phase.pearlStage = 2;
                 phase.pearlTicks = 0;
                 phase.pearlFrom = me.position();

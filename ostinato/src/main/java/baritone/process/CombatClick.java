@@ -5,7 +5,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 import static baritone.process.CombatInventory.*;
 
@@ -30,10 +29,10 @@ final class CombatClick {
     private final CombatTargeting targeting;
     private final CombatShield shield;
     private final Hands hands;
-    private final net.minecraft.client.Minecraft mc;
+    private final baritone.api.combat.ICombatInput input;
 
-    CombatClick(net.minecraft.client.Minecraft mc, CombatAim aimer, CombatSwing swing, CombatTargeting targeting, CombatShield shield, Hands hands) {
-        this.mc = mc;
+    CombatClick(baritone.api.combat.ICombatInput input, CombatAim aimer, CombatSwing swing, CombatTargeting targeting, CombatShield shield, Hands hands) {
+        this.input = input;
         this.aimer = aimer;
         this.swing = swing;
         this.targeting = targeting;
@@ -43,8 +42,9 @@ final class CombatClick {
 
     /** Left-click only if the crosshair is on the entity, as the mouse button would. */
     boolean clickOn(Player me, Entity e) {
-        if (!(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult er) || er.getEntity() != e) return false;
-        press(mc.options.keyAttack);
+        Entity on = input.crosshairEntity();
+        if (on == null || on != e) return false;
+        input.pressAttack();
         return true;
     }
 
@@ -58,7 +58,7 @@ final class CombatClick {
             // Piercing jab raycasts along the look vector. A click that is merely near the eyes misses
             // and, below full charge, is rejected. Do not press attack unless this ray connects.
             if (!swing.spearRayHits(me, target)) return false;
-            press(mc.options.keyAttack);
+            input.pressAttack();
             hands.attacked();
             swing.advice.sent(me, target, swing.lastClientRay); // Ostinato (Scherzo): the jab audit
             return true;
@@ -66,7 +66,7 @@ final class CombatClick {
         // 003156 mace medium: twelve dives came down on its head and none clicked. Falling 1.2 a tick past a target
         // a block away the bearing swings 40 degrees a tick, and the look is always one behind it. The crosshair
         // being on the entity is what a click needs; the angle only guards a swing on level ground.
-        boolean onIt = me.fallDistance > 1.5 && mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult on && on.getEntity() == target;
+        boolean onIt = me.fallDistance > 1.5 && input.crosshairEntity() != null && input.crosshairEntity() == target;
         if (!onIt && !aimer.aimedAt(me, aim, 10f)) { clickKind = 'a'; return false; } // must be looking at the target
         if (clickOn(me, target)) {
             hands.attacked();

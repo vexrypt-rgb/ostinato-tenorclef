@@ -19,7 +19,6 @@ import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 
 /**
  * The two buckets. Water at our own feet puts out a fire, washes a cobweb off us, stops lava under us and breaks a
@@ -168,7 +167,7 @@ final class CombatBuckets {
             aimer.aim(new Rotation(me.getYRot(), 90f), true);
             BlockPos land = me.getXRot() >= 78f ? landing(me, true) : null; // null until the ground is in the bucket's reach
             if (land != null && !ctx.world().getFluidState(land).is(FluidTags.WATER) && me.tickCount >= nextUse) {
-                press(ctx.minecraft().options.keyUse);
+                ctx.combatInput().pressUse();
                 waterAt = land;
                 waterTick = me.tickCount;
                 nextUse = me.tickCount + 2; // a second press on the next tick would be the emptied bucket taking the water back
@@ -184,7 +183,7 @@ final class CombatBuckets {
         aimer.aim(new Rotation(me.getYRot(), 90f), true);
         BlockPos land = me.getXRot() >= 78f ? landing(me, true) : null;
         if (land != null && me.tickCount >= nextUse) {
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             waterAt = land;
             waterTick = me.tickCount;
             nextUse = me.tickCount + p.gap;
@@ -230,7 +229,7 @@ final class CombatBuckets {
         }
         if (!hands.select(me, slot)) return hands.decide("swap");
         if (me.tickCount >= nextUse) {
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             hands.note("lava pour aim=" + (me.tickCount - tryTick) + " dist=" + String.format("%.1f", dist));
             lavaAt = cell;
             lavaTick = me.tickCount;
@@ -293,7 +292,7 @@ final class CombatBuckets {
         look(me, Vec3.atCenterOf(at));
         BlockHitResult h = ray(me, true);
         if (h != null && h.getBlockPos().equals(at) && me.tickCount >= nextUse) {
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             nextUse = me.tickCount + p.gap;
         }
         return hands.decide(lava ? "lava" : "water");

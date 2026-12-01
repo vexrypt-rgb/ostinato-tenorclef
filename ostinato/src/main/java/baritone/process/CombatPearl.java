@@ -8,7 +8,6 @@ import net.minecraft.world.item.Items;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
-import static baritone.process.CombatAim.press;
 
 /**
  * The pearl plays that get us to a foe out of reach: a throw that lands on the ledge they stand on, the
@@ -138,7 +137,7 @@ final class CombatPearl {
             }
             return hands.decide("pearl");
         }
-        press(ctx.minecraft().options.keyUse);
+        ctx.combatInput().pressUse();
         phase.pearlCool = p.chaseRest;
         slowSecs = aimLeft = 0;
         return hands.decide("pearl");
@@ -195,7 +194,7 @@ final class CombatPearl {
             if (phase.liftSet) {
                 if (!hands.select(me, pearlSlot)) return hands.decide("swap");
                 if (!aimer.face(phase.liftYaw, phase.liftPitch, 2.0f)) return hands.decide("pearl");
-                press(ctx.minecraft().options.keyUse);
+                ctx.combatInput().pressUse();
                 phase.pearlCool = 300;
                 phase.strandTicks = 0;
                 phase.liftSet = false;
@@ -232,7 +231,7 @@ final class CombatPearl {
             if (!hands.select(me, phase.pearlStage == 3 ? pearlSlot : wind)) return hands.decide("swap");
             // both leave on the same rotation, so whatever the pitch is short of 90 they still share a line
             if (!aimer.face(me.getYRot(), -90f, 1.0f)) return hands.decide("pearl");
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             if (phase.pearlStage == 3) {
                 phase.pearlStage = 4;
             } else {
@@ -279,7 +278,7 @@ final class CombatPearl {
                 if (!hands.select(me, inv.slotOf(me, Items.ENDER_PEARL))) return hands.decide("swap");
                 Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), eye.add(flat.scale(10)), ctx.playerRotations());
                 if (!aimer.face(r.getYaw(), bestPitch, 2.5f)) return hands.decide("pearl");
-                press(ctx.minecraft().options.keyUse);
+                ctx.combatInput().pressUse();
                 phase.pearlStage = 1;
                 phase.pearlTicks = 0;
                 phase.pearlFrom = me.position();
@@ -315,7 +314,7 @@ final class CombatPearl {
                 if (ok && pp.distanceTo(me.getEyePosition()) / 1.5 >= n - 1) { // the charge needs about as long to arrive as the pearl does
                     Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), pp, ctx.playerRotations());
                     if (!aimer.face(r.getYaw(), r.getPitch(), 2.5f)) return hands.decide("pearl");
-                    press(ctx.minecraft().options.keyUse);
+                    ctx.combatInput().pressUse();
                     phase.pearlStage = 2;
                     phase.pearlTicks = 0;
                 }

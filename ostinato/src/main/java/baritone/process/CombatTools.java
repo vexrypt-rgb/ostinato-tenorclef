@@ -11,7 +11,6 @@ import baritone.api.process.PathingCommand;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 
 /**
@@ -128,7 +127,7 @@ final class CombatTools {
                     // loaded: shoot only once the aim has settled on the arc, not on the way there
                     if (aimer.aimedAt(me, at, 3f) || ++xbWait > 40) {
                         hands.use(false);
-                        press(ctx.minecraft().options.keyUse);
+                        ctx.combatInput().pressUse();
                         hands.attacked();
                         xbWait = 0;
                         xbAdvance = 70;
@@ -139,7 +138,7 @@ final class CombatTools {
                     else hands.use(true);
                 } else {
                     hands.use(true);
-                    press(ctx.minecraft().options.keyUse);
+                    ctx.combatInput().pressUse();
                 }
                 return hands.decide("crossbow");
             }

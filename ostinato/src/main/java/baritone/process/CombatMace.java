@@ -10,7 +10,6 @@ import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 import static baritone.process.CombatInventory.*;
 
@@ -120,7 +119,7 @@ final class CombatMace {
             aimer.aim(new Rotation(me.getYRot(), 90f), true);
             if (phase.hopThrown < 0) {
                 if (me.getXRot() >= 78f && me.onGround()) {
-                    press(ctx.minecraft().options.keyUse);
+                    ctx.combatInput().pressUse();
                     phase.hopThrown = phase.maceTicks;
                 } else if (phase.maceTicks > 10) {
                     phase.macePhase = 0;
@@ -253,7 +252,7 @@ final class CombatMace {
                     // 1745 fight tick 91: the aim was off on the landing tick, hands.hit() did not click, and the
                     // hop was written off as spent.
                     && (spearKit || aimer.aimedAt(me, aimPoint(me, target), 10f)
-                    || ctx.minecraft().hitResult instanceof net.minecraft.world.phys.EntityHitResult on && on.getEntity() == target)
+                    || ctx.combatInput().crosshairEntity() != null && ctx.combatInput().crosshairEntity() == target)
                     && (!around || behind || landing || !shielded)
                     && (me.fallDistance >= 3 || landing || passing)) {
                 // 235231 ticks 238 and 297: hands.hit() refused the click (crosshair off its own swing point) and

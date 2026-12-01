@@ -75,7 +75,7 @@ final class CombatAim {
     boolean throwStraightDown(Player me) {
         aim(new Rotation(me.getYRot(), 90f), true);
         if (me.getXRot() < 78f) return false; // still tipping down: a 90 degree pitch change inside one tick is a snap
-        press(ctx.minecraft().options.keyUse);
+        ctx.combatInput().pressUse();
         return true;
     }
 }

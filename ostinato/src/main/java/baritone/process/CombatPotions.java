@@ -19,7 +19,6 @@ import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 
 /**
  * Splash and lingering potions, wherever in the inventory they are: one that heals at our own feet when low, the
@@ -147,7 +146,7 @@ final class CombatPotions {
             Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), at.add(0, dist * 0.12, 0), ctx.playerRotations());
             if (!hands.select(me, i)) return hands.decide("swap");
             if (!aimer.face(r.getYaw(), r.getPitch(), 2.5f)) return hands.decide("pot");
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             nextThrow = me.tickCount + p.harmGap;
             for (MobEffectInstance e : pc.getAllEffects()) harmedUntil.put(e.getEffect(), me.tickCount + lasts);
             return hands.decide("pot");

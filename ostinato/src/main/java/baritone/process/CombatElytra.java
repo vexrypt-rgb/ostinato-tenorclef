@@ -11,7 +11,6 @@ import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 
 /**
@@ -143,7 +142,7 @@ final class CombatElytra {
             aimer.aim(r, true);
             if (climbing && speed < 1.2 && phase.maceTicks % 12 == 3) {
                 if (!hands.select(me, rocket)) return hands.decide("swap");
-                press(ctx.minecraft().options.keyUse);
+                ctx.combatInput().pressUse();
             } else if (!climbing) {
                 if (!hands.select(me, mace)) return hands.decide("swap");
                 if (exactReach(me, target) <= REACH - 0.05) {

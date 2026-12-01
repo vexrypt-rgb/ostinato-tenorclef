@@ -21,7 +21,7 @@ final class CombatInventory {
     private final long[] pulled = new long[9];
     private long pulls;
     /** The inventory screen opened here for a swap, until that swap is clicked. */
-    private net.minecraft.client.gui.screens.Screen opened;
+    private Object opened;
 
     CombatInventory(IPlayerContext ctx) {
         this.ctx = ctx;
@@ -549,18 +549,17 @@ final class CombatInventory {
 
     /** The same click on one place after another, all on the one tick the screen is open for. */
     private boolean invClicks(Player me, int button, ContainerInput type, int... menuSlots) {
-        net.minecraft.client.Minecraft mc = ctx.minecraft();
-        if (!(mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen)) {
-            if (mc.gui.screen() == null) {
-                opened = new net.minecraft.client.gui.screens.inventory.InventoryScreen(me);
-                mc.gui.setScreen(opened);
+        baritone.api.combat.ICombatInput input = ctx.combatInput();
+        if (!input.inventoryScreenOpen()) {
+            if (!input.screenOpen()) {
+                opened = input.openInventory(me);
                 invTick = me.tickCount;
             }
             return false;
         }
         if (me.tickCount <= invTick) return false;
         for (int menuSlot : menuSlots) ctx.playerController().windowClick(me.inventoryMenu.containerId, menuSlot, button, type, me);
-        mc.gui.setScreen(null);
+        input.closeScreen();
         opened = null;
         return true;
     }
@@ -572,7 +571,7 @@ final class CombatInventory {
      */
     void closeAbandoned(Player me) {
         if (opened == null) return;
-        if (ctx.minecraft().gui.screen() != opened) {
+        if (!ctx.combatInput().screenIs(opened)) {
             opened = null;
         } else if (me.tickCount > invTick + 1 || me.tickCount < invTick) {
             closeScreen();
@@ -581,7 +580,7 @@ final class CombatInventory {
 
     /** Close the screen a swap opened, if it is still up. */
     void closeScreen() {
-        if (opened != null && ctx.minecraft().gui.screen() == opened) ctx.minecraft().gui.setScreen(null);
+        if (opened != null && ctx.combatInput().screenIs(opened)) ctx.combatInput().closeScreen();
         opened = null;
     }
 }

@@ -74,7 +74,7 @@ final class CombatBombard {
             return false;
         }
         if (now < nextEvaluation || !me.onGround() || me.isUsingItem() || me.getDeltaMovement().horizontalDistance() > 0.05
-                || baritone.getPlayerContext().minecraft().gui.screen() != null) return false;
+                || baritone.getPlayerContext().combatInput().screenOpen()) return false;
         int slot = inventory.spearSlot(me);
         if (slot < 0) return false;
         List<PrimedTnt> nearby = me.level().getEntitiesOfClass(PrimedTnt.class, me.getBoundingBox().inflate(8), e -> e.isAlive());
@@ -118,7 +118,7 @@ final class CombatBombard {
                         + " blast=" + after.explosion.x + "," + after.explosion.y + "," + after.explosion.z);
                 return false;
             }
-            CombatAim.press(baritone.getPlayerContext().minecraft().options.keyAttack);
+            baritone.getPlayerContext().combatInput().pressAttack();
             watched = lastTnt = tnt.getId();
             attempt = new ImpulseAttempt(now, body.vx, body.vz, impulse[0], impulse[2]);
             note.accept("bombard spear entity=" + watched + " command=JAB_SENT knockback=" + knockback + " fuse=" + body.fuse);

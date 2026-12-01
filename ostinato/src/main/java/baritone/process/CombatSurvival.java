@@ -12,7 +12,6 @@ import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 
 /**
@@ -184,7 +183,7 @@ final class CombatSurvival {
             Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), at, ctx.playerRotations());
             if (!hands.select(me, inv.slotOf(me, Items.ENDER_PEARL))) return hands.decide("swap");
             if (!aimer.face(r.getYaw(), r.getPitch(), 2.5f)) return hands.decide("pearl");
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             phase.pearlCool = 160;
             return hands.decide("pearl");
         }

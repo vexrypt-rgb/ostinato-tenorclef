@@ -37,11 +37,15 @@ public final class BaritonePlayerContext implements IPlayerContext {
     private final Baritone baritone;
     private final Minecraft mc;
     private final IPlayerController playerController;
+    private final baritone.api.combat.ICombatInput combatInput;
+    private final baritone.api.combat.ICombatWorld combatWorld;
 
     public BaritonePlayerContext(Baritone baritone, Minecraft mc) {
         this.baritone = baritone;
         this.mc = mc;
         this.playerController = new BaritonePlayerController(mc);
+        this.combatInput = new ClientCombatInput(mc);
+        this.combatWorld = new ClientCombatWorld(mc);
     }
 
     @Override
@@ -57,6 +61,16 @@ public final class BaritonePlayerContext implements IPlayerContext {
     @Override
     public IPlayerController playerController() {
         return this.playerController;
+    }
+
+    @Override
+    public baritone.api.combat.ICombatInput combatInput() {
+        return this.combatInput;
+    }
+
+    @Override
+    public baritone.api.combat.ICombatWorld combatWorld() {
+        return this.combatWorld;
     }
 
     @Override

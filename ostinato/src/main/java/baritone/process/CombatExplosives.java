@@ -17,7 +17,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.input.Input;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 
 /**
@@ -264,7 +263,7 @@ final class CombatExplosives {
     boolean click(Player me, BlockPos on) {
         Vec3 face = Vec3.atCenterOf(on).add(0, 0.5, 0);
         hands.look(face);
-        if (ctx.minecraft().hitResult instanceof BlockHitResult b && b.getBlockPos().equals(on)) press(ctx.minecraft().options.keyUse);
+        if (ctx.combatInput().crosshairOnBlock(on)) ctx.combatInput().pressUse();
         return true;
     }
 

@@ -67,6 +67,19 @@ public interface IPlayerContext {
         return entity() instanceof LocalPlayer lp ? lp : null;
     }
 
+    /**
+     * Ostinato: the hands of the fight modules (keys, hotbar, crosshair, screens). The client returns its keyboard and
+     * mouse path; a headless context returns its own, one per bot. Null for a context that does not fight.
+     */
+    default baritone.api.combat.ICombatInput combatInput() {
+        return null;
+    }
+
+    /** Ostinato: the server connection as the fight modules read it (latency). Null for a context that does not fight. */
+    default baritone.api.combat.ICombatWorld combatWorld() {
+        return null;
+    }
+
     IPlayerController playerController();
 
     Level world();

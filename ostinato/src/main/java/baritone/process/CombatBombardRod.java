@@ -70,7 +70,7 @@ final class CombatBombardRod {
         if (!me.onGround()) { drop("AIRBORNE"); return false; }
         if (me.isUsingItem()) { drop("USING_ITEM"); return false; }
         if (me.getDeltaMovement().horizontalDistance() > 0.05) { drop("MOVING"); return false; }
-        if (baritone.getPlayerContext().minecraft().gui.screen() != null) { drop("SCREEN"); return false; }
+        if (baritone.getPlayerContext().combatInput().screenOpen()) { drop("SCREEN"); return false; }
         int slot = inventory.slotOf(me, Items.FISHING_ROD);
         if (slot < 0) { drop("NO_ROD"); return false; }
         var rod = me.getInventory().getItem(slot);
@@ -165,7 +165,7 @@ final class CombatBombardRod {
                 nextTry = now + 5; retries = 0; cancel(); return false;
             }
             nextTry = now + 5; retries = 0;
-            CombatAim.press(baritone.getPlayerContext().minecraft().options.keyUse);
+            baritone.getPlayerContext().combatInput().pressUse();
             if (selected < 0) {
                 selected = attempted = tnt.getId(); castAt = now; aimed = -1;
                 note.accept("bombard rod entity=" + selected + " command=CAST_SENT attachment=UNKNOWN aimTicks=" + aimTicks

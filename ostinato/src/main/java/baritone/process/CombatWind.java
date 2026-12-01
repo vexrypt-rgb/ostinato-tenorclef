@@ -8,7 +8,6 @@ import baritone.api.process.PathingCommand;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatGeometry.*;
 
 /**
@@ -68,7 +67,7 @@ final class CombatWind {
                 Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), at, ctx.playerRotations());
                 if (!hands.select(me, wind)) return hands.decide("swap");
                 if (!aimer.face(r.getYaw(), r.getPitch(), 2.5f)) return hands.decide("deflect");
-                press(ctx.minecraft().options.keyUse);
+                ctx.combatInput().pressUse();
                 phase.windCool = 8;
                 return hands.decide("deflect");
             }
@@ -90,7 +89,7 @@ final class CombatWind {
             Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), at, ctx.playerRotations());
             if (!hands.select(me, wind)) return hands.decide("swap");
             if (!aimer.face(r.getYaw(), r.getPitch(), 2.5f)) return hands.decide("wind");
-            press(ctx.minecraft().options.keyUse);
+            ctx.combatInput().pressUse();
             phase.windCool = 12;
             return hands.decide("wind");
         }
@@ -107,7 +106,7 @@ final class CombatWind {
             Rotation r = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), target.position().add(0, 0.1, 0), ctx.playerRotations());
             if (!hands.select(me, wind)) return hands.decide("swap");
             if (!aimer.face(r.getYaw(), r.getPitch(), 3f) && ++phase.feetTicks < 15) return hands.decide("windfeet");
-            if (phase.feetTicks < 15) press(ctx.minecraft().options.keyUse);
+            if (phase.feetTicks < 15) ctx.combatInput().pressUse();
             phase.feetTicks = 0;
             phase.feetCool = 80;
             phase.windCool = 8;

@@ -1,6 +1,5 @@
 package baritone.process;
 
-import baritone.utils.player.ControlInput; // Ostinato: controls-only action mailbox
 
 import baritone.utils.OstinatoRandom;
 import baritone.health.Hp; // Ostinato: estimated health
@@ -25,7 +24,6 @@ import baritone.api.utils.input.Input;
 import baritone.utils.BaritoneProcessHelper;
 import baritone.spectate.GearReader; // Ostinato: spectator kit detection
 import baritone.spectate.SpectatePriors; // Ostinato
-import static baritone.process.CombatAim.press;
 import static baritone.process.CombatInventory.*;
 import static baritone.process.CombatGeometry.*;
 import net.minecraft.util.Mth;
@@ -428,9 +426,9 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
             double seen = eyeToBox(me, target);
             recorder.tick(me, target, seen,
                     targeting.others(me, target) + " m" + phase.macePhase + " p" + phase.pearlStage + " f" + survival.fleeTicks + " e" + survival.eatTicks + " s" + me.getInventory().getSelectedSlot()
-                            + (ctx.minecraft().gui.screen() != null ? " scr=" + ctx.minecraft().gui.screen().getClass().getSimpleName() : "")
+                            + (ctx.combatInput().screenOpen() ? " scr=" + ctx.combatInput().screenName() : "")
                             + (me.getCooldowns().isOnCooldown(me.getOffhandItem()) ? " offcd" : "")
-                            + (ctx.minecraft().options.keyUse.isDown() ? " use" : "") + " k" + click.clickKind,
+                            + (ctx.combatInput().useHeld() ? " use" : "") + " k" + click.clickKind,
                     tickDec + brokeNote, attacks);
             click.clickKind = '-';
             // after the tick's row, so a window's line is stamped with the tick that closed it
@@ -450,13 +448,13 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
      * server's own figure for us is read each tick: it is what there is before our first hits have landed.
      */
     private int lagBand(Player me) {
-        net.minecraft.client.multiplayer.ClientPacketListener net = ctx.minecraft().getConnection();
+        baritone.api.combat.ICombatWorld world = ctx.combatWorld();
+        Object net = world.connection();
         if (net != lagServer) {
             lag.reset();
             lagServer = net;
         }
-        net.minecraft.client.multiplayer.PlayerInfo info = net == null ? null : net.getPlayerInfo(me.getUUID());
-        lag.reported(info == null ? -1 : info.getLatency());
+        lag.reported(net == null ? -1 : world.latencyMs(me.getUUID()));
         return lag.band();
     }
 
@@ -688,7 +686,7 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
         public void blockStarted() { blocks++; }
         public void dodge(Player me) { movement.dodgeRanged(me); }
     });
-    private final CombatClick click = new CombatClick(ctx.minecraft(), aimer, swing, targeting, shield, new CombatClick.Hands() {
+    private final CombatClick click = new CombatClick(ctx.combatInput(), aimer, swing, targeting, shield, new CombatClick.Hands() {
         public void look(Vec3 at) { PvpProcess.this.look(at); }
         public void attacked() { attacks++; }
     });
@@ -906,8 +904,7 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
         if (slot < 0) return false;
         if (me.getInventory().getSelectedSlot() != slot) {
             // Ostinato: publish through the controls-only input boundary.
-            ControlInput.selectSlot(slot);
-            press(ctx.minecraft().options.keyHotbarSlots[slot]);
+            ctx.combatInput().selectHotbar(slot);
         }
         return me.getInventory().getSelectedSlot() == slot;
     }
@@ -923,7 +920,7 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
     }
 
     private void use(boolean down) {
-        ctx.minecraft().options.keyUse.setDown(down);
+        ctx.combatInput().holdUse(down);
     }
 
     private void look(Vec3 at) {
@@ -971,7 +968,7 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
         inv.resetBreaks();
         inv.closeScreen();
         shield.lastShieldTick = shield.lastAxeTick = -1000; // tickCount restarts with the respawned player
-        if (ctx.minecraft().options != null) use(false);
+        use(false);
         baritone.getInputOverrideHandler().clearAllKeys();
     }
 
