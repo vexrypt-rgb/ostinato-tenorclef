@@ -574,3 +574,31 @@ Not changed, noted: the bot asks to respawn as soon as it dies (a player clickin
    above. Risk: it touches the ping/pong ordering that earlier Grim TransactionOrder and Post fixes were built on, so it needs its own
    anticheat run. Default if no answer: leave as is and count the login correction as a known, explained server warning.
 
+## 14. Phase 2 log: the fleet arena
+
+Code: `HeadlessArena` (matchmaking, pads, setup, elimination, timeout, results), `ArenaSeat` (a fleet bot as a fighter:
+name, ready, death count, command line), `ArenaAdmin` / `RconAdmin` (the server operator: a Source RCON client), `ArenaRunner`
+(one arena per fleet, stepped every 250 ms on its own thread) and three control-port routes on `HeadlessControlServer`:
+`GET /arena`, `POST /arena/start` (JSON config: format, pads, origin, padSpacing, radius, settleMs, timeoutMs, maxMatches, results,
+kit, bots, rcon), `POST /arena/stop` (`{"abort":true}` ends running fights). `HeadlessBot.deaths()` counts the server's
+PlayerCombatKill for the bot itself.
+
+A match: the admin clears, heals and kits every fighter and teleports it onto its pad, facing the centre (sides on a circle of
+radius 3, a side's members abreast 1.5 apart); team formats get one scoreboard team per side with friendly fire off. After 1.5 s
+(teleports answered) each fighter gets `pvp <foe>` (duel) or `pvp` (every other player in range). A fighter is out when its death
+count rises (deaths before the fight starts do not count); the match ends when one side is left or at the timeout (120 s, a draw),
+everyone gets `pvp stop`, the teams are removed, one JSON line is written. Pads are 128 blocks apart (under 96 is refused). Duels avoid
+an immediate rematch when another ready fighter is waiting.
+
+Team awareness: `ICombatWorld.isTeammate` (default false, so the client's targeting is unchanged); the headless world answers from the
+mirrored team packets; `PvpProcess.matches` never matches a teammate. `HeadlessPvpTest.aTeammateIsNeverTargeted`: the teammate is the
+nearest player and is never attacked; the enemy is.
+
+Live (`phase2/arena2`, 4 bots, vanilla 26.3, Easy, mobs off): 1v1 on 2 pads, 10 matches in 24 s (1516 matches/h), 2v2 5 matches in
+40 s, FFA-4 5 matches in 74 s; 0 timeouts; every 2v2 kill across teams (server log); `check_packets.py` no violations for any bot;
+no server movement warning. Unit tests: `HeadlessArenaTest` (7).
+
+Seen, for Phase 3: every `PvpProcess` uses `new Random(7)`, so identical setups play near-identical fights (in `arena1` both pads'
+duels ended in the same millisecond). Changing it would change the client; a per-bot seed belongs in Phase 3 with the tuners' seeds.
+Not done yet: throughput at 10/50/100 bots with server tick time, pad spacing from a measured tracking range (128 is a safe constant).
+

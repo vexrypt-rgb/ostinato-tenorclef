@@ -1,0 +1,5 @@
+{"match":1,"format":"ffa4","pad":0,"sides":[["Ar1"],["Ar2"],["Ar3"],["Ar4"]],"result":"decided","winner":2,"eliminated":["Ar2","Ar1","Ar4"],"fightMs":6750,"endMs":1796127580903}
+{"match":2,"format":"ffa4","pad":0,"sides":[["Ar1"],["Ar2"],["Ar3"],["Ar4"]],"result":"decided","winner":3,"eliminated":["Ar2","Ar1","Ar3"],"fightMs":10000,"endMs":1796127592653}
+{"match":3,"format":"ffa4","pad":0,"sides":[["Ar1"],["Ar2"],["Ar4"],["Ar3"]],"result":"decided","winner":2,"eliminated":["Ar1","Ar2","Ar3"],"fightMs":11500,"endMs":1796127605903}
+{"match":4,"format":"ffa4","pad":0,"sides":[["Ar1"],["Ar2"],["Ar4"],["Ar3"]],"result":"decided","winner":3,"eliminated":["Ar1","Ar2","Ar4"],"fightMs":7500,"endMs":1796127615153}
+{"match":5,"format":"ffa4","pad":0,"sides":[["Ar1"],["Ar2"],["Ar4"],["Ar3"]],"result":"decided","winner":3,"eliminated":["Ar2","Ar1","Ar4"],"fightMs":29500,"endMs":1796127646153}

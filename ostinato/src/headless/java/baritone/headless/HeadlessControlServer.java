@@ -54,6 +54,8 @@ public final class HeadlessControlServer implements AutoCloseable {
     private static final int MAX_BODY_BYTES = 1024 * 1024;
 
     private final HeadlessFleetController fleet;
+    /** Ostinato: the fleet's arena, if one was started. */
+    private volatile ArenaRunner arena;
     private final ServerSocket serverSocket;
     private final ExecutorService workers;
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -147,6 +149,38 @@ public final class HeadlessControlServer implements AutoCloseable {
                 JsonObject payload = JsonParser.parseString(bodyStr).getAsJsonObject();
                 HeadlessFleetController.ManagedBot spawned = spawnFromJson(payload);
                 return jsonResponse(201, "Created", fleet.botSummaryJson(spawned));
+            }
+            // Ostinato: the fleet arena (HeadlessArena): status, start with a JSON config, stop ({"abort":true} ends fights now)
+            if ("GET".equals(method) && "/arena".equals(path)) {
+                ArenaRunner a = arena;
+                JsonObject res = a == null ? new JsonObject() : a.statusJson();
+                if (a == null) res.addProperty("running", false);
+                return jsonResponse(200, "OK", res);
+            }
+            if ("POST".equals(method) && "/arena/start".equals(path)) {
+                JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
+                synchronized (this) {
+                    ArenaRunner a = arena;
+                    if (a != null && a.alive()) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", "an arena is already running; POST /arena/stop first");
+                        return jsonResponse(409, "Conflict", res);
+                    }
+                    arena = ArenaRunner.start(payload, fleet);
+                    return jsonResponse(200, "OK", arena.statusJson());
+                }
+            }
+            if ("POST".equals(method) && "/arena/stop".equals(path)) {
+                JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
+                ArenaRunner a = arena;
+                JsonObject res = new JsonObject();
+                if (a == null) {
+                    res.addProperty("running", false);
+                } else {
+                    a.stop(payload.has("abort") && payload.get("abort").getAsBoolean());
+                    res = a.statusJson();
+                }
+                return jsonResponse(200, "OK", res);
             }
             if ("POST".equals(method) && "/shutdown".equals(path)) {
                 fleet.requestShutdown();

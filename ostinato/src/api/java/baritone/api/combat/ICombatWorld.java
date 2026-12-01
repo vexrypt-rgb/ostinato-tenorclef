@@ -23,4 +23,12 @@ public interface ICombatWorld {
     default String botId() {
         return null;
     }
+
+    /**
+     * Ostinato: whether this entity is on our scoreboard team, so never a target (team formats in the arena). The
+     * client answers false, so its targeting is what it was.
+     */
+    default boolean isTeammate(net.minecraft.world.entity.Entity entity) {
+        return false;
+    }
 }

@@ -128,7 +128,14 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     }
 
     private boolean matches(LivingEntity e) {
+        // Ostinato: never a teammate (a host without teams, the client, answers false: unchanged there)
+        if (teammate(e)) return false;
         return enemies.contains(e.getUUID()) || (filter != null && filter.test(e));
+    }
+
+    private boolean teammate(LivingEntity e) {
+        var world = ctx.combatWorld();
+        return world != null && world.isTeammate(e);
     }
 
     public boolean addEnemy(LivingEntity p) {

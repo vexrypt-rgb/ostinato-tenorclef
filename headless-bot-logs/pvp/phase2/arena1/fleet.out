@@ -1,0 +1,665 @@
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=43783 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+> Task :buildSrc:compileJava UP-TO-DATE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:processResources NO-SOURCE
+> Task :buildSrc:classes UP-TO-DATE
+> Task :buildSrc:jar UP-TO-DATE
+
+> Configure project :
+[Unimined] Plugin Version: 1.4.2-8e518a3-SNAPSHOT
+using version number: 1.31.0
+[Unimined] Plugin Version: 1.4.2-8e518a3-SNAPSHOT
+using version number: 1.31.0
+[Unimined/Minecraft ::main] Applying minecraft config for source set 'main'
+[Unimined/MinecraftDownloader] retrieving version metadata
+[Unimined/Minecraft ::main] Applying NoTransformMinecraftTransformer
+[Unimined/Minecraft ::main] Applying run configs
+
+> Configure project :fabric
+[Unimined/Minecraft :fabric:main] Applying minecraft config for source set 'main'
+[Unimined/MinecraftDownloader] retrieving version metadata
+[Unimined/Minecraft :fabric:main] Applying OfficialFabricMinecraftTransformer
+[Unimined/Minecraft :fabric:main] Applying run configs
+
+> Task :compileApiJava UP-TO-DATE
+> Task :processApiResources NO-SOURCE
+> Task :apiClasses UP-TO-DATE
+> Task :compileSchematica_apiJava UP-TO-DATE
+> Task :processSchematica_apiResources NO-SOURCE
+> Task :schematica_apiClasses UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+
+> Task :nativeHost
+ostinato-native: built linux-x86_64
+
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileHeadlessJava UP-TO-DATE
+> Task :processHeadlessResources NO-SOURCE
+> Task :headlessClasses UP-TO-DATE
+
+> Task :runHeadlessMulti
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=43783 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.joml.MemUtil$MemUtilUnsafe (file:/root/.gradle/caches/modules-2/files-2.1/org.joml/joml/1.10.9/438e036486bad66b189bff385dd07dea4f74a146/joml-1.10.9.jar)
+WARNING: Please consider reporting this to the maintainers of class org.joml.MemUtil$MemUtilUnsafe
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[12:15:56] [main/INFO]: [STDOUT]: [multi] control endpoint listening on http://127.0.0.1:18085/ and ws://127.0.0.1:18085/ws
+[multi] starting 4 bots -> 127.0.0.1:25565 (configRoot=/home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/config, accounts=generated, tickThreads=4, staggerMs=200, agent=baritone-only)
+[12:15:57] [main/INFO]: [STDOUT]: [HeadlessBot Ar1] start login as Ar1 to 127.0.0.1:25565
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] compression threshold 256
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] login finished: GameProfile[id=0e174294-20b0-3579-a2e4-fc6efc546177, name=Ar1, properties={}]
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] entered configuration
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] enabled features: 1
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:worldgen/biome (67 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:chat_type (7 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:trim_pattern (18 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:trim_material (11 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:wolf_variant (9 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:pig_variant (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:pig_sound_variant (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:frog_variant (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:cat_variant (11 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:cat_sound_variant (2 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:cow_sound_variant (2 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:cow_variant (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:chicken_variant (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:painting_variant (51 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:dimension_type (4 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:damage_type (51 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:banner_pattern (43 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:enchantment (43 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:jukebox_song (22 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:instrument (8 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:test_environment (1 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:test_instance (1 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:dialog (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:world_clock (2 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:timeline (4 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:block_transformer (3 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] tags collected for 15 registries
+[12:15:57] [main/INFO]: [STDOUT]: [HeadlessBot Ar2] start login as Ar2 to 127.0.0.1:25565
+[12:15:57] [main/INFO]: [STDOUT]: [HeadlessBot Ar3] start login as Ar3 to 127.0.0.1:25565
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] rebuilt 127 registries from configuration
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] entered play
+[12:15:57] [main/INFO]: [STDOUT]: [HeadlessBot Ar4] start login as Ar4 to 127.0.0.1:25565
+[12:15:57] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] play login id=1661 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:15:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] spawn teleport id=1 -> (9.5, -60.0, 9.5)
+[12:15:58] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] player loaded (9 chunks, no ChunkBatchFinished)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] compression threshold 256
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] compression threshold 256
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] login finished: GameProfile[id=07cf3a66-1728-32f2-a9a6-74743dbbc744, name=Ar2, properties={}]
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] compression threshold 256
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] login finished: GameProfile[id=73659d4e-daf5-34ea-8dca-ccc4dacfd47a, name=Ar3, properties={}]
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] entered configuration
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] enabled features: 1
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] login finished: GameProfile[id=e93b8a7b-79b5-3df4-891e-895b6b9ef078, name=Ar4, properties={}]
+[12:15:58] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(9.500000000,-60.000000000,9.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(9.500000000,-60.000000000,9.500000000) step=0/0)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] entered configuration
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] entered configuration
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] enabled features: 1
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] enabled features: 1
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:worldgen/biome (67 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:chat_type (7 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:trim_pattern (18 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:trim_material (11 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:wolf_variant (9 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:worldgen/biome (67 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:pig_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:pig_sound_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:frog_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:cat_variant (11 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:cat_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:cow_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:cow_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:chicken_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:worldgen/biome (67 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:chat_type (7 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:trim_pattern (18 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:trim_material (11 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:wolf_variant (9 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:chat_type (7 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:painting_variant (51 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:dimension_type (4 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:damage_type (51 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:pig_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:banner_pattern (43 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:pig_sound_variant (3 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:frog_variant (3 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:cat_variant (11 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:cat_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:enchantment (43 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:cow_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:trim_pattern (18 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:jukebox_song (22 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:cow_variant (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:instrument (8 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:test_environment (1 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:chicken_variant (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:trim_material (11 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:test_instance (1 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:painting_variant (51 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:dialog (3 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:world_clock (2 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:wolf_variant (9 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:dimension_type (4 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:timeline (4 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:wolf_sound_variant (7 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:pig_variant (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:pig_sound_variant (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:frog_variant (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:cat_variant (11 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:cat_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:cow_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:cow_variant (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:chicken_sound_variant (2 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:chicken_variant (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:zombie_nautilus_variant (2 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:painting_variant (51 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:sulfur_cube_archetype (12 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:damage_type (51 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:dimension_type (4 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:banner_pattern (43 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:damage_type (51 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:banner_pattern (43 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:enchantment (43 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:jukebox_song (22 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:instrument (8 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:test_environment (1 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:test_instance (1 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:dialog (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:world_clock (2 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:timeline (4 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:block_transformer (3 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:enchantment (43 entries)
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] tags collected for 15 registries
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:jukebox_song (22 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:block_transformer (3 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:instrument (8 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:test_environment (1 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:test_instance (1 entries)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] tags collected for 15 registries
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:dialog (3 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:world_clock (2 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:timeline (4 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:decorated_pot_pattern (23 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:block_transformer (3 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] registry data: minecraft:worldgen/block_state_provider (8 entries)
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] tags collected for 15 registries
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] rebuilt 127 registries from configuration
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] entered play
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] rebuilt 127 registries from configuration
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] entered play
+[12:15:58] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing host attached at 9.5,-60.0,9.5
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] rebuilt 127 registries from configuration
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] entered play
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] play login id=1662 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:15:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar2 joined the game
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] play login id=1663 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] spawn teleport id=1 -> (-3.5, -60.0, 10.5)
+[12:15:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar3 joined the game
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] spawn teleport id=1 -> (7.5, -60.0, 7.5)
+[12:15:58] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar4 joined the game
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] play login id=1664 dim=minecraft:overworld view=6 retainedRadius=6 sim=6 secureChat=false
+[12:15:58] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] spawn teleport id=1 -> (-1.5, -60.0, -5.5)
+[12:15:58] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar4 joined the game
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar3 joined the game
+[12:15:58] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar4 joined the game
+[12:15:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] player loaded (62 chunks, no ChunkBatchFinished)
+[12:15:58] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] player loaded (9 chunks, no ChunkBatchFinished)
+[12:15:58] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] player loaded (73 chunks, no ChunkBatchFinished)
+[12:15:58] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(-1.500000000,-60.000000000,-5.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(-1.500000000,-60.000000000,-5.500000000) step=0/0)
+[12:15:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(7.500000000,-60.000000000,7.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(7.500000000,-60.000000000,7.500000000) step=0/0)
+[12:15:58] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] movement driver attached (movement started=true finished=false simTicks=0 positions=0 inputs=0 sprints=0 resyncs=0   sim=(-3.500000000,-60.000000000,10.500000000) vel=(0.000000,0.000000,0.000000) onGround=true sprinting=false swimming=false collidedH=false   reported=(-3.500000000,-60.000000000,10.500000000) step=0/0)
+[12:15:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar2] pathing host attached at 7.5,-60.0,7.5
+[12:15:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing host attached at -3.5,-60.0,10.5
+[12:15:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] pathing host attached at -1.5,-60.0,-5.5
+[12:16:08] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 200 pos=7.5,-60.0,7.5 chunks=213 corrections=0
+[12:16:08] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 200 pos=-1.5,-60.0,-5.5 chunks=213 corrections=0
+[12:16:08] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 200 pos=9.5,-60.0,9.5 chunks=213 corrections=0
+[12:16:08] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 200 pos=-3.5,-60.0,10.5 chunks=213 corrections=0
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar1 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar1 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar1 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar1 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #1 id=2 -> (1000.5, -60.0, 997.5)
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar2 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar2 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar2 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar2 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #1 id=2 -> (1000.5, -60.0, 1003.5)
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chunk center 62,62 radius=6 dropped=213 remain=0
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chunk center 62,62 radius=6 dropped=213 remain=0
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #2 id=3 -> (1000.5, -60.0, 997.5)
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #2 id=3 -> (1000.5, -60.0, 1003.5)
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar3 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar3 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar4 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar3 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar3 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar4 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar4 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #1 id=2 -> (1128.5, -60.0, 997.5)
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar4 has made the advancement [Suit Up]
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chunk center 70,62 radius=6 dropped=213 remain=0
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #1 id=2 -> (1128.5, -60.0, 1003.5)
+[12:16:12] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #3 id=4 -> (1000.5, -60.0, 997.5)
+[12:16:12] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #3 id=4 -> (1000.5, -60.0, 1003.5)
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chunk center 70,62 radius=6 dropped=213 remain=0
+[12:16:12] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #2 id=3 -> (1128.5, -60.0, 997.5)
+[12:16:12] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #2 id=3 -> (1128.5, -60.0, 1003.5)
+[12:16:13] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp Ar3
+[12:16:13] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar3
+[12:16:13] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp Ar4
+[12:16:13] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar4
+[12:16:13] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp Ar2
+[12:16:13] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp Ar1
+[12:16:13] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar2
+[12:16:13] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar1
+[12:16:14] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (-0.057559665506927926, -0.2276750289934688, 0.34883720930232553)
+[12:16:14] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (0.057559665506927926, -0.2276750289934688, -0.34883720930232553)
+[12:16:14] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (-0.057559665506927926, -0.2276750289934688, 0.34883720930232553)
+[12:16:14] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (0.057559665506927926, -0.2276750289934688, -0.34883720930232553)
+[12:16:15] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (-0.07141549166819261, -0.1523530488921443, 0.3935787096380394)
+[12:16:15] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (0.07141549166819261, -0.1523530488921443, -0.3935787096380394)
+[12:16:15] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (0.07141549166819261, -0.1523530488921443, -0.3935787096380394)
+[12:16:15] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (-0.07141549166819261, -0.1523530488921443, 0.3935787096380394)
+[12:16:15] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (-0.1279374961850699, -0.30153207593236897, 0.6663004333760605)
+[12:16:15] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (0.1311115180369895, -0.30153207593236897, -0.6742965268876274)
+[12:16:15] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (0.12799853506683756, -0.30153207593236897, -0.6663004333760605)
+[12:16:15] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (-0.13105047915522183, -0.30153207593236897, 0.6743575657693952)
+[12:16:16] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (-0.1060245376304706, -0.1523530488921443, 0.3205151681621192)
+[12:16:16] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (-0.11176219251663311, -0.1523530488921443, 0.3186840017090886)
+[12:16:16] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (0.11170115363486532, -0.1523530488921443, -0.3186840017090887)
+[12:16:16] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (0.10608557651223838, -0.1523530488921443, -0.32045412928035155)
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar4 was slain by Ar3
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] died: Ar4 was slain by Ar3; respawn requested
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar4 was slain by Ar3
+[12:16:17] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar4 was slain by Ar3
+[12:16:17] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar4 was slain by Ar3
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (-0.07501678569248615, -0.1523530488921443, 0.3366904718305561)
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] died: Ar1 was slain by Ar2; respawn requested
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar1 was slain by Ar2
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (0.07519990233778917, -0.1523530488921443, -0.33662943294878833)
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar1 was slain by Ar2
+[12:16:17] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar1 was slain by Ar2
+[12:16:17] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar1 was slain by Ar2
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] respawn into minecraft:overworld
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #3 id=4 -> (-9.5, -60.0, -7.5)
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] respawn into minecraft:overworld
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #4 id=5 -> (-8.5, -60.0, -1.5)
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar1/fight-20261201-121613-Ar1-1-Ar2.log.gz (lost, 78 ticks)
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] player loaded (47 chunks, no ChunkBatchFinished)
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] player loaded (64 chunks, no ChunkBatchFinished)
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar4/fight-20261201-121613-Ar4-1-Ar3.log.gz (death, 78 ticks)
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pathing cancelled
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pathing cancelled
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:17] [headless-tick-worker-4/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar3/fight-20261201-121613-Ar3-1-Ar4.log.gz (lost, 81 ticks)
+[12:16:17] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:17] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar2/fight-20261201-121613-Ar2-1-Ar1.log.gz (lost, 81 ticks)
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp @stop
+[12:16:17] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:17] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #4 id=5 -> (1000.5, -60.0, 1003.5)
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:17] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:17] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #3 id=4 -> (1128.5, -60.0, 997.5)
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #5 id=6 -> (1000.5, -60.0, 997.5)
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #4 id=5 -> (1128.5, -60.0, 1003.5)
+[12:16:17] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chunk center 62,62 radius=6 dropped=128 remain=0
+[12:16:17] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chunk center 70,62 radius=6 dropped=128 remain=0
+[12:16:18] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 400 pos=1128.5,-60.0,1003.5 chunks=213 corrections=4
+[12:16:18] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 400 pos=1128.5,-60.0,997.5 chunks=213 corrections=3
+[12:16:18] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 400 pos=1000.5,-60.0,997.5 chunks=213 corrections=5
+[12:16:18] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 400 pos=1000.5,-60.0,1003.5 chunks=213 corrections=4
+[12:16:19] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp Ar2
+[12:16:19] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp Ar4
+[12:16:19] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar2
+[12:16:19] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar4
+[12:16:19] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp Ar3
+[12:16:19] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar3
+[12:16:19] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp Ar1
+[12:16:19] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar1
+[12:16:19] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1671 playerId=1661 amount=1
+[12:16:19] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] TakeItemEntity itemId=1665 playerId=1664 amount=1
+[12:16:19] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.013916865043032356, -0.1523530488921443, 0.3480437038393456)
+[12:16:19] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.01800647012146739, -0.1523530488921443, -0.34786058719404256)
+[12:16:19] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.014588292742476971, -0.1523530488921443, 0.3480437038393456)
+[12:16:19] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.014588292742476971, -0.1523530488921443, -0.3480437038393457)
+[12:16:20] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] TakeItemEntity itemId=1667 playerId=1664 amount=1
+[12:16:20] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.05328694378318999, -0.1523530488921443, 0.3343709943233839)
+[12:16:20] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.05127266068485625, -0.1523530488921443, -0.3346761887322224)
+[12:16:20] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.06018433742293838, -0.1523530488921443, -0.33333333333333337)
+[12:16:20] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.05169993285723007, -0.1523530488921443, 0.3346151498504548)
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.07733626319965814, -0.1523530488921443, -0.32759567844717086)
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.07318561923945555, -0.1523530488921443, -0.32851126167368616)
+[12:16:21] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.07507782457425383, -0.1523530488921443, 0.32814502838308)
+[12:16:21] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.08374534578526527, -0.1523530488921443, 0.3261307452847464)
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] died: Ar1 was slain by Ar2; respawn requested
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar1 was slain by Ar2
+[12:16:21] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar1 was slain by Ar2
+[12:16:21] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar1 was slain by Ar2
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] died: Ar3 was slain by Ar4; respawn requested
+[12:16:21] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar3 was slain by Ar4
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar1 was slain by Ar2
+[12:16:21] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar3 was slain by Ar4
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.1110907648171886, -0.1523530488921443, -0.3175242629555026)
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar3 was slain by Ar4
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar3 was slain by Ar4
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.1055362265763291, -0.1523530488921443, -0.3194164682903009)
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] respawn into minecraft:overworld
+[12:16:21] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #6 id=7 -> (-2.5, -60.0, -2.5)
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] respawn into minecraft:overworld
+[12:16:21] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #4 id=5 -> (-4.5, -60.0, -6.5)
+[12:16:21] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] player loaded (46 chunks, no ChunkBatchFinished)
+[12:16:21] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] player loaded (46 chunks, no ChunkBatchFinished)
+[12:16:21] [headless-tick-worker-3/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar1/fight-20261201-121619-Ar1-2-Ar2.log.gz (death, 46 ticks)
+[12:16:21] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:21] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:21] [headless-tick-worker-4/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar3/fight-20261201-121619-Ar3-2-Ar4.log.gz (death, 46 ticks)
+[12:16:21] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing cancelled
+[12:16:21] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing cancelled
+[12:16:22] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:22] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #7 id=8 -> (1000.5, -60.0, 997.5)
+[12:16:22] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:22] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:22] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar2/fight-20261201-121619-Ar2-2-Ar1.log.gz (lost, 50 ticks)
+[12:16:22] [headless-tick-worker-2/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar4/fight-20261201-121619-Ar4-2-Ar3.log.gz (lost, 50 ticks)
+[12:16:22] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp @stop
+[12:16:22] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:22] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:22] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:22] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:22] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:22] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:22] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:22] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:22] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #5 id=6 -> (1000.5, -60.0, 1003.5)
+[12:16:22] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #5 id=6 -> (1128.5, -60.0, 997.5)
+[12:16:22] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #5 id=6 -> (1128.5, -60.0, 1003.5)
+[12:16:22] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chunk center 62,62 radius=6 dropped=150 remain=0
+[12:16:22] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chunk center 70,62 radius=6 dropped=150 remain=0
+[12:16:23] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp Ar2
+[12:16:23] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp Ar3
+[12:16:23] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar2
+[12:16:23] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp Ar1
+[12:16:23] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp Ar4
+[12:16:23] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar3
+[12:16:23] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar4
+[12:16:23] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar1
+[12:16:23] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.012757126289446363, -0.1523530488921443, -0.34816578160288103)
+[12:16:23] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.013245437343587962, -0.1523530488921443, 0.34816578160288114)
+[12:16:23] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.012696087407678691, -0.1523530488921443, 0.34816578160288114)
+[12:16:23] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.014466214978941627, -0.1523530488921443, -0.34816578160288103)
+[12:16:24] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1685 playerId=1661 amount=1
+[12:16:24] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] TakeItemEntity itemId=1689 playerId=1663 amount=1
+[12:16:24] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] TakeItemEntity itemId=1688 playerId=1664 amount=1
+[12:16:24] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.05011292193127015, -0.1523530488921443, 0.3350424220228285)
+[12:16:24] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.06164927058536285, -0.1523530488921443, -0.33339437221510104)
+[12:16:24] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.05493499359091736, -0.1523530488921443, 0.3344320332051516)
+[12:16:24] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.05121162180308858, -0.1523530488921443, -0.3350424220228285)
+[12:16:25] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.0786180797167797, -0.1523530488921443, 0.3275346395654031)
+[12:16:25] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.08142586827809306, -0.1523530488921443, 0.3268632118659587)
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.0781297686626381, -0.1523530488921443, -0.32759567844717086)
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.07587133003723368, -0.1523530488921443, -0.32814502838308)
+[12:16:25] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar3 was slain by Ar4
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar3 was slain by Ar4
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] died: Ar1 was slain by Ar2; respawn requested
+[12:16:25] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar1 was slain by Ar2
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar1 was slain by Ar2
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] died: Ar3 was slain by Ar4; respawn requested
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar3 was slain by Ar4
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.10455960446804613, -0.1523530488921443, -0.31978270158090705)
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar1 was slain by Ar2
+[12:16:25] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar3 was slain by Ar4
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.09760117194652995, -0.1523530488921443, -0.32185802356100834)
+[12:16:25] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar1 was slain by Ar2
+[12:16:25] [headless-tick-worker-2/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar3/fight-20261201-121623-Ar3-3-Ar4.log.gz (death, 46 ticks)
+[12:16:25] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar1/fight-20261201-121623-Ar1-3-Ar2.log.gz (death, 46 ticks)
+[12:16:25] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:25] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing cancelled
+[12:16:25] [headless-tick-worker-3/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar4/fight-20261201-121623-Ar4-3-Ar3.log.gz (win, 46 ticks)
+[12:16:25] [headless-tick-worker-4/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar2/fight-20261201-121623-Ar2-3-Ar1.log.gz (win, 46 ticks)
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] respawn into minecraft:overworld
+[12:16:25] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #6 id=7 -> (6.5, -60.0, -3.5)
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] respawn into minecraft:overworld
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #8 id=9 -> (-5.5, -60.0, -1.5)
+[12:16:25] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] player loaded (58 chunks, no ChunkBatchFinished)
+[12:16:25] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] player loaded (58 chunks, no ChunkBatchFinished)
+[12:16:25] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:25] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing cancelled
+[12:16:25] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #9 id=10 -> (1000.5, -60.0, 997.5)
+[12:16:26] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp @stop
+[12:16:26] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:26] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:26] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:26] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:26] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:26] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:26] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:26] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:26] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:26] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:26] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:26] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #6 id=7 -> (1000.5, -60.0, 1003.5)
+[12:16:26] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #7 id=8 -> (1128.5, -60.0, 997.5)
+[12:16:26] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #6 id=7 -> (1128.5, -60.0, 1003.5)
+[12:16:26] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chunk center 62,62 radius=6 dropped=81 remain=0
+[12:16:26] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chunk center 70,62 radius=6 dropped=81 remain=0
+[12:16:26] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #10 id=11 -> (1000.5, -60.0, 997.5)
+[12:16:27] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp Ar2
+[12:16:27] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp Ar1
+[12:16:27] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp Ar4
+[12:16:27] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar2
+[12:16:27] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar1
+[12:16:27] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar4
+[12:16:27] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp Ar3
+[12:16:27] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar3
+[12:16:27] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.03210645180980287, -0.1523530488921443, -0.3471281206128304)
+[12:16:27] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.03210645180980287, -0.1523530488921443, 0.34712812061283027)
+[12:16:27] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.018433742293841204, -0.1523530488921443, -0.347982664957578)
+[12:16:27] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.01617530366843689, -0.1523530488921443, 0.3479826649575779)
+[12:16:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1702 playerId=1661 amount=1
+[12:16:28] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] TakeItemEntity itemId=1707 playerId=1662 amount=1
+[12:16:28] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] TakeItemEntity itemId=1696 playerId=1663 amount=1
+[12:16:28] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 600 pos=1128.3396238170865,-58.99866402088785,998.7298539581453 chunks=213 corrections=7
+[12:16:28] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 600 pos=1128.5778134349562,-58.99866402088785,1002.2693053398133 chunks=213 corrections=6
+[12:16:28] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 600 pos=1000.2994472691597,-58.99866402088785,998.7280930828196 chunks=213 corrections=10
+[12:16:28] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 600 pos=1000.7104458373842,-58.99866402088785,1002.2683128941691 chunks=213 corrections=6
+[12:16:28] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.0900933894891045, -0.1523530488921443, 0.32735152292010006)
+[12:16:28] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.06494537020081803, -0.1523530488921443, 0.33266190563388887)
+[12:16:28] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.09039858389794297, -0.1523530488921443, -0.3272904840383324)
+[12:16:28] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.07220899713117257, -0.1523530488921443, -0.33156320576207043)
+[12:16:28] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] TakeItemEntity itemId=1700 playerId=1663 amount=1
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.08234145150460837, -0.1523530488921443, 0.3265580174571201)
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.11933101385582612, -0.1523530488921443, -0.315326863211866)
+[12:16:29] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.0822804126228408, -0.1523530488921443, -0.3265580174571202)
+[12:16:29] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.12458035768784725, -0.1523530488921443, 0.31331258011353236)
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] died: Ar4 was slain by Ar3; respawn requested
+[12:16:29] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar4 was slain by Ar3
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar4 was slain by Ar3
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar4 was slain by Ar3
+[12:16:29] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar4 was slain by Ar3
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] died: Ar1 was slain by Ar2; respawn requested
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar1 was slain by Ar2
+[12:16:29] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar1 was slain by Ar2
+[12:16:29] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar1 was slain by Ar2
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.15229201001037662, -0.1523530488921443, -0.30018922053347985)
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.08807910639077088, -0.1523530488921443, 0.32436061771348346)
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar1 was slain by Ar2
+[12:16:29] [headless-tick-worker-3/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar1/fight-20261201-121627-Ar1-4-Ar2.log.gz (death, 46 ticks)
+[12:16:29] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar2/fight-20261201-121627-Ar2-4-Ar1.log.gz (win, 46 ticks)
+[12:16:29] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:29] [headless-tick-worker-4/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar3/fight-20261201-121627-Ar3-4-Ar4.log.gz (win, 46 ticks)
+[12:16:29] [headless-tick-worker-2/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar4/fight-20261201-121627-Ar4-4-Ar3.log.gz (death, 46 ticks)
+[12:16:29] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] pathing cancelled
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] respawn into minecraft:overworld
+[12:16:29] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #7 id=8 -> (1.5, -60.0, -1.5)
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] respawn into minecraft:overworld
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #11 id=12 -> (1.5, -60.0, 10.5)
+[12:16:29] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar1] player loaded (5 chunks, no ChunkBatchFinished)
+[12:16:29] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar4] player loaded (5 chunks, no ChunkBatchFinished)
+[12:16:29] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar4] pathing cancelled
+[12:16:29] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:29] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1726 playerId=1661 amount=1
+[12:16:30] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #12 id=13 -> (1000.5, -60.0, 997.5)
+[12:16:30] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:30] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:30] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:30] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:30] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:30] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:30] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:30] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp @stop
+[12:16:30] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:30] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:30] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:30] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:30] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] correction teleport #7 id=8 -> (1000.5, -60.0, 1003.5)
+[12:16:30] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #8 id=9 -> (1128.5, -60.0, 997.5)
+[12:16:30] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] correction teleport #8 id=9 -> (1128.5, -60.0, 1003.5)
+[12:16:30] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chunk center 62,62 radius=6 dropped=84 remain=0
+[12:16:30] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chunk center 70,62 radius=6 dropped=84 remain=0
+[12:16:30] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #13 id=14 -> (1000.5, -60.0, 997.5)
+[12:16:31] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp Ar2
+[12:16:31] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp Ar1
+[12:16:31] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp Ar4
+[12:16:31] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp Ar3
+[12:16:31] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar1
+[12:16:31] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar2
+[12:16:31] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar4
+[12:16:31] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp Ar3
+[12:16:31] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.01934932552035651, -0.1523530488921443, -0.34786058719404256)
+[12:16:31] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.03283891839101505, -0.1523530488921443, -0.3471281206128304)
+[12:16:31] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.03833241775010676, -0.1523530488921443, 0.3465787706769212)
+[12:16:31] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.019898675456265558, -0.1523530488921443, 0.34786058719404256)
+[12:16:32] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1720 playerId=1661 amount=1
+[12:16:32] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] TakeItemEntity itemId=1713 playerId=1663 amount=1
+[12:16:32] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1721 playerId=1661 amount=1
+[12:16:32] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] TakeItemEntity itemId=1723 playerId=1661 amount=1
+[12:16:32] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.08221937374107302, -0.1523530488921443, 0.32899957272782765)
+[12:16:32] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.051883049502533085, -0.1523530488921443, -0.33455411096868704)
+[12:16:32] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.08142586827809317, -0.1523530488921443, -0.329121650491363)
+[12:16:32] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.051577855093694724, -0.1523530488921443, 0.3346151498504548)
+[12:16:33] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] SetEntityMotion (0.07971677958859802, -0.1523530488921443, 0.326985289629494)
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.07959470182506256, -0.1523530488921443, -0.326985289629494)
+[12:16:33] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] SetEntityMotion (0.053775254837331365, -0.1523530488921443, 0.3321125556979796)
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.05017396081303793, -0.1523530488921443, -0.33266190563388875)
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] died: Ar1 was slain by Ar2; respawn requested
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar1 was slain by Ar2
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] SetEntityMotion (-0.07410120246597085, -0.1523530488921443, -0.3277787950924739)
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] chat: Ar3 was slain by Ar4
+[12:16:33] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar1 was slain by Ar2
+[12:16:33] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar1 was slain by Ar2
+[12:16:33] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] chat: Ar3 was slain by Ar4
+[12:16:33] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] chat: Ar3 was slain by Ar4
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar1 was slain by Ar2
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] died: Ar3 was slain by Ar4; respawn requested
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] chat: Ar3 was slain by Ar4
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] SetEntityMotion (-0.03320515168162119, -0.1523530488921443, -0.3344320332051517)
+[12:16:33] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar1/fight-20261201-121631-Ar1-5-Ar2.log.gz (death, 46 ticks)
+[12:16:33] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:33] [headless-tick-worker-4/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar2/fight-20261201-121631-Ar2-5-Ar1.log.gz (win, 46 ticks)
+[12:16:33] [headless-tick-worker-1/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar3/fight-20261201-121631-Ar3-5-Ar4.log.gz (death, 46 ticks)
+[12:16:33] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing cancelled
+[12:16:33] [headless-tick-worker-4/INFO]: [STDOUT]: PvpRecorder: /home/user/ostinato-tenorclef/headless-bot-logs/pvp/phase2/arena1/fights/Ar4/fight-20261201-121631-Ar4-5-Ar3.log.gz (win, 46 ticks)
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] respawn into minecraft:overworld
+[12:16:33] [Netty NIO IO #0/INFO]: [STDOUT]: [HeadlessBot Ar1] correction teleport #14 id=15 -> (10.5, -60.0, -0.5)
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] respawn into minecraft:overworld
+[12:16:33] [Netty NIO IO #2/INFO]: [STDOUT]: [HeadlessBot Ar3] correction teleport #9 id=10 -> (-4.5, -60.0, 9.5)
+[12:16:33] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] player loaded (62 chunks, no ChunkBatchFinished)
+[12:16:33] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] pathing cancelled
+[12:16:33] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] player loaded (62 chunks, no ChunkBatchFinished)
+[12:16:33] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] pathing cancelled
+[12:16:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar4] pvp @stop
+[12:16:34] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:34] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:34] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:34] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] pvp @stop
+[12:16:34] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:34] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar2] pvp @stop
+[12:16:34] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:34] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:34] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:34] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] pvp @stop
+[12:16:34] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessPvp] pvp @stop
+[12:16:35] [Netty NIO IO #1/INFO]: [STDOUT]: [HeadlessBot Ar2] TakeItemEntity itemId=1729 playerId=1662 amount=1
+[12:16:35] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] TakeItemEntity itemId=1737 playerId=1664 amount=1
+[12:16:35] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] TakeItemEntity itemId=1738 playerId=1664 amount=1
+[12:16:35] [Netty NIO IO #3/INFO]: [STDOUT]: [HeadlessBot Ar4] TakeItemEntity itemId=1739 playerId=1664 amount=1
+[12:16:38] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 800 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:16:38] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 800 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:16:38] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 800 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:16:38] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 800 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:16:48] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 1000 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:16:48] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 1000 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:16:48] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 1000 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:16:48] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 1000 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:16:58] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 1200 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:16:58] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 1200 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:16:58] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 1200 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:16:58] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 1200 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:17:08] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 1400 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:17:08] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 1400 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:17:08] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 1400 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:17:08] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 1400 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:17:18] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 1600 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:17:18] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 1600 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:17:18] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 1600 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:17:18] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 1600 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:17:28] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 1800 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:17:28] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 1800 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:17:28] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 1800 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:17:28] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 1800 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:17:38] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 2000 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:17:38] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 2000 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:17:38] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 2000 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:17:38] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 2000 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:17:48] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar1] tick 2200 pos=10.5,-60.0,-0.5 chunks=213 corrections=14
+[12:17:48] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessBot Ar3] tick 2200 pos=-4.5,-60.0,9.5 chunks=213 corrections=9
+[12:17:48] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessBot Ar2] tick 2200 pos=1000.8635718613784,-60.0,1001.405801041407 chunks=213 corrections=7
+[12:17:48] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessBot Ar4] tick 2200 pos=1128.4676536702048,-60.0,1001.3675619568268 chunks=213 corrections=8
+[12:17:53] [main/INFO]: [STDOUT]: [HeadlessBot Ar2] disconnected: fleet shutdown
+[12:17:53] [main/INFO]: [STDOUT]: [HeadlessBot Ar1] disconnected: fleet shutdown
+[12:17:53] [main/INFO]: [STDOUT]: [HeadlessBot Ar4] disconnected: fleet shutdown
+[12:17:53] [main/INFO]: [STDOUT]: [HeadlessBot Ar3] disconnected: fleet shutdown
+[multi] done ticks=2300 overruns=3 avgTickWorkMs=1.138 maxDriftMs=67.021 errors=0 connectedBots=0
+
+[Incubating] Problems report is available at: file:///home/user/ostinato-tenorclef/ostinato/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 2m 2s
+9 actionable tasks: 2 executed, 7 up-to-date

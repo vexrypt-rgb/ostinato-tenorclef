@@ -211,6 +211,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile int chunkCenterZ;
     private volatile int chunkRadius = -1;
     private volatile boolean loadedSent;
+    private final AtomicInteger deaths = new AtomicInteger();
     private volatile boolean spawnKnown;
     private final AtomicInteger movementSuppressedUntilTick = new AtomicInteger(-1);
     /** Ostinato: a Login packet gave the client a level (vanilla ticks it, and sends ClientTickEnd, from then on). */
@@ -662,6 +663,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 // Ostinato: TenorClef respawns a dead client bot; the death screen's button sends PERFORM_RESPAWN.
                 // Without it the protocol bot stayed dead and answered every later command with nothing.
                 pathingLines.add("cancel");
+                deaths.incrementAndGet();
                 send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
                 event("died: " + kill.message().getString() + "; respawn requested");
             }
@@ -1608,6 +1610,11 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
 
     public boolean isDead() {
         return health() <= 0.0f;
+    }
+
+    /** Ostinato: how many times the server has told this bot it died (PlayerCombatKill for its own id). */
+    public int deaths() {
+        return deaths.get();
     }
 
     public String host() {

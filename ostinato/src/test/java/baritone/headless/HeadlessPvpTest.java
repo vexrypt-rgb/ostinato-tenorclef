@@ -148,6 +148,34 @@ public class HeadlessPvpTest {
                 Math.abs(net.minecraft.util.Mth.wrapDegrees(first - 120f)) <= 32.0001f);
     }
 
+    /**
+     * Team formats: a player on our scoreboard team is never a target, however near. "Foe" (2.2 blocks) joins our team;
+     * "Enemy" (3.4 blocks, not on it) is the one attacked.
+     */
+    @Test
+    public void aTeammateIsNeverTargeted() {
+        Fight f = new Fight(2.2);
+        UUID enemy = UUID.randomUUID();
+        f.bot.tabList().apply(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
+                        ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE),
+                List.of(new ClientboundPlayerInfoUpdatePacket.Entry(enemy, new GameProfile(enemy, "Enemy"), true, 12,
+                        GameType.SURVIVAL, null, true, 0, null)));
+        f.bot.entities().handle(new ClientboundAddEntityPacket(8, enemy, 0.5, -60.0, -2.9, 0f, 0f,
+                EntityTypes.PLAYER, 0, Vec3.ZERO, 0.0), 1);
+        f.bot.teams().apply("red", net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket.Action.ADD,
+                net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket.Action.ADD, List.of("Me", "Foe"), (byte) 0);
+        f.pvp("@players");
+        f.tick(100);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        List<Integer> hit = new ArrayList<>();
+        for (Packet<?> p : f.transport.sent) {
+            if (p instanceof ServerboundAttackPacket a) hit.add(a.entityId());
+        }
+        assertTrue("it fought someone: " + hit, !hit.isEmpty());
+        assertTrue("never the teammate: " + hit, !hit.contains(7));
+        assertTrue("the enemy: " + hit, hit.contains(8));
+    }
+
     @Test
     public void pvpFoeRunsTheClientsProcessAndSwingsAtAFoeInReach() {
         Fight f = new Fight(2.2);

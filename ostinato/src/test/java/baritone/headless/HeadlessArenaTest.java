@@ -1,0 +1,202 @@
+package baritone.headless;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+/** Ostinato: the fleet arena with a recording admin and scripted fighters. */
+public class HeadlessArenaTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    static final class FakeSeat implements ArenaSeat {
+        final String name;
+        boolean ready = true;
+        int deaths;
+        final List<String> lines = new CopyOnWriteArrayList<>();
+
+        FakeSeat(String name) {
+            this.name = name;
+        }
+
+        public String name() { return name; }
+        public boolean ready() { return ready; }
+        public int deaths() { return deaths; }
+        public void command(String line) { lines.add(line); }
+        String last() { return lines.isEmpty() ? null : lines.get(lines.size() - 1); }
+    }
+
+    static final class FakeAdmin implements ArenaAdmin {
+        final List<String> ran = new ArrayList<>();
+        public List<String> run(List<String> commands) {
+            ran.addAll(commands);
+            return commands.stream().map(c -> "ok").toList();
+        }
+    }
+
+    private HeadlessArena arena(String format, int pads, long timeoutMs, Path results, FakeAdmin admin, List<FakeSeat> seats) {
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse(format), pads, 1000, -60, 1000, 128, 3.0,
+                1500, timeoutMs, HeadlessArena.Config.defaultKit(), results, 0);
+        return new HeadlessArena(c, admin, () -> new ArrayList<>(seats));
+    }
+
+    private static List<FakeSeat> seats(int n) {
+        List<FakeSeat> s = new ArrayList<>();
+        for (int i = 1; i <= n; i++) s.add(new FakeSeat("B" + i));
+        return s;
+    }
+
+    @Test
+    public void duelsFillThePadsFightAfterSettlingAndRecordTheWinner() throws Exception {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(4);
+        Path results = tmp.getRoot().toPath().resolve("r.jsonl");
+        HeadlessArena a = arena("1v1", 2, 120_000, results, admin, s);
+        a.step(0);
+        assertEquals("two pads, two duels", 2, a.statusJson().getAsJsonArray("active").size());
+        assertTrue(admin.ran.contains("item replace entity B1 hotbar.0 with diamond_sword"));
+        assertTrue("pad 0 fighters face each other 6 apart",
+                admin.ran.stream().anyMatch(c -> c.startsWith("tp B1 1000.500 -60 997.500")));
+        assertTrue(admin.ran.stream().anyMatch(c -> c.startsWith("tp B2 1000.500 -60 1003.500")));
+        assertTrue("pad 1 is 128 blocks along x", admin.ran.stream().anyMatch(c -> c.startsWith("tp B3 1128.500")));
+        assertTrue("no fight orders before the settle time", s.get(0).lines.isEmpty());
+        a.step(1500);
+        assertEquals("pvp B2", s.get(0).last());
+        assertEquals("pvp B1", s.get(1).last());
+        assertEquals("pvp B4", s.get(2).last());
+
+        s.get(1).deaths++; // B2 dies
+        a.step(1750);
+        assertEquals("pvp stop", s.get(0).last());
+        JsonObject st = a.statusJson();
+        assertEquals(1, st.get("finished").getAsInt());
+        assertEquals(1, st.getAsJsonObject("record").getAsJsonObject("B1").get("wins").getAsInt());
+        assertEquals(1, st.getAsJsonObject("record").getAsJsonObject("B2").get("losses").getAsInt());
+        List<String> lines = Files.readAllLines(results);
+        assertEquals(1, lines.size());
+        JsonObject r = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+        assertEquals("decided", r.get("result").getAsString());
+        assertEquals(0, r.get("winner").getAsInt());
+        assertEquals("B2", r.getAsJsonArray("eliminated").get(0).getAsString());
+        assertEquals(250, r.get("fightMs").getAsLong());
+        // the freed pad takes the next two from the queue: B1 and B2 again (B3, B4 are busy)
+        assertEquals(2, st.getAsJsonArray("active").size());
+    }
+
+    /** Pairings rotate: with a third fighter waiting, the last two opponents are not paired again at once. */
+    @Test
+    public void duelsAvoidAnImmediateRematch() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(3);
+        HeadlessArena a = arena("1v1", 1, 120_000, null, admin, s);
+        a.step(0);
+        a.step(1500);
+        assertEquals("pvp B2", s.get(0).last());
+        s.get(1).deaths++;
+        a.step(1750); // B1 beat B2; the queue is B3, B1, B2
+        a.step(3250);
+        assertEquals("B3 meets B1", "pvp B1", s.get(2).last());
+        s.get(2).deaths++;
+        a.step(3500); // queue B2, B3, B1: B2's last opponent was B1, so B2 meets B3
+        a.step(5000);
+        assertEquals("pvp B3", s.get(1).last());
+    }
+
+    @Test
+    public void teamsGetScoreboardTeamsAndFightEveryone() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(4);
+        HeadlessArena a = arena("2v2", 1, 120_000, null, admin, s);
+        a.step(0);
+        assertTrue(admin.ran.contains("team add a1t0"));
+        assertTrue(admin.ran.contains("team modify a1t0 friendlyFire false"));
+        assertTrue(admin.ran.contains("team join a1t0 B1"));
+        assertTrue(admin.ran.contains("team join a1t0 B2"));
+        assertTrue(admin.ran.contains("team join a1t1 B3"));
+        a.step(1500);
+        for (FakeSeat x : s) assertEquals("pvp", x.last());
+        s.get(0).deaths++;
+        a.step(1750);
+        assertEquals("one down is not the end of a 2v2", 0, a.statusJson().get("finished").getAsInt());
+        assertEquals("the fallen fighter stops at once", "pvp stop", s.get(0).last());
+        s.get(1).deaths++;
+        a.step(2000);
+        JsonObject st = a.statusJson();
+        assertEquals(1, st.get("finished").getAsInt());
+        assertEquals(1, st.getAsJsonObject("record").getAsJsonObject("B3").get("wins").getAsInt());
+        assertTrue("teams removed", admin.ran.contains("team remove a1t1"));
+    }
+
+    @Test
+    public void ffaPlacesEveryoneRoundThePadAndEndsWithOneLeft() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(3);
+        HeadlessArena a = arena("ffa3", 1, 120_000, null, admin, s);
+        a.step(0);
+        assertFalse("no teams in a free-for-all", admin.ran.stream().anyMatch(c -> c.startsWith("team ")));
+        a.step(1500);
+        s.get(0).deaths++;
+        a.step(1750);
+        assertEquals(0, a.statusJson().get("finished").getAsInt());
+        s.get(2).deaths++;
+        a.step(2000);
+        assertEquals(1, a.statusJson().getAsJsonObject("record").getAsJsonObject("B2").get("wins").getAsInt());
+    }
+
+    @Test
+    public void aTimeoutIsADrawAndDeathsBeforeTheFightDoNotCount() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(2);
+        HeadlessArena a = arena("1v1", 1, 10_000, null, admin, s);
+        a.step(0);
+        s.get(0).deaths++; // died during setup (fell, or the last match's respawn): not this match's loss
+        a.step(1500);
+        a.step(1750);
+        assertEquals(0, a.statusJson().get("finished").getAsInt());
+        a.step(11_500);
+        JsonObject st = a.statusJson();
+        assertEquals(1, st.get("timeouts").getAsInt());
+        assertEquals(1, st.getAsJsonObject("record").getAsJsonObject("B1").get("draws").getAsInt());
+    }
+
+    @Test
+    public void notReadyBotsWaitAndStopEndsIntake() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(3);
+        s.get(0).ready = false;
+        HeadlessArena a = arena("1v1", 2, 120_000, null, admin, s);
+        a.step(0);
+        assertEquals("only B2 and B3 are ready: one duel", 1, a.statusJson().getAsJsonArray("active").size());
+        assertTrue(admin.ran.stream().noneMatch(c -> c.contains("B1")));
+        a.stop(false, 100);
+        s.get(0).ready = true;
+        a.step(200);
+        assertEquals("no new match after stop", 1, a.statusJson().get("started").getAsInt());
+        a.stop(true, 300);
+        assertTrue(a.idle());
+    }
+
+    @Test
+    public void padsTooCloseAreRefused() {
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 2, 0, -60, 0, 32, 3.0,
+                1500, 120_000, HeadlessArena.Config.defaultKit(), null, 0);
+        assertThrows(IllegalArgumentException.class, () -> new HeadlessArena(c, new FakeAdmin(), List::of));
+        assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("2v3"));
+        assertEquals(4, HeadlessArena.Format.parse("ffa4").teams());
+        assertEquals(8, HeadlessArena.Format.parse("4v4").players());
+    }
+}

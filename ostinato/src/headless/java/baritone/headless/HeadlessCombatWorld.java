@@ -40,4 +40,11 @@ final class HeadlessCombatWorld implements ICombatWorld {
     public String botId() {
         return bot.botId();
     }
+
+    /** Same scoreboard team as this bot, from the mirrored team packets (HeadlessTeams). */
+    @Override
+    public boolean isTeammate(net.minecraft.world.entity.Entity entity) {
+        return entity instanceof net.minecraft.world.entity.player.Player p
+                && bot.teams().sameTeam(bot.username(), p.getGameProfile().name());
+    }
 }
