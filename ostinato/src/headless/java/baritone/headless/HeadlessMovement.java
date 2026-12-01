@@ -394,6 +394,10 @@ public final class HeadlessMovement {
         // Ostinato: the vanilla client branches travel() on whether the player is in a fluid. Match it so the
         // sim predicts water physics instead of air physics; otherwise the server's authoritative position
         // (computed with travelInWater) diverges from the reported sim position and we get a correction.
+        HeadlessPlayer body = bot.inventory().player();
+        if (body != null) {
+            SimAttributes.apply(sim, body);
+        }
         boolean inFluid = sim.inWater() || sim.swimming;
         if (inFluid) {
             sim.tickWater(look, step.pitch, step.forward > 0, step.sprint, step.jump, step.shift);

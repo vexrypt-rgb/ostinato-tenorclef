@@ -268,14 +268,57 @@ public final class HeadlessLevel extends Level {
         return store.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4);
     }
 
+    /**
+     * Ostinato: a vanilla chunk over the store's sections, for the entity code that asks a chunk before it reads
+     * blocks (EntityFluidInteraction.hasFluidAndLoaded reads each section's fluid count). Returning null made every
+     * vanilla entity here (the self mirror, the remote players) blind to water: never isInWater, never swimming,
+     * a crit check that passed in a pool. Kept per column until the store says the column changed. A read view:
+     * blocks are written through the store, never through it.
+     */
     @Override
-    public ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean load) {
-        return null;
+    public synchronized ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean load) {
+        long version = store.chunkVersion(chunkX, chunkZ);
+        long key = net.minecraft.world.level.ChunkPos.pack(chunkX, chunkZ);
+        if (version < 0) {
+            chunkViews.remove(key);
+            // ClientChunkCache.getChunk: a missing column is the empty chunk when the caller asks to load
+            if (!load) {
+                return null;
+            }
+            if (emptyChunk == null) {
+                emptyChunk = new LevelChunk(this, new net.minecraft.world.level.ChunkPos(0, 0));
+            }
+            return emptyChunk;
+        }
+        ChunkView view = chunkViews.get(key);
+        if (view == null || view.version != version) {
+            net.minecraft.world.level.chunk.LevelChunkSection[] sections =
+                    store.viewSections(chunkX, chunkZ, () -> palettedContainerFactory().createForBiomes());
+            if (sections == null) {
+                return null;
+            }
+            view = new ChunkView(version, new LevelChunk(this, new net.minecraft.world.level.ChunkPos(chunkX, chunkZ),
+                    net.minecraft.world.level.chunk.UpgradeData.EMPTY, new net.minecraft.world.ticks.LevelChunkTicks<>(),
+                    new net.minecraft.world.ticks.LevelChunkTicks<>(), 0L, sections, null, null));
+            chunkViews.put(key, view);
+            if (chunkViews.size() > 1024) {
+                chunkViews.clear();
+                chunkViews.put(key, view);
+            }
+        }
+        return view.chunk;
     }
 
+    private record ChunkView(long version, LevelChunk chunk) {
+    }
+
+    private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<ChunkView> chunkViews = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    private LevelChunk emptyChunk;
+
+    /** Ostinato: Level.getChunk: the column with FULL status, loading it (the empty chunk when absent). */
     @Override
     public LevelChunk getChunk(int chunkX, int chunkZ) {
-        return null;
+        return (LevelChunk) getChunk(chunkX, chunkZ, ChunkStatus.FULL, true);
     }
 
     @Override
@@ -357,7 +400,7 @@ public final class HeadlessLevel extends Level {
 
         @Override
         public ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean load) {
-            return null;
+            return level.getChunk(chunkX, chunkZ, status, load);
         }
 
         @Override

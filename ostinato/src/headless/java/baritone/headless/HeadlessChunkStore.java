@@ -81,6 +81,8 @@ public final class HeadlessChunkStore {
             ThreadLocal.withInitial(() -> new PalettedContainer<>(0, BIOMES));
 
     private final Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<>(256);
+    /** Ostinato: writes and loads so far, under the write lock; stamps {@link Chunk#version}. */
+    private long chunkWrites;
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
     private volatile int minSection = -4; // overworld minY -64 >> 4
@@ -192,7 +194,7 @@ public final class HeadlessChunkStore {
         PalettedContainer<BlockState>[] sections = decoded.toArray(new PalettedContainer[0]);
         lock.writeLock().lock();
         try {
-            chunks.put(key(packet.x(), packet.z()), new Chunk(sections));
+            chunks.put(key(packet.x(), packet.z()), new Chunk(sections, ++chunkWrites));
             layoutVersion++;
             loadedChunks++;
             decodedSections += sections.length;
@@ -219,6 +221,7 @@ public final class HeadlessChunkStore {
                 return false;
             }
             PalettedContainer<BlockState> section = chunk.sections[sy];
+            chunk.version = ++chunkWrites;
             if (section == EMPTY_AIR_SECTION) {
                 if (AIR.equals(state)) {
                     return true;
@@ -321,10 +324,48 @@ public final class HeadlessChunkStore {
         Arrays.fill(sections, EMPTY_AIR_SECTION);
         lock.writeLock().lock();
         try {
-            chunks.put(key(cx, cz), new Chunk(sections));
+            chunks.put(key(cx, cz), new Chunk(sections, ++chunkWrites));
             layoutVersion++;
         } finally {
             lock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Ostinato: a number that changes whenever this column is loaded again or written, -1 when it is not loaded.
+     * Lets {@link HeadlessLevel#getChunk(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean)}
+     * keep a vanilla chunk view of the column until the column changes.
+     */
+    public long chunkVersion(int cx, int cz) {
+        lock.readLock().lock();
+        try {
+            Chunk chunk = chunks.get(key(cx, cz));
+            return chunk == null ? -1 : chunk.version;
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /**
+     * Ostinato: one vanilla LevelChunkSection per section over the live block states, with its block and fluid
+     * counts taken now, under the read lock (a section update cannot change a container while it is counted). Null
+     * when the column is not loaded. The counts go stale on the next write; {@link #chunkVersion} says when.
+     */
+    public net.minecraft.world.level.chunk.LevelChunkSection[] viewSections(int cx, int cz,
+            java.util.function.Supplier<net.minecraft.world.level.chunk.PalettedContainerRO<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>>> biomes) {
+        lock.readLock().lock();
+        try {
+            Chunk chunk = chunks.get(key(cx, cz));
+            if (chunk == null) {
+                return null;
+            }
+            net.minecraft.world.level.chunk.LevelChunkSection[] out = new net.minecraft.world.level.chunk.LevelChunkSection[chunk.sections.length];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = new net.minecraft.world.level.chunk.LevelChunkSection(chunk.sections[i], biomes.get());
+            }
+            return out;
+        } finally {
+            lock.readLock().unlock();
         }
     }
 
@@ -373,9 +414,16 @@ public final class HeadlessChunkStore {
 
     static final class Chunk {
         final PalettedContainer<BlockState>[] sections;
+        /** Ostinato: the store's write count when this column was loaded or last written (under the write lock). */
+        long version;
 
         Chunk(PalettedContainer<BlockState>[] sections) {
+            this(sections, 0);
+        }
+
+        Chunk(PalettedContainer<BlockState>[] sections, long version) {
             this.sections = sections;
+            this.version = version;
         }
 
         BlockState get(int lx, int y, int lz, int minSection) {
