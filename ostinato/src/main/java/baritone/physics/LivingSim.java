@@ -21,6 +21,12 @@ final class LivingSim {
     private float speed, jumpStrength, frictionMod, airDragMod, waterEff;
     private int jumpBoost, levitation, noJumpDelay;
     private float yaw, pitch, xxa, zza;
+    /** Ostinato: the input from the second tick on, when the first tick's differs (see {@link #set}). */
+    private float laterXxa, laterZza;
+    private boolean firstTickInput;
+    /** Ostinato: the run-sprint key, the speed with and without the sprint modifier, and the last move's collision. */
+    private boolean sprintKey, minorCollision;
+    private float walkSpeed, sprintSpeed;
 
     LivingSim set(BodyState s, Input in) {
         b.set(s);
@@ -34,13 +40,20 @@ final class LivingSim {
             sprinting = in.sprint && in.forward > 0;
             // the sprint modifier is ADD_MULTIPLIED_TOTAL (double) 0.3f on movement speed, worked out in doubles and read
             // back as a float (Player.getSpeed): toggling it scales the captured value the same way
-            if (sprinting && !wasSprinting) speed = (float) (speed * (1.0 + (double) 0.3f));
-            else if (!sprinting && wasSprinting) speed = (float) (speed / (1.0 + (double) 0.3f));
+            // the capture's own toggled value when it has one (Ostinato: vanilla's arithmetic, one rounding)
+            float toggled = !Float.isNaN(s.sprintToggledSpeed) ? s.sprintToggledSpeed
+                    : wasSprinting ? (float) (speed / (1.0 + (double) 0.3f)) : (float) (speed * (1.0 + (double) 0.3f));
+            walkSpeed = wasSprinting ? toggled : speed;
+            sprintSpeed = wasSprinting ? speed : toggled;
+            speed = sprinting ? sprintSpeed : walkSpeed;
+            sprintKey = sprinting;
+            minorCollision = false;
             sneakKey = in.sneak;
             b.sneaking = in.sneak && !b.flying;
             crouching = b.sneaking && !swimming && !b.fallFlying;
         } else {
             sprinting = wasSprinting;
+            sprintKey = false;
             sneakKey = false;
             crouching = b.sneaking;
         }
@@ -52,8 +65,29 @@ final class LivingSim {
         levitation = s.levitation;
         noJumpDelay = 0;
         jumping = in.jump;
+        firstTickInput = false;
         if (b.player) {
-            // KeyboardInput: Vec2(left, forward).normalized(), then LocalPlayer.modifyInput
+            playerInput(in, crouching, s.sneakingSpeed);
+            // Ostinato: LocalPlayer.aiStep sets crouching from the shift key before input.tick() reads this tick's
+            // keys, and modifyInput's slow-down reads crouching: the first predicted tick moves with the crouch the
+            // body already had (its captured shift key), the held key's crouch starts on the second.
+            boolean crouchedBefore = s.has(BodyState.SNEAKING) && !b.flying && !swimming && !b.fallFlying;
+            if (crouchedBefore != crouching) {
+                laterXxa = xxa;
+                laterZza = zza;
+                playerInput(in, crouchedBefore, s.sneakingSpeed);
+                firstTickInput = true;
+            }
+        } else {
+            xxa = in.strafe * 0.98f;
+            zza = in.forward * 0.98f;
+        }
+        return this;
+    }
+
+    /** KeyboardInput: Vec2(left, forward).normalized(), then LocalPlayer.modifyInput. */
+    private void playerInput(Input in, boolean crouching, float sneakingSpeed) {
+        {
             float mx = in.strafe, mz = in.forward;
             float len = (float) Math.sqrt(mx * mx + mz * mz);
             if (len < 1.0E-4f) {
@@ -67,8 +101,8 @@ final class LivingSim {
                 mx *= 0.98f;
                 mz *= 0.98f;
                 if (crouching) {
-                    mx *= s.sneakingSpeed;
-                    mz *= s.sneakingSpeed;
+                    mx *= sneakingSpeed;
+                    mz *= sneakingSpeed;
                 }
                 float l = (float) Math.sqrt(mx * mx + mz * mz);
                 if (l > 0.0f) {
@@ -83,14 +117,20 @@ final class LivingSim {
             }
             xxa = mx;
             zza = mz;
-        } else {
-            xxa = in.strafe * 0.98f;
-            zza = in.forward * 0.98f;
         }
-        return this;
     }
 
     void tick(TerrainView v) {
+        // Ostinato: LocalPlayer.aiStep, with the sprint key held: canStartSprinting starts a run sprint again, then
+        // shouldStopRunSprinting stops it on the last move's head-on collision (horizontalCollision and not
+        // minorHorizontalCollision). The engine kept the sprint through a wall it ran into, as vanilla does not.
+        if (sprintKey && !swimming) {
+            boolean run = !(b.hColl && !minorCollision);
+            if (run != sprinting) {
+                sprinting = run;
+                speed = run ? sprintSpeed : walkSpeed;
+            }
+        }
         b.startTick();
         // Entity.baseTick
         b.updateFluids(v);
@@ -134,7 +174,23 @@ final class LivingSim {
         }
         if (b.slowFalling || levitation > 0) b.resetFallDistance();
         travel(v);
+        minorCollision = b.player && b.hColl && minorCollision();
         b.applyEffectsFromBlocks(v);
+        if (firstTickInput) {
+            firstTickInput = false;
+            xxa = laterXxa;
+            zza = laterZza;
+        }
+    }
+
+    /** LocalPlayer.isHorizontalCollisionMinor: the move went within 8 degrees of where the keys pushed. */
+    private boolean minorCollision() {
+        float r = yaw * ((float) Math.PI / 180.0F);
+        double sin = PhysMath.sin(r), cos = PhysMath.cos(r);
+        double gx = xxa * cos - zza * sin, gz = zza * cos + xxa * sin;
+        double a = gx * gx + gz * gz, m = b.movedX * b.movedX + b.movedZ * b.movedZ;
+        if (a < 1.0E-5F || m < 1.0E-5F) return false;
+        return Math.acos((gx * b.movedX + gz * b.movedZ) / Math.sqrt(a * m)) < 0.13962634F;
     }
 
     private double jumpThreshold() {

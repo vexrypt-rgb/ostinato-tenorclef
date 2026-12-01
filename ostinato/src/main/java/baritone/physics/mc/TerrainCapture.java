@@ -6,11 +6,11 @@ package baritone.physics.mc;
 import baritone.physics.BlockInfo;
 import baritone.physics.PhysicsStats;
 import baritone.physics.Terrain;
-import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
@@ -31,6 +31,7 @@ import java.util.Map;
  * subject first; the rest of the region is left out and reads as OUTSIDE_SNAPSHOT. Copying also stops once the
  * request's deadline has passed (Presto v4: the capture runs on the game thread before the predictor and was outside
  * the deadline's reach), so a cold region costs at most the deadline plus one section's copy. Game thread only.
+ * Reads any Level whose chunk source hands out full chunks: the client's, or a headless bot's view of its store.
  */
 final class TerrainCapture {
     /** Retained section copies (each at most ~8.2 KB: about 8.4 MB in all). */
@@ -73,7 +74,7 @@ final class TerrainCapture {
         drop(Terrain.key(x >> 4, y >> 4, z >> 4));
     }
 
-    void chunkChanged(ClientLevel level, int cx, int cz) {
+    void chunkChanged(Level level, int cx, int cz) {
         for (int sy = level.getMinSectionY(); sy <= level.getMaxSectionY(); sy++) drop(Terrain.key(cx, sy, cz));
     }
 
@@ -94,7 +95,7 @@ final class TerrainCapture {
      * collidable entities in it other than {@code excludeId}, copying nearest {@code (ox, oy, oz)} first, no new copy
      * after {@code deadline} ({@link System#nanoTime}, 0 none).
      */
-    Terrain capture(ClientLevel level, long tick, int x0, int y0, int z0, int x1, int y1, int z1, double ox, double oy, double oz, int excludeId, long deadline) {
+    Terrain capture(Level level, long tick, int x0, int y0, int z0, int x1, int y1, int z1, double ox, double oy, double oz, int excludeId, long deadline) {
         int minSy = level.getMinSectionY(), maxSy = level.getMaxSectionY();
         int sx0 = x0 >> 4, sx1 = x1 >> 4, sz0 = z0 >> 4, sz1 = z1 >> 4;
         int sy0 = Math.max(minSy, y0 >> 4), sy1 = Math.min(maxSy, y1 >> 4);
@@ -141,7 +142,7 @@ final class TerrainCapture {
         return t.entityBoxes(entityBoxes(level, x0, y0, z0, x1, y1, z1, excludeId)).build();
     }
 
-    private static double[] entityBoxes(ClientLevel level, int x0, int y0, int z0, int x1, int y1, int z1, int excludeId) {
+    private static double[] entityBoxes(Level level, int x0, int y0, int z0, int x1, int y1, int z1, int excludeId) {
         List<Entity> es = level.getEntities((Entity) null, new AABB(x0, y0, z0, x1 + 1, y1 + 1, z1 + 1),
                 e -> e.getId() != excludeId && e.canBeCollidedWith(null));
         if (es.isEmpty()) return NO_BOXES;
@@ -159,8 +160,8 @@ final class TerrainCapture {
     }
 
     /** A copy of one section, or {@code old} itself (re-dated) when its cells are unchanged. */
-    private Terrain.Section copy(ClientLevel level, int sx, int sy, int sz, long tick, Terrain.Section old) {
-        LevelChunk chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
+    private Terrain.Section copy(Level level, int sx, int sy, int sz, long tick, Terrain.Section old) {
+        ChunkAccess chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
         if (chunk == null) return Terrain.Section.uniform(BlockInfo.AIR_INFO, tick, Terrain.Section.UNLOADED);
         LevelChunkSection sec = chunk.getSection(level.getSectionIndexFromSectionY(sy));
         if (sec == null || sec.hasOnlyAir()) {

@@ -36,6 +36,8 @@ final class Body {
     private boolean moved, zFirst;
     private double fromX, fromY, fromZ, toX, toY, toZ;
     boolean xColl, zColl, landed, bounced;
+    /** Ostinato: the horizontal movement the last move made after collisions (Entity.move's {@code movement}). */
+    double movedX, movedZ;
     double landFall;
     BlockInfo landOn;
     int landX, landY, landZ;
@@ -138,6 +140,8 @@ final class Body {
             zFirst = Math.abs(dx) < Math.abs(dz);
             moved = true;
         }
+        movedX = mx;
+        movedZ = mz;
         xColl = !PhysMath.equal(dx, mx);
         zColl = !PhysMath.equal(dz, mz);
         hColl = xColl || zColl;

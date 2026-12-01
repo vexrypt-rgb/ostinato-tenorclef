@@ -55,6 +55,12 @@ public final class BodyState {
     public final double gravity;
     /** MOVEMENT_SPEED attribute value (sprinting included), JUMP_STRENGTH, STEP_HEIGHT. */
     public final float speed, jumpStrength, stepHeight;
+    /**
+     * Ostinato: MOVEMENT_SPEED as vanilla works it out with the sprint modifier toggled (added if {@link #speed} is
+     * without it, removed if with), read back as a float; NaN when not captured, and the predictor then scales
+     * {@link #speed} by 1.3 itself (one float rounding off under Speed or Slowness).
+     */
+    public final float sprintToggledSpeed;
     public final float safeFallDistance, fallDamageMultiplier, knockbackResistance, explosionKnockbackResistance;
     public final float bounciness, airDragModifier, frictionModifier, movementEfficiency, waterMovementEfficiency, sneakingSpeed;
     /** Effect amplifier + 1, 0 for none. */
@@ -84,6 +90,7 @@ public final class BodyState {
         flags = b.flags;
         gravity = b.gravity;
         speed = b.speed; jumpStrength = b.jumpStrength; stepHeight = b.stepHeight;
+        sprintToggledSpeed = b.sprintToggledSpeed;
         safeFallDistance = b.safeFallDistance; fallDamageMultiplier = b.fallDamageMultiplier;
         knockbackResistance = b.knockbackResistance; explosionKnockbackResistance = b.explosionKnockbackResistance;
         bounciness = b.bounciness; airDragModifier = b.airDragModifier; frictionModifier = b.frictionModifier;
@@ -117,6 +124,7 @@ public final class BodyState {
                 && flags == other.flags
                 && Double.compare(gravity, other.gravity) == 0
                 && Float.compare(speed, other.speed) == 0
+                && Float.compare(sprintToggledSpeed, other.sprintToggledSpeed) == 0
                 && Float.compare(jumpStrength, other.jumpStrength) == 0
                 && Float.compare(stepHeight, other.stepHeight) == 0
                 && Float.compare(safeFallDistance, other.safeFallDistance) == 0
@@ -170,6 +178,7 @@ public final class BodyState {
         b.flags = flags;
         b.gravity = gravity;
         b.speed = speed; b.jumpStrength = jumpStrength; b.stepHeight = stepHeight;
+        b.sprintToggledSpeed = sprintToggledSpeed;
         b.safeFallDistance = safeFallDistance; b.fallDamageMultiplier = fallDamageMultiplier;
         b.knockbackResistance = knockbackResistance; b.explosionKnockbackResistance = explosionKnockbackResistance;
         b.bounciness = bounciness; b.airDragModifier = airDragModifier; b.frictionModifier = frictionModifier;
@@ -203,6 +212,7 @@ public final class BodyState {
         private int flags;
         private double gravity;
         private float speed = 0.1f, jumpStrength = 0.42f, stepHeight = 0.6f;
+        private float sprintToggledSpeed = Float.NaN;
         private float safeFallDistance = 3, fallDamageMultiplier = 1, knockbackResistance, explosionKnockbackResistance;
         private float bounciness, airDragModifier = 1, frictionModifier = 1, movementEfficiency, waterMovementEfficiency;
         private float sneakingSpeed = 0.3f;
@@ -238,6 +248,7 @@ public final class BodyState {
         public Builder flag(int flag, boolean on) { this.flags = on ? flags | flag : flags & ~flag; return this; }
         public Builder gravity(double gravity) { this.gravity = gravity; return this; }
         public Builder speed(float speed) { this.speed = speed; return this; }
+        public Builder sprintToggledSpeed(float speed) { this.sprintToggledSpeed = speed; return this; }
         public Builder jumpStrength(float v) { this.jumpStrength = v; return this; }
         public Builder stepHeight(float v) { this.stepHeight = v; return this; }
         public Builder fall(float safeFallDistance, float fallDamageMultiplier) { this.safeFallDistance = safeFallDistance; this.fallDamageMultiplier = fallDamageMultiplier; return this; }

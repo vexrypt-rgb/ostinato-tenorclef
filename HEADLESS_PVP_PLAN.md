@@ -394,7 +394,9 @@ Evidence: `headless-bot-logs/pvp/phase0/baseline-gradlew-test.log` (2494 tests g
 |---|---|---|
 | `458cdd7` | `ICombatInput` / `ICombatWorld` seams; PvP modules touch no client type; `CombatClientSeamTest` guards it | 2495 |
 | `d51cb7e` | headless fight mirror (tab list, teams, remote entities, per-bot recorder) | 2503 |
-| next | `#pvp` on a headless bot: `PvpProcess` host seam, headless input, self mirror, fall distance | see log |
+| `c2a7a6d` | `#pvp` on a headless bot: `PvpProcess` host seam, headless input, self mirror, fall distance | see log |
+| `72bc44d` | PlayerSim vs vanilla differential test; effects reach the headless sim; vanilla chunk views (water) | 2535 |
+| next | predictive physics engine on headless bots; engine fixes found by its vanilla diff | see 12.6 |
 
 ### 12.2 Where the code differs from section 9
 
@@ -406,8 +408,9 @@ Evidence: `headless-bot-logs/pvp/phase0/baseline-gradlew-test.log` (2494 tests g
 2. **`PvpProcess` no longer extends `BaritoneProcessHelper`.** That base takes the concrete client `Baritone` and implements `Helper`,
    which holds `static Minecraft mc = Minecraft.getInstance()`, a client singleton no headless JVM should touch. A new
    `HostedProcess` base takes `IBaritone`. The guard test bans the old base from the PvP modules.
-3. **Bombard/Scherzo helpers tolerate a host without the physics engine, Grace Note or an event bus**, which is what `HeadlessBaritone`
-   returns today (`null`). Without it `CombatBombard.tick` threw on every PvP tick. The TNT layer simply does not run headless.
+3. **Bombard/Scherzo helpers tolerate a host without the physics engine, Grace Note or an event bus.** Without that,
+   `CombatBombard.tick` threw on every PvP tick. Since 12.6 the headless host has the physics engine, so the TNT layer runs
+   headless too; the null guards stay for hosts without one.
 4. **The headless body had to be taught things the plan did not list:** the bot's own effects, item cooldowns, absorption, hurt flash
    and `tickCount` (it "is never ticked"), and `fallDistance`. Without the last one the crit chain never fired (the process jumped
    and never swung: `CombatMelee` crits only when `fallDistance > 0`). A trace of 40 ticks showed it. With it: 10 attacks in 80 ticks, all crits.
@@ -467,3 +470,44 @@ PlayerSim owns them.
 
 - Parity with the client bot, `CombatLag`/`CombatOutcome` calibration on a real server, anticheat behaviour under combat.
 - That the entity tick cost at 50 to 100 fighting bots is acceptable (section 8 still holds only estimates).
+
+### 12.6 PlayerSim and the predictive physics engine against vanilla's own code (in-JVM differential tests)
+
+Method: vanilla 26.3's movement code is the reference, run in the same JVM on the same headless world. The reference body is a
+common-side `Player` that answers `isLocalPlayer()` (so vanilla moves it as it moves a `LocalPlayer`), takes `xxa/zza/jumping` and the
+shift key as `LocalPlayer.applyInput` sets them, uses `LocalPlayer.isHorizontalCollisionMinor`, and is ticked as
+`ClientLevel.tickNonPassenger` ticks an entity (`commonTick(); tick()`, in the level's client view). Every tick's position, velocity and
+`onGround` are compared, and any difference above 0 counts. Each suite has a negative control (a half-degree yaw error) that must
+diverge on its first tick, so a harness that compared nothing would fail.
+
+- `PlayerSimVanillaDiffTest`: 41 scenarios, every tick bit-exact (walking, sprinting, jumping, walls at 0/5/40 degrees, slab step-up,
+  ledges, ice, blue ice, soul sand, honey, slime, ceilings, ladders, sneak with edge back-off and ladder hold, Speed, Slowness,
+  Jump Boost, and still water: on the bottom, rising, swimming to a bank and out, sprint-swimming up and down, sinking).
+- `PpeVanillaDiffTest`: the engine through the headless host (`HeadlessPredictivePhysics` -> `TerrainCapture` over the level's chunk
+  views -> `Predictor`), asked for every horizon 1..N from a body captured at tick 0. 22 scenarios, every horizon bit-exact.
+
+What the comparison found, each fixed:
+
+| # | Where | Found | Fix |
+|---|---|---|---|
+| 1 | headless sim | effects never reached PlayerSim: under Speed, Slowness or Jump Boost it predicted plain movement | `SimAttributes` (speed without the sprint modifier, jump strength, Jump Boost, movement efficiency) before each tick |
+| 2 | `HeadlessLevel` | `getChunk` returned null, so vanilla entity code on a headless level never saw water (`EntityFluidInteraction` reads section fluid counts first): no `isInWater`, no swimming, a crit check that passed in a pool | a vanilla `LevelChunk` over the store's live sections, kept until the store's per-column version changes; null/empty chunk for absent columns as `ClientChunkCache` |
+| 3 | engine | the sneak slow-down applied on the first tick; vanilla's starts one tick after the key (`crouching` is set before `input.tick()`) | first-tick input from the captured shift key, the requested one after |
+| 4 | engine | a sprint start/stop scaled the captured float speed by 1.3: two roundings off under Speed II (1.4e-8 per tick while marked EXACT) | `BodyState.sprintToggledSpeed`, computed by vanilla's `AttributeInstance` on a copy at capture |
+| 5 | engine | the run sprint was never stopped by a head-on collision (`shouldStopRunSprinting`) | the sprint stop/restart rule with `isHorizontalCollisionMinor`'s 8 degree test |
+
+Items 3 to 5 change the client's engine too (same code); they make its answers match vanilla where they did not. The engine's
+existing tests (`baritone.physics.*`, 62 tests) pass unchanged.
+
+The headless host: one `PhysicsEngine` per bot (own section copies, cache, scheduler, telemetry), the "game thread" is whichever
+thread is ticking that bot (other threads are refused `NOT_MAIN_THREAD`, as the client refuses off-thread requests), block and column
+changes come from the chunk store's listener and are applied at the next tick. Pinned by `HeadlessPredictivePhysicsTest` (including a
+two-bot isolation case). Not yet compared with vanilla: projectiles, TNT and explosions (`ProjectileSim`, `ExplosionSim`); an
+engine worker thread per bot is started on a bot's first `submit` (100 fighting bots could mean 100 idle workers; to measure in Phase 2).
+
+Test-suite note: two full runs of this change failed one existing test, `PiCheapPathTest.onMatchesOffOnShortAndOneMedium`
+(`BREAK_PLACE/MEDIUM/0`: the pi-cheap search hit `PathBench.TIMEOUT_MS` = 10 s). The query takes 7.0 s (off) and 8.3 s (on) alone in this
+4-core container; A* does not touch any code this change edits. The previous commit's suite passed (`72bc44d`, the test 19.4 s), and a third
+run of this change passed (19.97 s). Logs: `ppe-headless-gradlew-test-run1-picheap-timeout.log`, `...-run2-picheap-timeout.log`,
+`ppe-headless-gradlew-test.log` (green). The test was not changed; it is wall-clock bound and close to its limit on this machine.
+

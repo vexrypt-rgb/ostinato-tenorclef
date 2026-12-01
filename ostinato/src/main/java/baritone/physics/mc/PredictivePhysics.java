@@ -17,10 +17,6 @@ import baritone.api.physics.PredictionResult;
 import baritone.api.physics.PredictionTicket;
 import baritone.api.utils.Pair;
 import baritone.behavior.Behavior;
-import baritone.physics.PhysicsStats;
-import baritone.physics.PredictionCache;
-import baritone.physics.PredictionScheduler;
-import baritone.physics.Terrain;
 import net.minecraft.client.multiplayer.ClientLevel;
 import baritone.physics.PredictorWarmUp;
 import net.minecraft.core.BlockPos;
@@ -28,7 +24,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Ostinato: the engine in the game. Captures the region a request can reach (see {@link #region}) on the game thread,
+ * Ostinato: the engine in the game (the client's host for {@link PhysicsEngine}). Captures the region a request can reach (see {@link #region}) on the game thread,
  * then answers inline or hands it to the scheduler's worker, which starts on the first {@link #submit}. Costs nothing
  * while nobody asks: no thread, no copies, one counter per tick. Main-thread time (capture and inline work) is
  * recorded per tick in the telemetry's tick histogram.
@@ -38,12 +34,7 @@ public final class PredictivePhysics extends Behavior implements IPredictivePhys
     static final int REACH_H = 40, REACH_UP = 32, REACH_DOWN = 96;
     static final int QUEUE = 64, RESULTS = 256;
 
-    private final PhysicsStats stats = new PhysicsStats();
-    private final PredictionCache cache = new PredictionCache(RESULTS);
-    private final PredictionScheduler scheduler = new PredictionScheduler(QUEUE, cache, stats);
-    private final TerrainCapture capture = new TerrainCapture(stats);
-    private final int[] box = new int[6];
-    private long tick, spentThisTick;
+    private final PhysicsEngine engine = new PhysicsEngine();
 
     public PredictivePhysics(Baritone baritone) {
         super(baritone);
@@ -53,25 +44,14 @@ public final class PredictivePhysics extends Behavior implements IPredictivePhys
     public PredictionResult predict(PredictionRequest r) {
         PredictionResult refused = refuse(r);
         if (refused != null) return refused;
-        long t0 = System.nanoTime();
-        try {
-            return scheduler.predict(r, snapshot(r));
-        } finally {
-            spent(t0);
-        }
+        return engine.predict(r, ctx.world());
     }
 
     @Override
     public PredictionTicket submit(PredictionRequest r) {
         PredictionResult refused = refuse(r);
-        if (refused != null) return scheduler.done(r, refused);
-        long t0 = System.nanoTime();
-        try {
-            scheduler.start();
-            return scheduler.submit(r, snapshot(r));
-        } finally {
-            spent(t0);
-        }
+        if (refused != null) return engine.done(r, refused);
+        return engine.submit(r, ctx.world());
     }
 
     @Override
@@ -89,46 +69,23 @@ public final class PredictivePhysics extends Behavior implements IPredictivePhys
 
     @Override
     public PhysicsTelemetry telemetry() {
-        return scheduler.telemetry();
+        return engine.telemetry();
     }
 
     /** Captures that stopped copying at their request's deadline (Presto v4 budget). */
     public long captureCuts() {
-        return stats.captureCuts.sum();
+        return engine.captureCuts();
     }
 
     /** Section copies currently kept. */
     public int retainedSections() {
-        return capture.retained();
+        return engine.retainedSections();
     }
 
     private PredictionResult refuse(PredictionRequest r) {
         if (!ctx.minecraft().isSameThread()) return PredictionResult.failed(PredictionResult.Status.FAILED, PredictionResult.Failure.NOT_MAIN_THREAD, r.fidelity, 0);
         if (!(ctx.world() instanceof ClientLevel)) return PredictionResult.failed(PredictionResult.Status.FAILED, PredictionResult.Failure.NO_WORLD, r.fidelity, 0);
         return null;
-    }
-
-    private void spent(long t0) {
-        long dt = System.nanoTime() - t0;
-        stats.mainThreadNanos.add(dt);
-        spentThisTick += dt;
-    }
-
-    private Terrain snapshot(PredictionRequest r) {
-        ClientLevel level = (ClientLevel) ctx.world();
-        double ox, oy, oz;
-        if (r.subject != null) {
-            ox = r.subject.x;
-            oy = r.subject.y;
-            oz = r.subject.z;
-        } else {
-            ox = r.ex;
-            oy = r.ey;
-            oz = r.ez;
-        }
-        region(r, box);
-        return capture.capture(level, tick, box[0], box[1], box[2], box[3], box[4], box[5], ox, oy, oz,
-                r.subject == null ? -1 : r.subject.entityId, r.deadlineNanos);
     }
 
     /**
@@ -195,31 +152,25 @@ public final class PredictivePhysics extends Behavior implements IPredictivePhys
     @Override
     public void onTick(TickEvent event) {
         if (event.getType() != TickEvent.Type.IN || event.getState() != EventState.PRE) return;
-        tick++;
-        if (spentThisTick > 0) {
-            stats.tick.recordNanos(spentThisTick);
-            spentThisTick = 0;
-        }
+        engine.tick();
     }
 
     @Override
     public void onBlockChange(BlockChangeEvent event) {
         for (Pair<BlockPos, BlockState> p : event.getBlocks()) {
             BlockPos pos = p.first();
-            capture.blockChanged(pos.getX(), pos.getY(), pos.getZ());
+            engine.blockChanged(pos.getX(), pos.getY(), pos.getZ());
         }
     }
 
     @Override
     public void onChunkEvent(ChunkEvent event) {
-        if (event.getState() == EventState.POST && ctx.world() instanceof ClientLevel level) capture.chunkChanged(level, event.getX(), event.getZ());
+        if (event.getState() == EventState.POST && ctx.world() instanceof ClientLevel level) engine.chunkChanged(level, event.getX(), event.getZ());
     }
 
     @Override
     public void onWorldEvent(WorldEvent event) {
         if (event.getState() != EventState.POST) return;
-        capture.clear();
-        cache.clear();
-        scheduler.stop();
+        engine.worldChanged();
     }
 }

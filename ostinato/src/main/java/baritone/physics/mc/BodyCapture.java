@@ -92,8 +92,31 @@ final class BodyCapture {
         return b.build();
     }
 
+    /**
+     * Ostinato: MOVEMENT_SPEED with LivingEntity's sprint modifier (ADD_MULTIPLIED_TOTAL 0.3F, id "sprinting")
+     * toggled, worked out by vanilla's own AttributeInstance on a copy, so a predicted sprint start or stop gets the
+     * value setSprinting would give instead of a float scaled by 1.3 (two roundings off under Speed II).
+     */
+    private static float sprintToggled(LivingEntity l) {
+        net.minecraft.world.entity.ai.attributes.AttributeInstance speed = l.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed == null) return Float.NaN;
+        net.minecraft.world.entity.ai.attributes.AttributeInstance copy =
+                new net.minecraft.world.entity.ai.attributes.AttributeInstance(speed.getAttribute(), ignored -> {});
+        copy.replaceFrom(speed);
+        if (copy.getModifier(SPRINTING) != null) {
+            copy.removeModifier(SPRINTING);
+        } else {
+            copy.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(SPRINTING, 0.3F,
+                    net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        }
+        return (float) copy.getValue();
+    }
+
+    private static final net.minecraft.resources.Identifier SPRINTING = net.minecraft.resources.Identifier.withDefaultNamespace("sprinting");
+
     private static void living(BodyState.Builder b, LivingEntity l, boolean local, IHealthEstimator health) {
         b.speed((float) attr(l, Attributes.MOVEMENT_SPEED, 0.1))
+                .sprintToggledSpeed(sprintToggled(l))
                 .jumpStrength((float) attr(l, Attributes.JUMP_STRENGTH, 0.42))
                 .fall((float) attr(l, Attributes.SAFE_FALL_DISTANCE, 3), (float) attr(l, Attributes.FALL_DAMAGE_MULTIPLIER, 1))
                 .knockbackResistance((float) attr(l, Attributes.KNOCKBACK_RESISTANCE, 0), (float) attr(l, Attributes.EXPLOSION_KNOCKBACK_RESISTANCE, 0))

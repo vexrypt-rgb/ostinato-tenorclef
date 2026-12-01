@@ -83,6 +83,23 @@ public final class HeadlessChunkStore {
     private final Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<>(256);
     /** Ostinato: writes and loads so far, under the write lock; stamps {@link Chunk#version}. */
     private long chunkWrites;
+    /** Ostinato: told of every change after it is made, on the writing thread (the bot's physics host). */
+    private volatile ChangeListener listener;
+
+    /** Ostinato: what changed in the store. Called outside the lock, on the thread that wrote. */
+    public interface ChangeListener {
+        void blockChanged(int x, int y, int z);
+
+        /** A column was loaded, replaced or dropped. */
+        void columnChanged(int cx, int cz);
+
+        /** Every column was dropped. */
+        void cleared();
+    }
+
+    public void setChangeListener(ChangeListener listener) {
+        this.listener = listener;
+    }
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
     private volatile int minSection = -4; // overworld minY -64 >> 4
@@ -201,6 +218,10 @@ public final class HeadlessChunkStore {
         } finally {
             lock.writeLock().unlock();
         }
+        ChangeListener l = listener;
+        if (l != null) {
+            l.columnChanged(packet.x(), packet.z());
+        }
     }
 
     public void applySectionUpdate(ClientboundSectionBlocksUpdatePacket packet) {
@@ -210,6 +231,15 @@ public final class HeadlessChunkStore {
 
     /** @return false if the chunk or section is not loaded (the update will be applied on load). */
     public boolean setBlockState(BlockPos pos, BlockState state) {
+        boolean written = write(pos, state);
+        ChangeListener l = listener;
+        if (written && l != null) {
+            l.blockChanged(pos.getX(), pos.getY(), pos.getZ());
+        }
+        return written;
+    }
+
+    private boolean write(BlockPos pos, BlockState state) {
         lock.writeLock().lock();
         try {
             Chunk chunk = chunks.get(key(pos.getX() >> 4, pos.getZ() >> 4));
@@ -275,6 +305,10 @@ public final class HeadlessChunkStore {
         } finally {
             lock.writeLock().unlock();
         }
+        ChangeListener l = listener;
+        if (l != null) {
+            l.columnChanged(cx, cz);
+        }
     }
 
     /** Drop columns outside the current cache window, clamped by {@link #maxChunkRadius}. */
@@ -284,6 +318,7 @@ public final class HeadlessChunkStore {
         }
         int effective = effectiveRetentionRadius(radius);
         int dropped = 0;
+        it.unimi.dsi.fastutil.longs.LongArrayList droppedKeys = new it.unimi.dsi.fastutil.longs.LongArrayList();
         lock.writeLock().lock();
         try {
             ObjectIterator<Long2ObjectMap.Entry<Chunk>> it = chunks.long2ObjectEntrySet().fastIterator();
@@ -294,6 +329,7 @@ public final class HeadlessChunkStore {
                 int cz = (int) k;
                 if (Math.abs(cx - centerX) > effective || Math.abs(cz - centerZ) > effective) {
                     it.remove();
+                    droppedKeys.add(k);
                     forgottenChunks++;
                     dropped++;
                 }
@@ -303,6 +339,13 @@ public final class HeadlessChunkStore {
             }
         } finally {
             lock.writeLock().unlock();
+        }
+        ChangeListener l = listener;
+        if (l != null) {
+            for (int i = 0; i < droppedKeys.size(); i++) {
+                long k = droppedKeys.getLong(i);
+                l.columnChanged((int) (k >> 32), (int) k);
+            }
         }
         return dropped;
     }
@@ -314,6 +357,10 @@ public final class HeadlessChunkStore {
             layoutVersion++;
         } finally {
             lock.writeLock().unlock();
+        }
+        ChangeListener l = listener;
+        if (l != null) {
+            l.cleared();
         }
     }
 
@@ -328,6 +375,10 @@ public final class HeadlessChunkStore {
             layoutVersion++;
         } finally {
             lock.writeLock().unlock();
+        }
+        ChangeListener l = listener;
+        if (l != null) {
+            l.columnChanged(cx, cz);
         }
     }
 

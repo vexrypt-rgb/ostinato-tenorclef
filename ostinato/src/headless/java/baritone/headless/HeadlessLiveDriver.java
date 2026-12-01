@@ -56,6 +56,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private final HeadlessCombat combat;
     /** Ostinato: PvpProcess on this bot (the client's own process), and its hands. */
     private final HeadlessPvp pvp;
+    /** Ostinato: the predictive physics engine, hosted by this bot (see HeadlessPredictivePhysics). */
+    private final HeadlessPredictivePhysics physics;
     private final HeadlessCraft craft;
     private volatile BlockPos mining;
     private int miningTicks;
@@ -111,6 +113,9 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         context.setCombat(combatInput, new HeadlessCombatWorld(bot));
         pvp = new HeadlessPvp(bot, host, combatInput);
         host.setPvpProcess(pvp::process);
+        physics = new HeadlessPredictivePhysics(() -> level, () -> player, host.getHealthEstimator());
+        bot.chunks().setChangeListener(physics);
+        host.setPredictivePhysics(physics);
         craft = new HeadlessCraft(bot, player, controller, host, this);
     }
 
@@ -1270,8 +1275,14 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         baritone.utils.PacketLog.note(line);
     }
 
+    HeadlessPredictivePhysics physics() {
+        return physics;
+    }
+
     void close() {
         cancel();
+        bot.chunks().setChangeListener(null);
+        physics.close();
         host.getPathingBehavior().close();
         movement = null;
         sentPlaceDest = null;

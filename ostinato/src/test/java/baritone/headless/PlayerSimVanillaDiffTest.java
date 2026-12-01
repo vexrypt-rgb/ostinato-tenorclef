@@ -78,6 +78,8 @@ public class PlayerSimVanillaDiffTest {
         }
         out.add(PlayerSimVanillaDiff.run("walk into wall", access, wall, START, repeat(40, new Keys(1, 0, false, false, 0f)), 1e-9));
         out.add(PlayerSimVanillaDiff.run("sprint at wall 40deg", access, wall, START, repeat(40, new Keys(1, 0, true, false, -40f)), 1e-9));
+        out.add(PlayerSimVanillaDiff.run("sprint at wall 5deg", access, wall, START, repeat(40, new Keys(1, 0, true, false, 5f)), 1e-9));
+        out.add(PlayerSimVanillaDiff.run("sprint into wall head-on", access, wall, START, repeat(30, new Keys(1, 0, true, false, 0f)), 1e-9));
 
         // a bottom slab step at z=4, then a full block step at z=8 (too high: blocked)
         var steps = flat(stone);

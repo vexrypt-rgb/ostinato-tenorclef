@@ -61,6 +61,23 @@ final class PlayerSimVanillaDiff {
             this.jumping = jump;
         }
 
+        /** LocalPlayer.isHorizontalCollisionMinor (Entity's answers false): the move within 8 degrees of the keys. */
+        @Override
+        protected boolean isHorizontalCollisionMinor(net.minecraft.world.phys.Vec3 movement) {
+            float yRotInRadians = this.getYRot() * (float) (Math.PI / 180.0);
+            double yRotSin = net.minecraft.util.Mth.sin(yRotInRadians);
+            double yRotCos = net.minecraft.util.Mth.cos(yRotInRadians);
+            double globalXA = this.xxa * yRotCos - this.zza * yRotSin;
+            double globalZA = this.zza * yRotCos + this.xxa * yRotSin;
+            double aLengthSquared = net.minecraft.util.Mth.square(globalXA) + net.minecraft.util.Mth.square(globalZA);
+            double movementLengthSquared = net.minecraft.util.Mth.square(movement.x) + net.minecraft.util.Mth.square(movement.z);
+            if (!(aLengthSquared < 1.0E-5F) && !(movementLengthSquared < 1.0E-5F)) {
+                double dotProduct = globalXA * movement.x + globalZA * movement.z;
+                return Math.acos(dotProduct / Math.sqrt(aLengthSquared * movementLengthSquared)) < 0.13962634F;
+            }
+            return false;
+        }
+
         /** LocalPlayer.isShiftKeyDown: the key (edge back-off and the ladder hold read it). */
         @Override
         public boolean isShiftKeyDown() {

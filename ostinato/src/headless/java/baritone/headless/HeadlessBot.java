@@ -834,6 +834,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
         transport.tick();
         entities.tick(); // Ostinato: remote entities, when the fight mirror is on
+        HeadlessLiveDriver physicsHost = live;
+        if (physicsHost != null) {
+            physicsHost.physics().tick(); // Ostinato: world changes since the last tick, then the engine's tick
+        }
         maybeMarkPlayerLoaded();
         if (state != State.PLAY || !spawnKnown || !loadedSent) {
             HeadlessSwarmLink prePlaySwarm = swarmLink;

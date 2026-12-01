@@ -81,6 +81,7 @@ public final class HeadlessBaritone implements IPathingHost {
     private final IWorldQueries worldQueries;
     private volatile ISwarm swarm;
     private volatile java.util.function.Supplier<IPvpProcess> pvpProcess;
+    private volatile IPredictivePhysics physics;
 
     private CalculationContext context;
 
@@ -414,7 +415,12 @@ public final class HeadlessBaritone implements IPathingHost {
 
     @Override
     public IPredictivePhysics getPredictivePhysics() {
-        return null;
+        return physics;
+    }
+
+    /** Ostinato: the bot's engine host, set once the live driver is built. */
+    void setPredictivePhysics(IPredictivePhysics physics) {
+        this.physics = physics;
     }
 
     @Override
