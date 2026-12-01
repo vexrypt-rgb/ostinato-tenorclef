@@ -426,12 +426,44 @@ each Attack followed by a Punch and sent before that tick's movement packet; eve
 under the 32 degree cap; charge 1.00 before each swing, 0.00 after. This proves the plumbing. It does **not** prove parity with the client
 bot or anticheat cleanliness; those need the live runs in sections 9 (Phase 1 step 5) and Phase 5.
 
-### 12.4 Not verified, and why
+### 12.4 Vanilla fidelity, checked against the decompiled 26.3 client (added after reading it)
 
-- **Vanilla packet sequences** for: opening and closing the inventory screen, a use-key press with a player under the crosshair
-  (entity interact packets), a spear/piercing attack, and the remote-player interpolation step. Reading the 26.3 client's own code is
-  how this would normally be settled; a decompile of it was refused by this environment's classifier, and I did not work around the
-  refusal. The headless input sends the minimum it can justify, **refuses the spear attack** (so a spear kit never attacks headless
-  until this is settled) and counts each unverified case (`useOnEntity`, `refusedPiercing`, `ignoredBlockAttacks`). They are settled
-  by comparing a real client's packet log with the bot's in the parity run, or by you permitting the decompile.
+The 26.3 client is unobfuscated, so the headless input and mirror were checked against its actual code
+(`Minecraft.startAttack / startUseItem / handleKeybinds / tick / pick`, `MultiPlayerGameMode`, `LocalPlayer.raycastHitResult`,
+`ClientPacketListener`'s handlers, `RemotePlayer`, `Entity.commonTick`, `ClientLevel.tickNonPassenger`). The decompiled text was
+read from the build's own jar into a scratch directory and is not part of the repository. What that found, all now fixed and
+pinned by tests (`HeadlessCombatInputTest`, `HeadlessMirrorTest`, `HeadlessSelfMirrorTest`):
+
+| # | What I had | What vanilla does | Fix |
+|---|---|---|---|
+| 1 | spear attack refused (packet unknown) | `piercingAttack` sends `PlayerAction STAB` (no sequence), then a local swing, and **no Attack and no Punch** | implemented |
+| 2 | no Interact when the use key is pressed on a player | `startUseItem` per hand: `Interact(id, hand, hitLocation - entityPos, sneaking)` first, then UseItem; the empty hand still sends Interact | implemented; the sequence for a stick in the main hand is Interact(main), UseItem(main), Interact(off) |
+| 3 | no miss lockout | a miss sets `missTime = 10`; `startAttack` is refused until it runs down | implemented |
+| 4 | a block under the crosshair was ignored | `startAttack` starts digging it | implemented via the controller's `clickBlock` |
+| 5 | no local swing on attack/use | `player.swing(hand, animation, false)` after the attack or a predicted success | implemented |
+| 6 | `RELEASE_USE_ITEM` and `DROP_ITEM` went out with a consumed sequence number (existing controller code) | both use the three-argument constructor: sequence 0, none consumed, and the carried slot is synced first | fixed in `HeadlessPlayerController` (also fixes the non-combat eating and drop flows) |
+| 7 | `SetCarriedItem` sent as soon as a hotbar key was pressed | the key only sets the slot; the packet goes out with the next attack/use/interact or at the next tick's `gameMode.tick()` | implemented; a fight also starts with a client's initial carried index (0) |
+| 8 | `rightClickDelay` set when a use succeeded | set to 4 at the **start** of `startUseItem`, decremented at the head of each tick | implemented; a held use key starts a use every 4th tick |
+| 9 | clicks processed while an item is in use | while `isUsingItem()`: key up releases it, attack and use clicks are swallowed | implemented |
+| 10 | my own ray test for the crosshair | `LocalPlayer.raycastHitResult` / `pick` (block pick first, entity pick with `EntitySelector.CAN_BE_PICKED`, item `ATTACK_RANGE`, results beyond range become a miss) | copied algorithm |
+| 11 | Animate packet = swing | 26.3 `handleAnimate` only wakes a sleeper (0) or makes particles (1, 2). Swings are a separate `ClientboundSwingAnimationPacket(entity, hand, animation)` | `handleSwingAnimation` implemented; the earlier guess and its test removed |
+| 12 | death event marked a player dead | `handleEntityEvent(3)` is guarded by `!(this instanceof Player)`: a player's death reaches the client as health 0 in entity data; a mob's by the event. The entity stays until removed | forwarded all events (except 21/35/63) and keep dead entities listed until the server removes them |
+| 13 | remote entities stepped by my own `aiStep` hook | the level calls `commonTick()` (invulnerableTime, old position, `interpolate()` on a client level, tickCount) then `tick()`; `RemotePlayer` has no physics, head and delta-movement lerps, `pushEntities`, walk animation | `RemoteHeadlessPlayer` now mirrors `RemotePlayer`; ticking is `commonTick(); tick()` |
+| 14 | position sync always interpolated; teleports used raw values | sync snaps beyond 64 blocks (4096 sq); teleports apply the packet over the entity's current values honouring the relative flags, interpolating within 64 blocks | implemented as `handleEntityPositionSync` / `setValuesFromPositionPacket` |
+| 15 | a player with no tab-list entry got a placeholder name | the client **skips** such an entity | skipped and counted (`skippedPlayers`) |
+| 16 | `ADD_PLAYER` replaced a repeated profile | `playerInfoMap.putIfAbsent` | fixed |
+| 17 | "eating starts locally" | `startUsingItem` on a client only records the item; `isUsingItem()` reads the flag the **server's entity data** sets, so it turns true after a round trip | the self mirror applies the server's data (all but the shared flags and pose); tests drive it |
+| 18 | `PvpProcess` built in every driver | (a design fault of mine, found by an existing test) | built on first use; an idle bot carries none of it |
+
+Confirmed unchanged by the same reading: the Attack-then-Punch order, `UseItem(hand, sequence, yRot, xRot)`, inventory open sends nothing
+and close sends `ContainerClose(containerMenu.containerId)`, the team and cooldown handlers, `useItemOn`'s always-sent packet.
+
+Still not modelled (stated, not hidden): creative-mode extras, riding (`isHandsBusy` is false), spectator input, the first-person hand
+animation, `ClientboundSwingAnimationPacket` for the bot's own player, and `LocalPlayer`'s own sendPosition internals (owned by
+`HeadlessMovement`, checked by earlier work). The headless self body still ignores the server's shared-flag and pose data because
+PlayerSim owns them.
+
+### 12.5 Not verified
+
 - Parity with the client bot, `CombatLag`/`CombatOutcome` calibration on a real server, anticheat behaviour under combat.
+- That the entity tick cost at 50 to 100 fighting bots is acceptable (section 8 still holds only estimates).
