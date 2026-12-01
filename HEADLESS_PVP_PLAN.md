@@ -1,0 +1,384 @@
+# Headless PvP training: Phase 0 audit and plan
+
+Branch `feat/headless-pvp-training` (from `main` at `ac4bfa0`). Written 2026-11-30 22:50 MST. **Docs only, no code changed.**
+
+## 0. How to read this
+
+- **Source of every statement:** reading the code at `ac4bfa0` with `rg` and `sed`, from a Linux container. Paths are
+  relative to `ostinato/src/` unless they start with `ostinato/` or `docs/`. Line numbers are at `ac4bfa0`.
+- **Nothing was built, run or measured.** The MinecraftDev folder on the Windows machine was not attached (the machine
+  offered only `System32` and `Documents`, and neither can be used from a cloud session). This container has no Gradle
+  cache and the Minecraft Maven hosts answer 403, so `gradlew test` cannot run here either. `headless-bot-logs/` is not in
+  the repo (it lives on the Windows machine), so no earlier log was read.
+- Every number is tagged **[measured]** (from a doc in the repo, with its source), **[derived]** (arithmetic on measured
+  numbers, shown), or **[estimate]** / **[hypothesis]** (mine, to be replaced by a measurement named in section 8).
+- **Hard blocker for Phase 1 onward:** every commit must pass `gradlew test`, and that can only run on the Windows
+  machine. Phase 1 starts when the folder is attached.
+
+## 1. The brief's "already known" list, checked
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| Tuner side has 0 client references | **Confirmed** for `CombatSpsa`, `CombatTuner`, `CombatFightTuner`, `PvpRecorder`, `CombatPolicy`, `PvpOpponent`, and also `CombatOutcome`, `CombatLag` | `rg -c 'net\.minecraft\.client\|Minecraft\b\|KeyMapping\|ctx\.minecraft\|IPlayerContext'` gives 0 on each |
+| "`CombatOutcome` uses ctx twice" | **Misread.** `ctx` there is a `String` local, the context key (`CombatOutcome.java:296,419,432`), not an `IPlayerContext` | same grep: 0 hits |
+| Client coupling is in four places | **Wrong, it is about 50 call sites in 14 files**, plus transitive ones outside `process/` (section 2) | `rg` counts: `keyUse` 24, `keyAttack` 3, `keyHotbarSlots` 1, `hitResult` 4, `gui.screen/setScreen` 14, `ClientPacketListener/PlayerInfo` 2, `Minecraft`-typed constructor 1 |
+| `HeadlessBaritone.getPvpProcess()` is null; `HeadlessCombat` ~300 lines with no tuner, recorder or model | **Confirmed** (`HeadlessBaritone.java:376-377`; `HeadlessCombat.java` 303 lines). Worse: `HeadlessPlayerContext.minecraft()` returns null (`HeadlessPlayerContext.java:37`), so every one of the 28 key sites would throw NPE if `PvpProcess` ran headless today | read |
+| `autotune.txt` and static tuner state are a concurrency hazard with 50 bots | **Partly.** Combat/tuner classes have **no mutable statics** (section 3). The file is per bot: `tunerFile = baritone.getDirectory().resolve("autotune.txt")` (`PvpProcess.java:651`) and the fleet gives each bot `configRoot/<username>` (`HeadlessFleetController.java:172`). So no write race by default, but (a) 50 independent learners each see 1/50 of the fights, (b) bots sharing a config dir would race on `autotune.txt.tmp` (`PvpProcess.java:564-570`), (c) the real hazards are elsewhere: `ControlInput` statics, the `SpectatePriors` singleton, `PvpRecorder`'s CWD-relative `pvplogs/` with second-resolution file names, and `new Random(7)` / name-only `OstinatoRandom` seeds (section 3) | read. `getDirectory()` for a headless host is **unverified**: no such host exists yet |
+| No learned model exists; `ITrainingModel` is for PvE circuits | **Confirmed.** `TrainingModels.load` returns only `HeuristicModel` and throws `IllegalArgumentException` for any other id (`TrainingModels.java:24-32`). `ITrainingModel.decide(ITaskView)` returns a `TaskDecision` (PvE tasks). No ML library is in any `build.gradle`. `trainingModel`/`trainingModelFile` are settings (`Settings.java:2838,2841`) read only by the PvE circuit runner | read |
+| v1.28.0: 0 flags from the headless bot on the movement course, not under combat | **Mostly.** `RELEASE_NOTES.md:110-114`: Grim 2.3.75, NCP Updated b286, LightAntiCheat+ 2.0.2 (PacketEvents 2.14.0) gave 0 flags on the full course, **which included a "melee" step**. That melee was `HeadlessCombat`, not `PvpProcess`, and no bot-vs-player fight is recorded. Spartan 4.0.9.0's gravity check flagging plain vanilla 26.3 is confirmed (`RELEASE_NOTES.md:113-114`). `HEADLESS_BOT_NOTES.md` section 26 says NCP's ladder model also rejects vanilla-legal moves "for the real client too" | read |
+
+**Things the brief did not mention that change the work** (details in the sections named):
+
+1. `HeadlessCombat` **snaps the view** (`HeadlessCombat.java:129-130` writes `setYRot/setXRot` directly). That bypasses the
+   GCD quantisation and 32 deg/tick slew that `HeadlessLookBehavior` enforces, so it is already outside your hard rules.
+   Any flag recorded under it is not evidence about the new path. (section 4)
+2. The headless side has **no handler at all** for equipment, animate, hurt, damage-event, tab-list (player info) or
+   team/scoreboard packets, and creates remote players named `player-<id>`. `#pvp <name>` could not match anyone, and the
+   hurt flash, swing and shield state that `CombatLag`/`CombatOutcome`/`CombatShield` read would never be set. (section 5)
+3. `dec=` is **an output label written by whichever module acted**, not a choice made by a selector, so "an
+   `ICombatModel` that picks among the `dec=` tokens" has no place to plug in as stated. (section 7)
+4. Autotune contexts are keyed by **kit, foe kind and lag band** (`CombatOutcome.context(kit, foePlayer, lag)`). Loopback
+   bots sit in lag band 0; a client at a real ping reads a different context, so fleet-tuned numbers will not reach it
+   unless it is in the same band. (section 6)
+5. `CombatOutcome.Rules` and `CombatLag.Rules` say "PROVISIONAL, PENDING IN-GAME CALIBRATION ... not checked on a remote
+   server" (`CombatOutcome.java:51-55`, `CombatLag.java:16-18`). Fleet fights on Paper are exactly that untested case.
+6. Under `-Dostinato.seed`, `OstinatoRandom.create("pvp.spsa")` depends on the **name only**, so all 50 bots draw
+   identical streams, and `PvpProcess.rng = new Random(7)` (`PvpProcess.java:76`) is the same for every bot always.
+
+## 2. Client dependencies reachable from `PvpProcess`, with the headless replacement
+
+`PvpProcess` extends `BaritoneProcessHelper` and takes the concrete `Baritone` (`PvpProcess.java:94`). It owns about 25
+sub-modules (`CombatShield`, `CombatMace`, `CombatPearl`, ...). The audit covers all of them plus what they call.
+
+| # | Dependency | Where | What it does on the client | Headless replacement |
+|---|---|---|---|---|
+| D1 | Key presses: `press(options.keyUse)` ×24, `keyAttack` ×3 (`CombatClick:47,61`, `CombatBombard:121`), hotbar key ×1 (`PvpProcess:910`) | 14 files (`CombatPearl` 5, `CombatBuckets` 4, `CombatWind` 3, ...) | `CombatAim.press` → static `ControlInput.press` → `KeyMapping.click`, handled by vanilla `handleKeybinds` | `ICombatInput.use()/attack()/hotbar()`. Headless implementation sends the vanilla packets (D5, D6) |
+| D2 | **`ControlInput` itself** (not on the brief's list): ~12 static mutable fields, `Minecraft.getInstance()` everywhere, `beginTick()/flush()` gating (settle-two-ticks rule after a flick, `FLICK_DEG=10`, click queue ≤64, inventory pause) | `utils/player/ControlInput.java:25-35,117-118` | The controls-only mailbox | Move the pure decision logic (flick/settle gating, click queue, ownership) into an **instance** `ControlMailbox` with a small sink interface. Client keeps a static facade over one instance, so client behaviour is unchanged. Headless gets one instance per bot. Do not fork the rules |
+| D3 | Held use key: `options.keyUse.setDown` (`PvpProcess:925`) and `options != null` (`:974`) | `PvpProcess` | Hold-to-eat/block/charge | `ICombatInput.holdUse(boolean)`, mapped to `HeadlessPlayerController.useHeldItem/releaseUseItem` (`:105,110`) |
+| D4 | **Crosshair pick** `mc.hitResult` ×4 | `CombatClick:46,69`, `CombatMace:256`, `CombatExplosives:267` | Entity or block under the crosshair this tick; `clickOn` refuses to click unless the crosshair is on the entity | `ICombatInput.crosshairEntity()` / `crosshairBlock()`. Entity: the ray from the eye along the view already sent, `entityInteractionRange` long, must enter the target's box **at both its latest and previous position** (this is `HeadlessCombat.crosshairOn`, written after Grim Reach/Hitboxes flags). Block: `HeadlessPlayerContext.objectMouseOver()` already exists |
+| D5 | Screens: `gui.screen()` ×~8, `setScreen` ×~6, `new InventoryScreen(me)` | `CombatInventory:552-584`, `CombatBombard:77`, `CombatBombardRod:73`, `PvpProcess:431,972` | Opens the inventory screen on one tick, clicks on a later one, closes it | `ICombatInput.openInventory()/closeInventory()/containerOpen()`; clicks via `HeadlessPlayerController.windowClick` (`:207`, exists). **Unverified:** which packets vanilla 26.3 sends on open and close of the player's own inventory. Must be read from the decompiled client, not assumed |
+| D6 | Attack execution | via D1 | `Minecraft.startAttack` → `MultiPlayerGameMode.attack` → attack, swing, reset charge. Spear jab goes through `piercingAttack` (`AttackFeasibility.java:13` cites it) | Headless must reproduce the vanilla sequence. Known from `HeadlessCombat.flushAttack`: `ServerboundAttackPacket`, then `ServerboundPunchPacket`, then `resetAttackStrengthTicker`, **sent at the head of the next tick, before the move packet** (Grim PacketOrderB). **Unverified:** the piercing (spear) path and entity-interact (`useEntity`) packets |
+| D7 | Latency: `ClientPacketListener`, `PlayerInfo.getLatency()` | `PvpProcess:453-458` | Server-reported ping for the lag band | `ICombatWorld.latencyMs(uuid)` from a new tab-list tracker (`ClientboundPlayerInfoUpdate/Remove`: **0 handlers today**) |
+| D8 | Remote entities as real `LivingEntity` objects | everywhere (`target.getHealth/hurtTime/getUseItem/isBlocking/getMainHandItem/isSwinging/...`) | Client entity with synced data | `HeadlessEntityTracker` already builds real `Entity` objects but is missing most state (section 5) |
+| D9 | Remote entity **interpolation** | `CombatTargeting.track` derives velocity from per-tick `position()` change | Client lerps remote players over 3 ticks | `HeadlessEntityTracker.Tracked.setPos` snaps. Remote players need ticking as the client's `RemotePlayer` does, or `tv()`, the crosshair and parity all differ. **Needs a decompile check of 26.3 `InterpolationHandler`** |
+| D10 | `Baritone` concrete + `BaritoneProcessHelper` | `PvpProcess:94`, `BaritoneProcessHelper.java:25-31` | `getPlayerContext`, `getInputOverrideHandler`, `getLookBehavior` (+`human()`), `getGameEventHandler` (Bombard listener), `getPredictivePhysics`, `getGraceNote`, `getDirectory`, `Baritone.settings()` | All of these except `getDirectory` are on `IBaritone` (`IBaritone.java:128,175,183`) and `ILookBehavior.human()` has a default no-op (`ILookBehavior.java:34`). Seam: a `PvpHost` interface (or `IBaritone` + directory), and `PvpProcess` stops requiring the concrete class. `HeadlessBaritone` returns null for several of them today and must supply them (Bombard registers a listener in its constructor) |
+| D11 | `PathingCommand` result | `onTick` returns `REQUEST_PAUSE` or a `SET_GOAL_AND_PATH` command (`approach.close`) | The client's `PathingControlManager` applies it | Headless has no control manager. A small driver in `HeadlessLiveDriver` must call `onTick` each tick, apply goal commands to `HeadlessPathingBehavior`, and treat pvp as a mode the way `combat.active()` is treated now (`HeadlessLiveDriver.java:158,202,449,456,522,541`) |
+| D12 | Settings | `Baritone.settings()` → `BaritoneAPI.getSettings()` (`Baritone.java:524`) | Per-bot only if called inside a `BotContextScope` | OK: `HeadlessTickScheduler.tickOneBot` wraps each tick in the bot's scope. **But `PvpProcess`'s field initialisers run at construction**, so construct it inside the scope |
+| D13 | Health estimate | `Hp.of` → `getPrimaryBaritone().getHealthEstimator()`; client `HealthEstimator` reads `Minecraft.getInstance()` (`HealthEstimator.java:155-200,694`) | Boss bars, scoreboard, damage maths | Headless gets the `IBaritone` default (synced values, `IBaritone.java:190`), so no exception on the hot path. **Parity difference:** client uses the estimator when `healthEstimator` is on. Parity runs must set it off, or the estimator is ported later |
+| D14 | `CombatClick(Minecraft mc, ...)` constructor | `CombatClick:35`, `PvpProcess:691` | Holds a `Minecraft` | Takes `ICombatInput` instead |
+| D15 | Entity scans | `ctx.world().getEntitiesOfClass(...)` in `CombatTargeting` (pick every tick, retarget every 5, others every tick) | Client level index | `HeadlessLevel` implements it by iterating `commonEntities()`, which **allocates a new list per call** (`HeadlessEntityTracker.java:142-149`). Fine at 2 players, a hot spot with many entities (section 8) |
+| D16 | Lock-step parity tooling | `ParityTrace`, `Lockstep`, `tools/paritydiff.py`, `-Dostinato.seed` (`docs/ACS_TUNING.md`, "Parity") | Client-side only | Reused for the Phase 1 parity check. Lockstep needs the integrated server, so parity is run against it, not Paper |
+
+**Already fine headless** (checked, no work): `PlayerSim`-based footing (`CombatFooting`), Scherzo, Bombard physics (no
+client types in `scherzo/` or `bombard/` outside tests), `CombatTargeting`, `CombatPolicy`, `CombatOutcome`,
+`PvpOpponent`, all tuners.
+
+## 3. Static and shared mutable state
+
+**Combat and tuner classes: none.** `rg` for non-primitive `static` fields in `process/Combat*.java` and `Pvp*.java`
+finds only immutable constants (`SWORDS`, `AXES`, `SPEARS`, `BODY`, `BOOSTS`, `CARRIED`, `FUTILE`). All learner state is
+instance state of one `PvpProcess`. The hazards are one layer out:
+
+| # | State | Where | Hazard with N bots in one JVM | Disposition |
+|---|---|---|---|---|
+| S1 | `ControlInput`: `slot, attack, use, attackPulse, usePulse, drop, ownedAttack, ownedUse, inventoryPause, openedInventory, attackEntity, useEntity, attackBlock, useBlock, owner, clicks, settledTicks, vanillaTicks, vanillaKeys` | `ControlInput.java:25-35,117-118` | Every bot would share one mailbox; `Minecraft.getInstance()` is null headless | **Per bot** (D2): `ControlMailbox` instance in `BotContext` attachment. Client keeps the static facade |
+| S2 | `SpectatePriors` singleton, plain `HashMap`s, global `ownKit` | `spectate/SpectatePriors.java:23-26,39-43`; written at `PvpProcess.java:245-246` when `spectateLearn` is on | Bots with different kits overwrite one `ownKit`; unsynchronised maps | Keep `spectateLearn` off in the fleet (it is a per-bot setting). Add a test that fails if a fleet bot has it on. Per-bot or fleet-service later if wanted |
+| S3 | `OstinatoRandom.SEED` + name-only streams | `OstinatoRandom.java:29,39,48` | Under `-Dostinato.seed`, every bot's `create("pvp.spsa")` and `create("pvp.fights")` are identical | Fleet creates its randomness from `(seed, botId, name)`. Client path unchanged |
+| S4 | `PvpProcess.rng = new Random(7)` | `PvpProcess.java:76` | Per instance, so no sharing, but every bot has the same aim-wander stream | Headless seeds from `botId`; client keeps 7 (client must behave exactly as before) |
+| S5 | `PvpRecorder` writes under CWD-relative `pvplogs/`, file `fight-yyyyMMdd-HHmmss-<target>.log.gz`, opened with truncate | `PvpRecorder.java:62,76-77` | Two bots fighting the same target name in the same second write one file; the second silently truncates the first. Also `System.out.println` per fight | Per-bot directory and a name with botId + fight id. Format unchanged so `pvpsummary.py` reads it. **This is a real corruption path** |
+| S6 | `autotune.txt` per bot | `PvpProcess.java:651`, `remember()` `:558-578` | See section 1 | Replaced in fleet mode by the fleet service (section 6). Client path keeps its file |
+| S7 | `GearReader` lazy statics (`particles`, `particlesTried`, `PATHS`, `EFFECT_BY_COLOR`) | `spectate/GearReader.java:41-44` | Non-thread-safe lazy init; only touched when `spectateKitDetect` is on | Same as S2 |
+| S8 | `ParityTrace.frames` | `utils/ParityTrace.java:54` | Diagnostic counter only | Leave; trace stays off in the fleet |
+| S9 | `CombatBombard`: `baritone.getPredictivePhysics().warmUp()` "once per JVM (background)" | `CombatBombard.java:53` | JVM-wide warm-up | Read `PredictivePhysics` warm-up for thread-safety when Bombard is allowed headless; Bombard is off by default |
+| S10 | System-property constants: `ostinato.humanize, footing (ON by default), pushFoe, pvp.hopJumpDelay, raiseIsBlock, dodge, kinematic, policy.*, axeGap, hiddenShield, spsa.* (c0, a, margin, batch, delta, alpha, beta, maxConfirm), biteCut, vexbench, record, seed` | `CombatAim:20`, `CombatFooting:26,170`, `CombatMelee:64,117`, `CombatMovement:20`, `CombatPolicy:384`, `CombatShield:167,184`, `CombatSpsa:60`, `CombatSurvival:42`, `PvpProcess:213`, `PvpRecorder:33` | Read-only but **JVM-global**: one value for all bots, so a per-bot A/B by property is impossible | Fine for fleet constants. Anything the fleet needs to vary per bot (A/B arms) must go through the per-bot policy values, not properties |
+| S11 | `Baritone.settings()` | `Baritone.java:524` | Per bot only inside a `BotContextScope` | OK (D12) |
+
+**New state this plan adds**, and its class (each gets a `BotContextIsolationTest`-style test):
+
+| New state | Class |
+|---|---|
+| `ControlMailbox`, remote-entity mirror, tab-list tracker, per-bot `PvpProcess`, recorder | **per bot** (in `BotContext` attachment) |
+| `FleetSpsa`, `FleetCoordinate` (per kit/context), promoted-history writer, opponent pool, `HeadlessArena` | **fleet service**, thread-safe, one lock per context, a single writer thread for files |
+| Dataset exporter, model registry | fleet service, read-only models are immutable and shared |
+
+## 4. What `HeadlessCombat` does that `PvpProcess` does not (nothing may be lost)
+
+| `HeadlessCombat` behaviour | Where | In `PvpProcess`? | Plan |
+|---|---|---|---|
+| Attack = `ServerboundAttackPacket` + `ServerboundPunchPacket` + `resetAttackStrengthTicker`, flushed at the **head of the next tick** | `flushAttack` `:160` | No (the client does it) | Becomes `ICombatInput.attack()` headless. Keep order exactly. Grim PacketOrderB history is in the comment |
+| Crosshair gate: ray from eye through the already-sent view, `entityInteractionRange` long, in the box at the latest **and** previous position | `crosshairOn` `:181` | No (client pick) | `ICombatInput.crosshairEntity()` (D4) |
+| Aim point = midpoint of last two eye positions (`Tracked.aimPoint`) | `HeadlessEntityTracker.java:110` | No | Becomes the aim-point source when the entity is a headless mirror; parity test must show the client's interpolated aim and this agree, or the difference is recorded |
+| Real charge gate `getAttackStrengthScale(0) >= 1.0` | `tick` `:99` | Different: `PvpProcess` uses tuned charges (e.g. `melee.duelCharge` 0.90 in `docs/ACS_TUNING.md`) | Nothing to port: it is the real charge in both, only the threshold differs. The rule "real attack-strength charge" stays satisfied |
+| Hunger eating when food ≤ 16 and no target in reach | `maybeEat` `:212` | **Unverified**: `survival.tend` covers apples/potions; whether it eats for hunger is not read yet | Check `CombatSurvival` before retiring; add if missing, behind the same trigger |
+| Weapon pick by score table (netherite sword 200 ... wooden axe 100, trident 155, mace 154) | `selectBestWeapon` `:241` | Superset in `CombatInventory.best(SWORDS/AXES)`, spear and mace modules | Nothing to port |
+| Hunt range 48, nearest by type filter, "waiting for target" status | `HUNT_RANGE` `:35` | `CHASE = 48` (`PvpProcess:65`), filter predicate | Nothing to port |
+| 120 s timeout (`MAX_TICKS = 2400`) | `:34,110` | No (`CombatOutcome.Rules.LONGEST = 6000` cuts the record only) | Becomes an arena-level fight timeout |
+| Approach by `GoalGetToBlock` with a 20-tick cooldown | `maybeApproach` `:194` | `approach.close` returns a `PathingCommand` | Driver (D11) |
+| **Snap rotation** `player.setYRot/setXRot` | `:129-130` | No: `CombatAim.aim` → `LookBehavior.updateTarget`, GCD-stepped, 32 deg/tick | `HeadlessLookBehavior` already does the same quantisation (`VanillaRotationMath`). **`HeadlessCombat` is the non-compliant one.** Retiring it removes a rule violation, so the fallback setting (if kept) must be labelled as such and never used in anticheat runs |
+| Status/hit counters for the control server | `HeadlessLiveDriver.java:1038-1049` | `PvpProcess.stats()` / `getStats()` | Map onto the same `status` JSON fields |
+
+## 5. What the headless entity mirror lacks (and what reads it)
+
+Headless handles only add/remove/move/teleport/position-sync/motion/entity-data/death-event/take-item
+(`HeadlessEntityTracker.handle`, `:198` onward). Zero files under `headless/` mention any of the following:
+
+| Missing packet | Fields it feeds | Read by |
+|---|---|---|
+| `ClientboundPlayerInfoUpdate/Remove` | real name (remote players are now named `player-<id>`, `:164`), latency, game mode | `attackPlayer(name)` (`PvpProcess:117`), `lagBand` (D7), recorder target name, team lookup |
+| `ClientboundSetEquipment` | armour, main hand, offhand | `kit()`, `getMainHandItem`, `getUseItem`/`isBlocking` (synced use flag needs the held stack), `shield.*` |
+| `ClientboundAnimate` | swing | `isSwinging()`, `shield.targetSwingTick`, `swingGap` |
+| `ClientboundHurtAnimation` / `DamageEvent` / entity event 2 | `hurtTime`, `hurtDuration` | `CombatLag`, `CombatOutcome` (flash = hit), recorder `X` events, `click.settle` |
+| `ClientboundSetPlayerTeam`, `SetScore`, `SetObjective` | scoreboard teams | team awareness (Phase 2) |
+| Ticking of remote entities | `hurtTime` decay, `swingTime`, use-item ticks, interpolation | all of the above |
+
+Health is carried by `SetEntityData` and is handled. Whether Paper syncs other players' health is the open point
+`CombatOutcome` already guards with its `unsynced` flag.
+
+## 6. Fleet autotune
+
+### 6.1 What the learner is today (read from `CombatSpsa`, `CombatTuner`, `CombatFightTuner`)
+
+- Context = kit, foe kind, lag band. Per context, SPSA keeps `phi` (point in steps), `trusted`, `candidate`, and **one
+  in-flight pair** (`done`, `armFirst`, `firstValue`). A pair is two sequential fights; the second `value()` call returns
+  the other arm. This is single-writer by construction and cannot be shared as is.
+- Constants **[measured in code]**: `BATCH = 150` pairs between confirmations, `MIN_CONFIRM = 20`, `MAX_CONFIRM = 500`,
+  `DELTA = 0.08`, `ALPHA_ERR = 0.10`, `BETA_ERR = 0.20`, so the GSPRT bounds are `ln(0.8/0.1) = +2.079` (keep) and
+  `ln(0.2/0.9) = -1.504` (drop). Fight value: win 1, death 0, else 0.5, plus `0.1 × score` (score clipped to ±1).
+- Coordinate mode (`CombatTuner` + `CombatFightTuner`): one number on trial at a time; `CombatTuner` changes the number
+  **between windows inside a fight**, `CombatFightTuner` between fights.
+- Measured client throughput: 400 rounds in 3 h 34 min = about 112 rounds/h, 89% of wall time in rounds
+  (`docs/ACS_TUNING.md:31`). So a round is 3600/112 = 32.1 s, of which 28.6 s fight and 3.5 s overhead **[derived]**.
+- Measured client SPSA outcomes (`docs/ACS_TUNING.md`, 2026-10-18): c0=1/a=0.5, 277/300 won, one candidate dropped at
+  21 pairs; c0=3/a=2, 243/284 won, one candidate dropped at 25 pairs; "on this pool the hand-tuned defaults are at the
+  ceiling". Coordinate mode, 2026-10-12: 10 verdicts, **all drops, no keeps**.
+
+### 6.2 The proposal, argued against
+
+The proposal: one fleet `CombatSpsa` per kit; self-play pairs fight theta+ against theta- (Fishtest pattern); gradient
+from completed pairs; existing SPRT promotes on fresh paired fights. **It is mostly right. Four changes:**
+
+1. **Head-to-head only works for mirror kits.** If both sides have the same kit they share a context, so one fight puts
+   `+` against `-` and yields both arms' value (value(+) + value(−) = 1 exactly: win/death/other are antisymmetric and the
+   score margin cancels). For different kits the two sides tune different contexts, so one fight can only test one
+   side's `+` or `-` against the other side's trusted setting. That is the existing two-fight pair. Both cases are
+   needed; the arena (Phase 2) must say which one a fight is.
+2. **The existing `DELTA = 0.08` is not calibrated for head-to-head.** Today `d = y(+) − y(−)` from two independent
+   fights against a neutral foe. Head-to-head gives `d = 2y − 1`, which has twice the scale and about twice the
+   variance (1.0 against 0.5 at p = 0.5) **[derived]**. Reusing 0.08 silently tests for a smaller effect than intended.
+   Under a Bradley-Terry assumption (win probability against a neutral foe moves with H2H edge at the same slope) one
+   H2H fight carries about 4× the information of one fight of an independent pair **[estimate, assumption stated; to be
+   checked in simulation before it is relied on]**. First Phase 3 task: re-run the `CombatSpsaTest` race harness with an
+   H2H simulator and re-size `DELTA` for it.
+3. **Self-play overfits, and an H2H SPRT cannot see it.** Candidate beats trusted, loses to the baseline (an
+   intransitive cycle, or a setting that only exploits a copy of itself). So the confirm step gets a **guard**: promote
+   only if the H2H test crosses the upper bound **and** the candidate is not worse than the frozen baseline by more than a
+   margin over its own fights against the baseline (the same idea as `CombatTuner.Rules.KEEP_GUARD`). The fleet keeps a
+   fixed share of pads on: trusted vs frozen baseline, trusted vs each earlier promotion. Win rate against each is
+   reported, not only against the current candidate.
+4. **Coordinate mode should not run mirror-vs-mirror.** In a mirror fight A's `dealt` equals B's `taken`, so the two
+   sides' windows are not independent samples, and both sides would be reading the same trial arm. Coordinate mode
+   runs **against fixed opponents** (frozen baseline, earlier promotions).
+
+**Risk to a "DONE" item.** "Fleet SPSA has promoted at least one setting with SPRT evidence, and its gain holds against
+the frozen baseline" may not be achievable: the repo's own measurements say the defaults sit at the ceiling against
+Carpet PvP, and the made-up-fight simulation reaches only +1 to +5 points of win chance after 1,000 to 8,000 fights even
+when a hill exists (`docs/ACS_TUNING.md` table). With `ALPHA_ERR = 0.10`, about one null test in ten **promotes by
+chance**, so "at least one promotion" can happen without any real gain. The meaningful gate is the separate validation
+run (trusted vs frozen baseline, its own SPRT, fresh fights). I will report a null result as a null result.
+
+### 6.3 Design (what Phase 3 builds)
+
+- `FleetSpsa` (one per context): `lease(ctx) → Ticket{pairId, side, int[] values}` and `report(ticket, FightResult)`,
+  under a per-context lock (calls are tens per second, not per tick). `value()` on the tick path reads a ticket the bot
+  already holds, so there is no lock on the hot path.
+- Gradient from completed pairs only; `k` counts completed pairs. In-flight pairs per context are capped so staleness is
+  bounded (cap = pads assigned to that context; default ≤ `BATCH/6`). Re-sized and simulated before use.
+- `unsynced`/`mixed` fights are re-queued under the same ticket, as now.
+- Persistence: write the existing `autotune.txt` lines (`spsa 1`, `sctx=... sk=name:base:trusted:phi:candidate`) by
+  atomic replace so a client reads it unchanged, **plus** an append-only `autotune-history.jsonl` with every promotion,
+  its pairs, mean, LLR, bounds, guard result and the baseline win rate. `load` rejects a context whose baseline differs
+  from the current policy (`CombatSpsa.java:408`), so a later baseline change invalidates old files silently. The
+  history file records the baseline values for that reason.
+- **Lag band:** fleet contexts are lag band 0 unless the measure says otherwise. Fleet-tuned numbers apply to a client
+  only in the same band. Whether the fleet should also tune under injected delay is a decision for you, not one I make
+  by default (it would be done at the network layer, not in the client).
+
+### 6.4 Throughput maths
+
+`fights/h = pads × 3600 / (T_fight + T_reset)`, pads = bots/2 for 1v1. Client: `T_fight = 28.6 s`, `T_reset = 3.5 s`
+**[derived from measured]**. Headless inputs: `T_fight` 29 s (as the client) to 60 s (self-play fights may run
+longer, **unknown**), `T_reset` 5 s **[estimate]**. The server runs real time at 20 TPS, so a fight cannot be sped up;
+only parallelism helps.
+
+| bots | pads | fights/h at 29 s | at 60 s | vs client 112/h |
+|---:|---:|---:|---:|---|
+| 10 | 5 | 529 | 277 | 2.5× to 4.7× |
+| 50 | 25 | 2,647 | 1,385 | 12× to 24× |
+| 100 | 50 | 5,294 | 2,769 | 25× to 47× |
+
+These are **upper bounds**: they assume the server holds 19.5 TPS, the bot pool does not overrun, and no fight is
+discarded. They do not include discards (`unsynced`/`mixed`) or fixed-opponent pads, which spend pads without producing
+SPSA pairs.
+
+Fights to the first verdict for one context **[derived; σ² values are assumed, binary outcomes at p = 0.5, and the real
+σ² comes out of the first 100 pairs]**. The test's expected LLR drift is `δ²/(2σ²)` per pair, `δ = 0.08` today. The tune
+phase is `BATCH = 150` pairs, then the confirm phase runs until a bound is crossed, at most 500 pairs.
+
+| case | σ² | pairs in the 150 tune phase | confirm pairs to reach −1.504 / +2.079 | fights in total |
+|---|---:|---:|---|---:|
+| clear loser (verdict decided by the data, not the drift; 2026-10-18 ended at 21 and 25 pairs) | n/a | 150 | 21 to 25 | client 342 to 350; fleet H2H **171 to 175** |
+| client, marginal or null candidate (2 fights a pair) | 0.5 | 150 | 235 / 325 | **770 to 950** |
+| fleet H2H, `DELTA` left at 0.08 (1 fight a pair) | 1.0 | 150 | 470 / 650 (capped at 500) | **620 to 650** |
+| fleet H2H, `DELTA` re-sized to 0.16 so it means the same effect (6.2.2) | 1.0 | 150 | 117 / 162 | **267 to 312** |
+
+Time at 112/h (client) and at 50 bots, one kit **[derived]**:
+
+| | client | fleet, 29 s fights (2,647/h) | fleet, 60 s fights (1,385/h) |
+|---|---:|---:|---:|
+| clear loser | 3.1 h | 3.9 min | 7.4 min |
+| marginal, `DELTA` unchanged | 6.9 to 8.5 h | 14 to 14.7 min | 27 to 28 min |
+| marginal, `DELTA` re-sized | n/a | 6.1 to 7.1 min | 11.6 to 13.5 min |
+
+With the 9 kits of `docs/ACS_TUNING.md` sharing the pads equally, multiply the fleet columns by 9 (for example 14 min
+becomes about 2.1 h). Re-sizing `DELTA` plus one-fight pairs is worth about 3× over the client in total fights
+(770 to 950 down to 267 to 312): 2× from the shorter tune phase and 4× per fight in the confirm phase, which is the
+Bradley-Terry assumption of 6.2.2 and so is only as good as that assumption.
+
+## 7. The "AI model"
+
+### 7.1 State
+
+Confirmed in section 1. There is no PvP model, no ML dependency, and no `ICombatModel`.
+
+### 7.2 Where a model can plug in: `dec=` is a label, not a choice
+
+`PvpProcess.onTick` is a priority chain (`PvpProcess.java:322-426`): `survival.keepTotem → potions.heal → buckets.water →
+survival.tend → flee → potions.boost → mending → shield.* → buckets.lava → bombard → explosives → special() →
+approach.close → spears.jab → melee.prepare → melee.exchange`. Each module tests its own condition, **acts (presses
+keys) and returns a `PathingCommand` in one call**, and names the token (`decide("pot")`). There are 46 distinct
+tokens (`swap` 47 call sites, `pearl` 16, `mace` 9, `hit` 6, ...). So a token cannot be selected before the module acts.
+
+Options, with what each can and cannot do:
+
+| Seam | What the model decides | Bit-identical when off | Limit |
+|---|---|---|---|
+| **A. Veto gate** `ICombatModel.allow(stage, view)` called before each chain stage | suppress a module's action this tick; the chain falls through | Yes (null model = no call) | cannot add an action the heuristic would not have taken |
+| **B. Setting head** `ICombatModel.setting(ctx, view)` returns values for the existing `Tuned` numbers (27 of them) | per-fight or per-window values, inside the hard bounds already enforced by `Tuned` | Yes | already-bounded and safe; same space the autotune searches |
+| C. Replace sub-decisions inside `melee.exchange`/`movement` (strafe, jump, hit timing) | continuous controls | No, needs per-module hooks | largest effect on fight quality, most intrusive |
+
+Recommendation: **A and B first**; C only if the dataset shows where the heuristic loses. The brief asked for a model
+that "only picks among the existing `dec=` tokens"; A is the closest honest form of that. I would like your OK on
+changing it from "pick a token" to "allow or veto a stage, plus a setting vector".
+
+### 7.3 What to expect
+
+Behaviour cloning from the *winning fights of the heuristic playing itself* learns the heuristic. It cannot be
+expected to beat it; at best it matches it, and filtering to winners is a weak form of policy improvement. To get
+improvement the data needs variation and a reward: an exploration mode that vetoes a stage with a small probability
+(logged as exploratory, never used for evaluation), then advantage-weighted regression. **The first trained model should
+be expected to land near parity with the heuristic.** That is still a valid, reported result.
+
+### 7.4 Inference and training
+
+- **Pure-Java MLP, not ONNX Runtime.** The model for A/B is tens of thousands of weights; inference is microseconds on
+  the tick thread. ONNX Runtime adds tens of MB of native libraries per OS, JNI threading and a loader risk inside a
+  100-bot JVM, for no benefit at this size. Trained offline in Python under `tools/train/`, exported to a small binary
+  with a version and the feature-schema hash. Tell me if ONNX is a requirement.
+- **Dataset** from `PvpRecorder` v2 logs (per-tick me/target position, velocity, view, hp, abs, ground, held item,
+  flags, `cd`, `dec`, `state` string, events A/X/D/H). The log has **no** kit, format, parameter set, seed, fight id,
+  bot id or anticheat result, so a sidecar `manifest.json` per fight is written by the arena (section S5 makes file names
+  unique first). Fights with an anticheat flag in their window, `unsynced`, `mixed`, or an exploratory tick are dropped
+  from the training split.
+- **Holdout:** whole kits and whole opponent versions never trained on. Candidate kits from the 9 in
+  `docs/ACS_TUNING.md`; crystal and anchor kits win 0.3% and 3.7% against VexBot ("a missing skill") and make poor
+  holdouts.
+- **Evaluation:** in the arena against the heuristic with the same SPRT, plus the holdout.
+
+## 8. Resource budget and how it will be measured
+
+**Measured so far** (`HEADLESS_PLAN.md:103-196` at the repo root, **pathing bots, 35 s runs, not fighting bots**):
+
+| | 1 bot | 50 bots | marginal |
+|---|---:|---:|---:|
+| RSS | 343.72 MB | 635.85 MB | 5.96 MB/bot |
+| G1 heap committed / used | 160 / 124.7 MB | 410 / 301.7 MB | 5.1 / 3.6 MB/bot |
+| scheduler `avgTickWorkMs` (whole fleet tick, 4 worker threads, barrier) | | 2.081 ms | |
+| scheduler `maxDriftMs` / overruns / errors | | 50.457 ms / 7 / 0 (694 ticks) | |
+| G1 | | 36 pauses, 0 full GC, max 26.8 ms | |
+
+`avgTickWorkMs` is the wall time of **all bots** per scheduler tick (`HeadlessTickScheduler.java:141-148`: `runSingleTick()` fans out to the workers and waits on a latch), not per bot.
+The 4-thread default gives 4 × 50 ms = 200 ms of bot CPU per tick.
+
+**Expected for fighting bots [estimate, not measured]:**
+
+| bots | RSS (344 MB + (n−1) × 8..12 MB) | bot CPU per tick (hypothesis 0.3 to 1.5 ms/bot-tick) | share of 200 ms pool |
+|---:|---|---|---|
+| 10 | 0.42 to 0.45 GB | 3 to 15 ms | 2% to 8% |
+| 50 | 0.74 to 0.93 GB | 15 to 75 ms | 8% to 38% |
+| 100 | 1.14 to 1.53 GB | 30 to 150 ms | 15% to 75% |
+
+The 8 to 12 MB per fighting bot is the measured 6 MB plus guesses for the `PvpProcess` graph, a `GZIPOutputStream`
+deflater (native), remote-entity objects and a larger chunk set. The 0.3 to 1.5 ms is a guess based on what runs per
+tick: three entity scans, `CombatFooting` (`PlayerSim` rollouts, on by default), Scherzo, recorder. **I do not know
+the Windows machine's core count**, and the Paper server will compete for the same cores unless it runs elsewhere.
+Default max heap is 2 GB (`HEADLESS_PLAN.md:169`).
+
+**Server side** is unknown: Paper 26.3 with 50 to 100 players and up to three anticheats; per-player anticheat cost is
+the likely limit, not bot CPU. Pads are spaced beyond player entity-tracking range and the bot chunk radius (6 chunks,
+`-Dostinato.headless.chunkRadiusCap=6`) so fights do not see each other: that is about 128 blocks or more, 50 pads in
+roughly a 1 km² grid.
+
+**How each will be measured** (all logged under `headless-bot-logs/pvp/<phase>/`, command line saved next to each log):
+
+- **Bot JVM:** `jcmd <pid> GC.heap_info`, `jcmd <pid> VM.native_memory summary` (NMT on, as `HEADLESS_PLAN.md` did),
+  OS working set / private bytes from `Get-Process`, `-Xlog:gc*` for pauses, JFR (`jcmd <pid> JFR.start`) for the CPU
+  profile at 10, 50, 100 bots.
+- **Scheduler:** `avg/maxDriftMs`, `overrunCount`, `errorCount`, `tpsX10` (existing counters) **plus a new per-bot
+  tick-time histogram** (p50/p95/p99), because the average hides a bot that overruns.
+- **Server:** Paper `/tps`, `/mspt`, JFR on the server JVM, TPS sampled every second into the run log.
+- **Protocol per measurement:** discard the first 3 minutes (JIT, as the 35 s numbers were warm-up-skewed), 15 minutes
+  steady state, 3 repeats, report p50/p95/p99 and the worst, never only a mean.
+- **Limit finding:** raise bots 10 → 25 → 50 → 75 → 100 → 150 until TPS < 19.5, drift leaves the daf0e65 range
+  (max 0.75 to 4 ms at 5 bots, 50 ms at 50 idle bots), or heap grows past 80% of max. Report which limit trips first.
+
+## 9. Plan by phase (changes from the brief in bold)
+
+**Phase 1.** Commits, each green on `gradlew test` and each leaving the client path unchanged:
+1. `ControlMailbox` (instance) behind the existing static `ControlInput` facade; tests that the client facade produces the
+   same outputs as before for recorded call sequences.
+2. `ICombatInput` / `ICombatWorld` + client implementations; `PvpProcess` and `CombatClick` take them; `PvpHost` seam for D10. Bit-identical decision traces on the client via `ParityTrace` before and after (`-Dostinato.seed`, lockstep).
+3. Headless mirror: tab list, equipment, animate, hurt/damage, teams, remote-entity ticking and interpolation (section 5), each with a packet-level unit test.
+4. Headless `ICombatInput`; `HeadlessBaritone.getPvpProcess()` returns the real process; driver for D11; `#pvp <name>` and a recording `PvpRecorder` (per-bot, unique names, same format).
+5. Parity run: same kit and seed, client (lockstep, integrated server) vs headless against one opponent. Compare `dec=` tokens, click ticks and damage per window with `paritydiff.py`; every difference listed with cause. **Headless cannot use lockstep against Paper**, so the headless side runs against the integrated server for parity and against Paper afterwards.
+6. `HeadlessCombat` kept as a labelled fallback behind a setting until parity holds; excluded from anticheat evidence.
+
+**Phase 2.** As briefed. **Added:** pad spacing derived from the measured tracking range, a fight timeout (120 s, from `HeadlessCombat`), `GET /arena` + `POST /arena/start|stop` on `HeadlessControlServer` (existing routes at `HeadlessControlServer.java:125-165`). Team play: scoreboard teams from the new packets, friendly-fire exclusion and focus fire in `CombatTargeting` (`pick`/`retarget` have no team notion today), with tests.
+
+**Phase 3.** As section 6.
+
+**Phase 4.** As section 7, with the seam changed to A + B.
+
+**Phase 5.** As briefed. Notes: bot-only vs vanilla needs a **real visible client on the same scenario**, which means the Windows machine and `parity/runs` kit again (`HEADLESS_BOT_NOTES.md` §25: a hidden client is not a faithful reference, it loads about 29 s late). Fleet bots must send `PlayerLoaded` early and not fight before it (§25). LightAntiCheat 1.2.9.5 with ProtocolLib threw "Internal server error" kicks on real-client runs too (§25; the v1.28.0 results used LightAntiCheat+ 2.0.2 with PacketEvents), so a LAC kick on a bot needs the same-version real-client comparison before it counts.
+
+## 10. Decisions I need, and defaults if you say nothing
+
+| # | Question | Default |
+|---|---|---|
+| 1 | Attach the MinecraftDev folder (blocker for every build, test and run) | none: Phase 1 does not start without it |
+| 2 | Windows machine: CPU model/cores, RAM, and is the Paper server on the same machine? | measure and report; needed to size the 50/100-bot runs |
+| 3 | Change the model seam from "pick a `dec=` token" to veto gate + setting head (7.2) | proceed with A + B |
+| 4 | Pure-Java MLP instead of ONNX Runtime (7.4) | MLP |
+| 5 | Coordinate mode against fixed opponents, not mirror (6.2.4) | fixed opponents |
+| 6 | Accept that "promoted + gain holds vs baseline" may come out null (6.2) | report the null |
+| 7 | Tune only lag band 0, or also under injected network delay (6.3) | band 0 only |
+| 8 | Keep `HeadlessCombat` as a fallback setting, or delete after parity | keep, labelled non-compliant |
+
+## 11. Not verified (so nothing here is taken as fact)
+
+- Whether `HeadlessBaritone`'s `getDirectory()`-equivalent gives a per-bot directory (no headless `Baritone` exists).
+- Packets vanilla 26.3 sends for inventory open/close, spear piercing attack, and entity interact (D5, D6).
+- 26.3 `InterpolationHandler` details for remote players (D9).
+- Whether `CombatSurvival` eats for hunger (section 4).
+- Thread-safety of `SpectatePriors`' maps and `PredictivePhysics.warmUp()` (S2, S9); both are avoided by leaving their
+  settings off, not by a proof.
+- Any number marked [estimate] or [hypothesis].
