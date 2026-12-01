@@ -129,6 +129,19 @@ public final class HeadlessArena {
         this.tuning = tuning;
     }
 
+    /**
+     * Ostinato: model evaluation. In each duel one fighter (at random) fights with this model and the other with the
+     * heuristic alone; the model side's wins and losses are kept with a 95% interval and a GSPRT on the head-to-head
+     * difference (delta 0.16, as the fleet tuner's head-to-head test).
+     */
+    private volatile Object evalModel;
+    private int modelWins, modelLosses, modelDraws;
+    private final Map<Integer, String> modelSide = new HashMap<>();
+
+    public void setEvalModel(Object model) {
+        this.evalModel = model;
+    }
+
     public HeadlessArena(Config config, ArenaAdmin admin, Supplier<List<ArenaSeat>> seats) {
         if (config.padSpacing() < 96) {
             // PvpProcess chases players within its chase range and the fight mirror tracks far beyond it; 96 keeps every
@@ -328,6 +341,13 @@ public final class HeadlessArena {
     private void fight(Match m, long nowMs) {
         m.phase = Phase.FIGHT;
         m.fightMs = nowMs;
+        Object model = evalModel;
+        if (model != null && m.sides.size() == 2 && config.format().size() == 1) {
+            int withModel = java.util.concurrent.ThreadLocalRandom.current().nextBoolean() ? 0 : 1;
+            m.sides.get(withModel).get(0).model(model);
+            m.sides.get(1 - withModel).get(0).model(null);
+            modelSide.put(m.id, m.sides.get(withModel).get(0).name());
+        }
         baritone.process.FleetSpsa learner = tuning;
         if (learner != null && m.sides.size() == 2 && config.format().size() == 1) {
             // a duel of two bots of one kit: one fight is a whole head-to-head pair (plus arm against minus arm)
@@ -365,6 +385,10 @@ public final class HeadlessArena {
 
     private void end(Match m, long nowMs, String how) {
         onPad[m.pad] = null;
+        String withModel = modelSide.remove(m.id);
+        if (withModel != null) {
+            for (List<ArenaSeat> side : m.sides) for (ArenaSeat seat : side) seat.model(null);
+        }
         baritone.process.FleetSpsa learner = tuning;
         if (learner != null) {
             for (List<ArenaSeat> side : m.sides) for (ArenaSeat seat : side) learner.unpair(seat.name());
@@ -392,6 +416,11 @@ public final class HeadlessArena {
             }
         } else if (how.equals("timeout")) {
             timeouts++;
+        }
+        if (withModel != null) {
+            if (winner < 0) modelDraws++;
+            else if (m.sides.get(winner).get(0).name().equals(withModel)) modelWins++;
+            else modelLosses++;
         }
         for (int t = 0; t < m.sides.size(); t++) {
             for (ArenaSeat s : m.sides.get(t)) {
@@ -481,6 +510,27 @@ public final class HeadlessArena {
         recent.forEach(rs::add);
         o.add("recent", rs);
         o.addProperty("queued", queue.size());
+        if (evalModel != null || modelWins + modelLosses + modelDraws > 0) {
+            JsonObject e = new JsonObject();
+            int n = modelWins + modelLosses;
+            double rate = n == 0 ? 0.5 : (double) modelWins / n, z = 1.96, nn = Math.max(1, n);
+            double centre = (rate + z * z / (2 * nn)) / (1 + z * z / nn);
+            double half = z * Math.sqrt(rate * (1 - rate) / nn + z * z / (4 * nn * nn)) / (1 + z * z / nn);
+            // head-to-head difference per decided match: +1 the model side won, -1 it lost
+            double llr = 0;
+            if (n >= 2) {
+                double mean = (modelWins - modelLosses) / (double) n, var = Math.max(1e-6, (n - n * mean * mean) / (n - 1));
+                llr = 0.16 / var * ((modelWins - modelLosses) - n * 0.16 / 2);
+            }
+            e.addProperty("modelWins", modelWins);
+            e.addProperty("modelLosses", modelLosses);
+            e.addProperty("draws", modelDraws);
+            e.addProperty("rate", rate);
+            e.addProperty("ci95Low", centre - half);
+            e.addProperty("ci95High", centre + half);
+            e.addProperty("llr", llr);
+            o.add("modelEval", e);
+        }
         baritone.process.FleetSpsa learner = tuning;
         if (learner != null) {
             JsonArray tl = new JsonArray();

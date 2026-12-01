@@ -110,6 +110,11 @@ final class CombatShield {
             hands.dodge(me);
             return hands.decide("dodge");
         }
+        return lower();
+    }
+
+    /** Puts a raised shield down (guard's nothing-to-block path; also what a gated-out guard still does). */
+    PathingCommand lower() {
         if (blockTicks > 0) {
             hands.use(false);
             blockTicks = 0;

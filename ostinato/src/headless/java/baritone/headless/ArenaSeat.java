@@ -17,6 +17,10 @@ public interface ArenaSeat {
     /** A bot command line, as the control port takes it ("pvp Foe", "pvp stop"). */
     void command(String line);
 
+    /** The combat model this fighter's next fights are fought with (null: the heuristic alone). */
+    default void model(Object model) {
+    }
+
     /** A fleet bot as a seat. */
     static ArenaSeat of(HeadlessFleetController fleet, HeadlessFleetController.ManagedBot bot) {
         return new ArenaSeat() {
@@ -39,6 +43,11 @@ public interface ArenaSeat {
             @Override
             public void command(String line) {
                 fleet.dispatchCommand(bot.id(), line, "arena", null);
+            }
+
+            @Override
+            public void model(Object model) {
+                bot.bot().setCombatModel(model);
             }
         };
     }

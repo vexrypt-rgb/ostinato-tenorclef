@@ -1656,6 +1656,17 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         return health() <= 0.0f;
     }
 
+    /** Ostinato: a combat model (ICombatModel) the arena puts in force for this bot's next fights, or null. */
+    private volatile Object combatModel;
+
+    public Object combatModel() {
+        return combatModel;
+    }
+
+    public void setCombatModel(Object combatModel) {
+        this.combatModel = combatModel;
+    }
+
     /** Ostinato: the fleet's shared learner (a FleetSpsa) this bot's fights tune, or null. */
     private volatile Object fleetTuning;
 

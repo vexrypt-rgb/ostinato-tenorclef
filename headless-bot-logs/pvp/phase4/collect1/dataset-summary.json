@@ -1,0 +1,42 @@
+{
+ "fights": 6026,
+ "by_kit": {
+  "sword+shield": {
+   "fights": 4880,
+   "ticks": 696474,
+   "results": {
+    "death": 2288,
+    "win": 2402,
+    "lost": 190
+   },
+   "stage_ticks": {
+    "guard": 387865,
+    "melee": 278194,
+    "close": 29814,
+    "eat": 587,
+    "prepare": 14
+   }
+  },
+  "axe": {
+   "fights": 1146,
+   "ticks": 252015,
+   "results": {
+    "win": 549,
+    "death": 506,
+    "lost": 91
+   },
+   "stage_ticks": {
+    "melee": 146108,
+    "eat": 78008,
+    "close": 25215,
+    "prepare": 1906,
+    "flee": 778
+   }
+  }
+ },
+ "bots": 50,
+ "schema": 1,
+ "hash": "88cedda7",
+ "size_bytes": 33283954,
+ "note": "the fight files themselves (125 MB) are not committed; sample/ holds 20 of them with their manifests"
+}

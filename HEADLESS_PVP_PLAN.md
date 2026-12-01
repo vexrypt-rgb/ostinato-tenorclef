@@ -711,3 +711,86 @@ pool (it loads the file unchanged).
 
 Throughput: about 16,000 fights an hour at 50 bots (5,402 matches in 20 minutes in validation); the client measured 112 an hour.
 
+
+## 16. Phase 4 log: the model pipeline
+
+### 16.1 What was built (seam A of section 7.2: a veto gate; seam B, the setting head, is not built)
+
+- `ICombatModel` (api): `allow(stage, features)`, `name()`. `PvpProcess` asks it before each optional stage of the chain
+  (`heal water eat flee boost mend leave clutch flare dive guard lava bombard crystal clear special close jab`); a veto skips
+  the stage and the chain falls through. Never gated: the totem hold, **`prepare`** (16.3), the spear pass and the melee exchange.
+  The stage that acted last tick is never vetoed (a shield held, a bite being chewed are one decision, not one per tick).
+  **No model, no call**: `stage()` returns at its first line, and `HeadlessPvpTest.aModelThatAllowsEverythingChangesNothing`
+  checks an allow-all model gives the same packets, one by one, as no model (the same fight run twice is the control).
+- `CombatFeatures` v1: 38 values per tick scaled to about -1..1 (health, absorption, distance, velocities in the frame of
+  the line to the foe, ground/sprint/swing/use/block flags, charge, hurt times, inventory counts, held weapon, eat and
+  phase state). Names, order and version hash to `88cedda7`; a model file names its hash and is refused under another.
+- `CombatDataset`: with `pvpDataset` on, one `fight-<stamp>-<bot>-<n>-<foe>.jsonl.gz` per fight (a manifest line, one row
+  per tick: stage, decision token, features, vetoes; a result line) and a `.manifest.json` beside it (kit, context,
+  setting, model, exploring flag, result, stage counts). Written once (`CREATE_NEW`); per bot, in the bot's `PvpProcess`.
+- `CombatGateModel`: a pure-Java MLP (ReLU, softmax) in a small big-endian file (`OSTGATE1`); immutable, one instance
+  for the fleet, a per-thread cache of the last vector (`CombatGateModelTest.oneModelServesManyThreads`). Allows a stage
+  whose probability is at least the file's threshold, and any stage it was not trained on.
+- Settings `pvpModel` (off) and `pvpModelFile` (""); the arena takes `"model"`, `"modelThreshold"` and `"dataset"`, gives
+  the model to a random side of each duel and reports `modelEval` (wins, losses, rate, 95% interval, llr at delta 0.16).
+- `ostinato/tools/train/train_gate.py` (numpy only): split by whole fight, `--holdout-kit`, `--winners-only`, `--balanced`,
+  onset rows by default (16.3); writes the model and a report with self-check vectors that
+  `CombatGateModelTest.theTrainedModelMatchesTheTrainer` reproduces in Java. `test_train_gate.py` is its self-test.
+
+### 16.2 Data (`phase4/collect1`; the 125 MB of fights are not committed, `collect1/sample` holds 20)
+
+Heuristic against itself, 50 bots, vanilla 26.3 (Easy, mobs off): **6,026 fights, 948,489 ticks** (`dataset-summary.json`):
+sword, shield, iron, 6 apples, 2 healing potions: 4,880 fights; axe, iron, 6 apples (held out): 1,146. The healing
+potions never show as a stage: the potion stage did not act in these fights (not looked into).
+
+### 16.3 Evaluation: what went wrong, and why
+
+Every evaluation: 50 bots, 1v1 on walled pads, 5 minutes, the model on a random side of each duel against the heuristic.
+Per-run stage mixes: `phase4/eval-summary.json` (`summarize_evals.py`); the live rows were scored offline with `score_live.py`.
+
+| Run | Model | Code | Kit | Model side | Rate (95%) |
+|---|---|---|---|---|---|
+| eval1 | every-tick, thr 0.02 | gate on every stage | sword | 153-441 | 25.8% |
+| eval2 | same | same, vetoes logged | sword | 128-470 | 21.4% |
+| eval3 | same | + last-tick stage never vetoed | sword | 170-430 | 28.3% (24.9-32.1) |
+| eval4 | same, thr 0.0004 | same | sword | 183-441 | 29.3% (25.9-33.0) |
+| eval5 | same, thr 0 (allows all) | same | sword | 408-410 | **49.9%** (46.5-53.3): the harness is fair |
+| eval6 | onset-trained, thr 0.02 | same | sword | 162-370 | 30.5% |
+| eval7 | onset-trained, thr 0.02 | **`prepare` ungated, vetoed guard still lowers** | sword | 423-397 | **51.6%** (48.2-55.0) |
+| eval8 | every-tick, thr 0.02 | same as eval7 | sword | 403-423 | **48.8%** (45.4-52.2) |
+| eval9 | onset-trained, thr 0.02 | same as eval7 | **axe (held out)** | 437-39 | **91.8%** (89.0-93.9) |
+
+Offline the first model looked fine (val accuracy 98.1%, veto rate 0.13% on ticks the heuristic acted). Live it lost
+three fights in four, and a 50 times stricter threshold changed nothing (eval4). That pointed away from the model and at the
+gate. The cause: **`melee.prepare` is not an optional action**. On its usual path it selects the weapon, aims at the swing
+point and sets every field the melee exchange reads, and then returns null. Trained on 12 rows of it, the model vetoed it on
+every melee tick (31% of all ticks), and the gated bot swung unaimed on stale state. `guard` has a smaller version of the
+same fault: its nothing-to-block path lowers a raised shield. Fix: `prepare` is no longer gated, and a vetoed `guard` runs
+`CombatShield.lower()` (the same code its null path ran before, moved into a method). `HeadlessPvpTest.theMeleeSetupIsNeverGated`
+holds it. The rule, written on `stage()`: only a stage whose nothing-to-do path does nothing may be gated.
+
+A second fault, found on the way: the gate only decides where a stage *starts* (the last-tick rule passes the rest), but the
+model was trained on every tick a stage acted, mostly ticks of an action already under way. Scored on the heuristic's live
+onsets, it vetoed **100% of eat starts** and 5-7% of guard starts. `train_gate.py` now trains on onsets by default
+(`--all-ticks` for the old rows): 65,149 training rows, val accuracy 99.8%, val veto rate 0.05%; on the heuristic's eval6
+onsets it vetoes no eat or guard start at 0.02. With the `prepare` fix both models reach parity (eval7, eval8), as section
+7.3 expected of behaviour cloning.
+
+### 16.4 The held-out kit
+
+Offline the onset model transfers badly to the axe kit (accuracy 36.2%, would veto 61.9% of the heuristic's axe onsets).
+Live it **wins 437-39** (eval9). The stage mixes say why: in the axe mirror the heuristic spends 44.7% of its ticks eating
+and 2.6% fleeing. The gate, never trained on an axe fight, vetoes most of that (eating 14.7%, fleeing 0%), and its bot
+keeps swinging (melee 81.8% against 40.9%). This is not the model being clever. It exposes a weakness in the heuristic's
+eat rule without a shield: biting under an axe that keeps landing loses. And it is shown against the heuristic only, in a
+mirror, on a flat pad. It is a lead for the eat rule (or for the fleet autotune on the eat thresholds against axe kits),
+not a result to ship. The model stays off by default.
+
+### 16.5 Not done, or not verified
+
+- Seam B (the setting head), exploration vetoes and advantage-weighted training (section 7.3): not built. The dataset
+  format carries the `exploring` flag; the trainer drops those fights.
+- Parquet: the dataset is gzipped JSONL plus a manifest per fight; the trainer reads it directly. Not converted.
+- The client: the gate reads `pvpModel`/`pvpModelFile` through the same `PvpProcess` code; not run on the Windows client.
+- Inference cost at 50 bots was not measured on its own: the fleet's `avgTickWorkMs` read 5.7 ms during eval5 (half the
+  bots gated), not compared with a run without a model. A forward pass is 38x64 + 64x64 + 64x5 multiply-adds.

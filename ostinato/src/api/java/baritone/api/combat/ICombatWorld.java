@@ -47,4 +47,9 @@ public interface ICombatWorld {
     default int deaths() {
         return -1;
     }
+
+    /** Ostinato: a combat model the host puts in force for this context (an arena's model evaluation), or null. */
+    default Object combatModel() {
+        return null;
+    }
 }

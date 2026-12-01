@@ -147,12 +147,20 @@ public final class PvpRecorder {
         }
     }
 
+    private String lastResult;
+
+    /** Ostinato: how the last fight this recorder closed ended ("win", "death", or the stop reason), null before one. */
+    public String lastResult() {
+        return lastResult;
+    }
+
     public void end(Player me, String reason) {
         if (out == null) return;
         try {
             // a respawn (health snapping back from near zero) means the fight was lost even if the death screen never ticked
             boolean died = me.isDeadOrDying() || me.getHealth() <= 0 || lastMyHp < 5 && me.getHealth() + me.getAbsorptionAmount() > lastMyHp + 8;
             String result = died ? "death" : targetDied ? "win" : reason;
+            lastResult = result; // Ostinato: for the dataset (CombatDataset)
             if (opp != null) line(opp.summary());
             line("#end result=" + result + " ticks=" + ticks + " dealt=" + f(dealt) + " taken=" + f(taken) + " attacks=" + attacks + " hits=" + hits);
             out.close();

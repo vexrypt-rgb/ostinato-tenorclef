@@ -1,0 +1,6 @@
+{"running": true, "format": "1v1", "pads": 25, "started": 0, "finished": 0, "timeouts": 0, "active": [], "record": {}, "recent": [], "queued": 0, "mod
+60 86 0 {"modelWins": 78, "modelLosses": 8, "draws": 0, "rate": 0.9069767441860465, "ci95Low": 0.8270407914425881, "ci95High": 0.9521082887162688, "llr": 29.577384615384613}
+120 189 0 {"modelWins": 174, "modelLosses": 15, "draws": 0, "rate": 0.9206349206349206, "ci95Low": 0.873194346650184, "ci95High": 0.9513165472648218, "llr": 78.35010206896553}
+180 283 0 {"modelWins": 261, "modelLosses": 22, "draws": 0, "rate": 0.9222614840989399, "ci95Low": 0.8851073692927665, "ci95High": 0.9481051075585689, "llr": 120.28440376175548}
+240 377 0 {"modelWins": 352, "modelLosses": 25, "draws": 0, "rate": 0.9336870026525199, "ci95Low": 0.9039413293302417, "ci95High": 0.9546833587290461, "llr": 191.26210763636368}
+300 477 1 {"modelWins": 437, "modelLosses": 39, "draws": 1, "rate": 0.9180672268907563, "ci95Low": 0.8899530663973866, "ci95High": 0.9394873155953377, "llr": 190.994336677815}

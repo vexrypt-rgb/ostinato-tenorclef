@@ -2650,6 +2650,22 @@ public final class Settings {
      */
     public final Setting<String> pvpAutotuneMode = new Setting<>("coordinate");
 
+    /**
+     * Ostinato: write each PvP fight as a training record (per tick: the fight's feature vector, the stage of the decision
+     * chain that acted and the {@code dec=} token; the result at the end), one gzipped JSONL file per fight with a
+     * manifest beside it, under {@code pvpdataset/}. Nothing is written while off.
+     */
+    public final Setting<Boolean> pvpDataset = new Setting<>(false);
+
+    /**
+     * Ostinato: let a trained combat model ({@link #pvpModelFile}) veto optional stages of the PvP decision chain. It can only
+     * make the process skip a stage it would have taken, never add one. Off: the process is exactly the heuristic.
+     */
+    public final Setting<Boolean> pvpModel = new Setting<>(false);
+
+    /** Ostinato: the model file {@link #pvpModel} loads (written by tools/train/train_gate.py). */
+    public final Setting<String> pvpModelFile = new Setting<>("");
+
     // Ostinato: spectator learning
     /**
      * Watch fights between other players nearby and learn from them: which keys they press (worked out from where

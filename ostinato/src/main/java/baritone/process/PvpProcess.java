@@ -1,5 +1,7 @@
 package baritone.process;
 
+import baritone.api.combat.ICombatModel;
+
 
 import baritone.utils.OstinatoRandom;
 import baritone.health.Hp; // Ostinato: estimated health
@@ -304,6 +306,15 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         if (!recorder.active()) {
             recorder.begin(me, target, label);
             notedLag = -1;
+            if (Baritone.settings().pvpDataset.value) { // Ostinato
+                if (dataset == null) {
+                    var world = ctx.combatWorld();
+                    java.nio.file.Path rec = world == null ? null : world.recordDir();
+                    dataset = new CombatDataset(rec != null ? rec.resolve("dataset") : stateDir(baritone).resolve("pvpdataset"), world == null ? null : world.botId());
+                }
+                ICombatModel m = model();
+                dataset.begin(target.getName().getString(), tuneKit, tuneContext, policy.setting(), m == null ? null : m.name(), false);
+            }
         }
         if (!bombardFightActive) {
             bombard.fightStart();
@@ -317,6 +328,13 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         scherzo.tick(me, target, tv(), lag.ticks()); // Ostinato (Scherzo): models and measures; moves nothing unless live
         bombard.foe(target); // Ostinato (Bombard): blasts are forecast against the foe as well as us
         tickDec = "-";
+        // Ostinato: the model gate and the dataset (both off by default: then stage() is true without a call and nothing is read)
+        lastStage = tickStage;
+        tickStage = null;
+        tickVetoes = null;
+        tickFeatures = null;
+        tickMe = me;
+        tickModel = model();
         brokeNote = inv.noteBreaks(me);
         if (!brokeNote.isEmpty()) {
             shield.blockTicks = 0;
@@ -344,15 +362,15 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             // only a charge in progress blocks a bite, and at HP <= 5 the charge is dropped for
             // the apple. Blocking every bite within 14 blocks left a spear kit unable to heal.
             boolean charging = inv.spearSlot(me) >= 0 && spears.spearUseTicks > 0;
-            if (totemInHand) return decide("totem"); // the hand is the totem's until the offhand has its own
+            if (totemInHand) return taken("totem", decide("totem")); // the hand is the totem's until the offhand has its own
             // a potion heals at once where an apple takes 32 ticks: when both are carried the potion is for the low moment
-            PathingCommand potted = potions.heal(me, target, survival.eatTicks);
-            if (potted != null) return potted;
-            PathingCommand wet = buckets.water(me, survival.eatTicks, phase.macePhase == 0 && !me.isFallFlying());
-            if (wet != null) return wet;
+            PathingCommand potted = stage("heal") ? potions.heal(me, target, survival.eatTicks) : null;
+            if (potted != null) return taken("heal", potted);
+            PathingCommand wet = stage("water") ? buckets.water(me, survival.eatTicks, phase.macePhase == 0 && !me.isFallFlying()) : null;
+            if (wet != null) return taken("water", wet);
             survival.exposed = CombatFooting.ON && footing.exposed(me, target, groundY); // Ostinato
-            PathingCommand ate = survival.tend(me, target, targetEating, overhead, safe, charging, me.tickCount - shield.targetSwingTick, shield.swingGap);
-            if (ate != null) return ate;
+            PathingCommand ate = stage("eat") ? survival.tend(me, target, targetEating, overhead, safe, charging, me.tickCount - shield.targetSwingTick, shield.swingGap) : null;
+            if (ate != null) return taken("eat", ate);
 
             double dist = eyeToBox(me, target);
             boolean los = me.hasLineOfSight(target);
@@ -360,15 +378,15 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             if (phase.pearlCool > 0) phase.pearlCool--;
             tools.coolFire();
             if (spears.spearCool > 0) spears.spearCool--;
-            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating) { // Ostinato: estimated health
-                return decide("flee", survival.flee(me, target, dist));
+            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && stage("flee")) { // Ostinato: estimated health
+                return taken("flee", decide("flee", survival.flee(me, target, dist)));
             }
             boolean free = phase.macePhase == 0 && phase.pearlStage == 0 && !me.isFallFlying() && !charging;
-            PathingCommand boosted = potions.boost(me, target, dist, free);
-            if (boosted != null) return boosted;
-            PathingCommand mended = mending.tend(me, dist, targetEating, free);
-            if (mended != null) return mended;
-            if (mending.leave(me, dist, free)) return decide("leave", survival.flee(me, target, dist));
+            PathingCommand boosted = stage("boost") ? potions.boost(me, target, dist, free) : null;
+            if (boosted != null) return taken("boost", boosted);
+            PathingCommand mended = stage("mend") ? mending.tend(me, dist, targetEating, free) : null;
+            if (mended != null) return taken("mend", mended);
+            if (stage("leave") && mending.leave(me, dist, free)) return taken("leave", decide("leave", survival.flee(me, target, dist)));
 
             // A spear that raises its shield here never steps into the 2-4 jab band.
             // 1654 bench: a mace's 33-tick cooldown kept the shield up for 405 of 1800 ticks, and
@@ -384,30 +402,32 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             // remember how long after its swing that was and keep the sword out of that window
             click.settle(me, target);
             boolean blockMelee = inv.spearSlot(me) < 0 && !maceHop && shield.meleeBlock(me, target, dist);
-            PathingCommand clutched = winds.clutch(me, target);
-            if (clutched != null) return clutched;
-            PathingCommand flared = elytra.flare(me);
-            if (flared != null) return flared;
-            PathingCommand dive = shield.underDive(me, target, dist, los);
-            if (dive != null) return dive;
-            PathingCommand guarded = shield.guard(me, target, dist, blockMelee);
-            if (guarded != null) return guarded;
-            PathingCommand burnt = buckets.lava(me, target, dist, los, free);
-            if (burnt != null) return burnt;
+            PathingCommand clutched = stage("clutch") ? winds.clutch(me, target) : null;
+            if (clutched != null) return taken("clutch", clutched);
+            PathingCommand flared = stage("flare") ? elytra.flare(me) : null;
+            if (flared != null) return taken("flare", flared);
+            PathingCommand dive = stage("dive") ? shield.underDive(me, target, dist, los) : null;
+            if (dive != null) return taken("dive", dive);
+            // a vetoed guard still lowers a shield it raised: its no-block path is bookkeeping, not a choice
+            PathingCommand guarded = stage("guard") ? shield.guard(me, target, dist, blockMelee) : shield.lower();
+            if (guarded != null) return taken("guard", guarded);
+            PathingCommand burnt = stage("lava") ? buckets.lava(me, target, dist, los, free) : null;
+            if (burnt != null) return taken("lava", burnt);
 
-            if (free && bombardHands.tick(me, target)) {
+            if (free && stage("bombard") && bombardHands.tick(me, target)) {
                 if (!bombardLearningExcluded) outcome.interrupt("bombard");
                 bombardLearningExcluded = true;
-                return decide("bombard");
+                return taken("bombard", decide("bombard"));
             }
 
             // crystals and anchors reach further than a sword, and blowing them is also how we clear a wall of them
-            if (explosives.crystal(me, target)) {
+            if (stage("crystal") && explosives.crystal(me, target)) {
                 if (dist <= DRIVE) movement.steer(me, target, dist, chase, melee.critArmed);
-                return decide("crystal");
+                return taken("crystal", decide("crystal"));
             }
-            Vec3 bomb = explosives.hazard(me);
+            Vec3 bomb = stage("clear") ? explosives.hazard(me) : null;
             if (bomb != null) { // never stand beside a live explosive: run straight away from it
+                tickStage = "clear";
                 Vec3 away = me.position().subtract(bomb).multiply(1, 0, 1);
                 if (away.lengthSqr() < 1.0e-4) away = me.position().subtract(target.position()).multiply(1, 0, 1);
                 look(me.getEyePosition().add(away.normalize().scale(5)));
@@ -415,13 +435,13 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                 key(Input.SPRINT);
                 return decide("clear");
             }
-            PathingCommand sp = special(me, dist, los);
+            PathingCommand sp = stage("special") ? special(me, dist, los) : null;
             if (sp != null) {
                 if ("-".equals(tickDec)) tickDec = "special";
-                return sp;
+                return taken("special", sp);
             }
-            PathingCommand closing = approach.close(me, target, dist, los, spears.spearUseCool);
-            if (closing != null) return closing;
+            PathingCommand closing = stage("close") ? approach.close(me, target, dist, los, spears.spearUseCool) : null;
+            if (closing != null) return taken("close", closing);
             // A spear charge is the use key. Releasing here every tick reset the 10-tick delay.
             if (me.isUsingItem() && spears.spearUseTicks == 0) use(false);
 
@@ -439,17 +459,20 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                     : (er <= reach - 0.05);
             boolean meFalling = !me.onGround() && me.getDeltaMovement().y < -0.05;
             boolean targetFalling = !target.onGround() && tv().y < -0.05;
-            PathingCommand jabbed = spears.jab(me, target, los, spear, hr, targetEating, inReach, meFalling, targetFalling);
-            if (jabbed != null) return jabbed;
+            PathingCommand jabbed = stage("jab") ? spears.jab(me, target, los, spear, hr, targetEating, inReach, meFalling, targetFalling) : null;
+            if (jabbed != null) return taken("jab", jabbed);
 
+            // never gated: on its usual path it aims and sets the exchange up and returns nothing, so a veto
+            // left melee swinging unaimed on stale state (Phase 4 eval1-5: a 0.3 win rate at any threshold)
             PathingCommand ready = melee.prepare(me, target, inReach, chase, targetEating);
-            if (ready != null) return ready;
+            if (ready != null) return taken("prepare", ready);
 
             // Plain spear: commit to closing or backing until settled inside 2-4, then hold and jab.
             // No sprint near the band, so one tick cannot cross it. Lunge only with the enchant.
-            if (spear >= 0) return spears.pass(me, target, dist, los, spear, hr, er, targetEating);
-            return melee.exchange(me, target, dist);
+            if (spear >= 0) return taken("spear", spears.pass(me, target, dist, los, spear, hr, er, targetEating));
+            return taken("melee", melee.exchange(me, target, dist));
         } finally {
+            if (dataset != null && dataset.open()) dataset.tick(me.tickCount, tickStage, tickDec, features(), tickVetoes); // Ostinato
             double seen = eyeToBox(me, target);
             recorder.tick(me, target, seen,
                     targeting.others(me, target) + " m" + phase.macePhase + " p" + phase.pearlStage + " f" + survival.fleeTicks + " e" + survival.eatTicks + " s" + me.getInventory().getSelectedSlot()
@@ -976,7 +999,72 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         bombardFightActive = false;
         scherzo.fightEnd(recorder::note);
         if (recorder.active()) bombard.fightEnd(recorder::note);
+        boolean wasActive = recorder.active();
         recorder.end(me, reason);
+        if (dataset != null && dataset.open()) dataset.end(wasActive ? recorder.lastResult() : reason); // Ostinato
+    }
+
+    // ------------------------------------------------------------------ Ostinato: model gate and dataset
+
+    private CombatDataset dataset;
+    private String tickStage, tickVetoes, lastStage;
+    private float[] tickFeatures;
+    private Player tickMe;
+    private ICombatModel tickModel;
+    private ICombatModel loadedModel;
+    private String loadedModelFile;
+
+    /**
+     * Whether the stage may run this tick: always, unless a model is in force and vetoes it. Only a stage whose
+     * nothing-to-do path does nothing may be gated (a veto skips the whole call); a stage that keeps state on that
+     * path either is not gated (prepare) or does that part on a veto too (guard's {@code lower}).
+     */
+    private boolean stage(String name) {
+        ICombatModel m = tickModel;
+        if (m == null) return true;
+        // a stage that acted last tick runs on: a model may keep a stage from starting, never cut one off. Cut off, a
+        // raised shield dropped mid-block (vanilla needs it up for ticks before it blocks) and the gated side lost 79% of
+        // its duels (phase4/eval2)
+        if (name.equals(lastStage)) return true;
+        boolean ok = m.allow(name, features());
+        if (!ok) tickVetoes = tickVetoes == null ? name : tickVetoes + "," + name;
+        return ok;
+    }
+
+    /** The stage that acted this tick (for the dataset), and its command. */
+    private PathingCommand taken(String name, PathingCommand cmd) {
+        tickStage = name;
+        return cmd;
+    }
+
+    /** This tick's feature vector, read once and only when a model or the dataset asks. */
+    private float[] features() {
+        if (tickFeatures == null && tickMe != null && target != null) {
+            tickFeatures = CombatFeatures.read(tickMe, target, tv(), tickMe.hasLineOfSight(target), survival.eatTicks, phase.macePhase, phase.pearlStage);
+        }
+        return tickFeatures == null ? new float[CombatFeatures.SIZE] : tickFeatures;
+    }
+
+    /**
+     * The model in force: the host's (an arena evaluating one, {@link baritone.api.combat.ICombatWorld#combatModel}), else
+     * the {@code pvpModel} setting's file (loaded once per file name), else none.
+     */
+    private ICombatModel model() {
+        var world = ctx.combatWorld();
+        if (world != null && world.combatModel() instanceof ICombatModel hosted) return hosted;
+        if (!Baritone.settings().pvpModel.value) return null;
+        String file = Baritone.settings().pvpModelFile.value;
+        if (file == null || file.isBlank()) return null;
+        if (!file.equals(loadedModelFile)) {
+            loadedModelFile = file;
+            try {
+                loadedModel = CombatGateModel.load(java.nio.file.Path.of(file));
+            } catch (Exception e) {
+                loadedModel = null;
+                recorder.note("model " + file + " not loaded: " + e.getMessage());
+            }
+        }
+        return loadedModel;
     }
 
     @Override

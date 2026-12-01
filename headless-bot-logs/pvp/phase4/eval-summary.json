@@ -1,0 +1,414 @@
+{
+ "eval1": {
+  "modelEval": {
+   "modelWins": 153,
+   "modelLosses": 441,
+   "draws": 0,
+   "rate": 0.25757575757575757,
+   "ci95Low": 0.2240446056721122,
+   "ci95High": 0.2942224403146508,
+   "llr": -70.06312797118848
+  },
+  "sides": {}
+ },
+ "eval2": {
+  "modelEval": {
+   "modelWins": 128,
+   "modelLosses": 470,
+   "draws": 0,
+   "rate": 0.2140468227424749,
+   "ci95Low": 0.18305194853685325,
+   "ci95High": 0.24869221803455022,
+   "llr": -92.53671478723405
+  },
+  "sides": {
+   "gate.bin": {
+    "fights": 598,
+    "results": {
+     "death": 443,
+     "win": 128,
+     "lost": 27
+    },
+    "ticks": 125871,
+    "share": {
+     "close": 0.0004,
+     "guard": 0.6402,
+     "melee": 0.3594,
+     "veto:close": 0.3571,
+     "veto:eat": 0.9981,
+     "veto:guard": 0.2778,
+     "veto:prepare": 0.3594
+    }
+   },
+   "heuristic": {
+    "fights": 598,
+    "results": {
+     "win": 464,
+     "death": 117,
+     "lost": 17
+    },
+    "ticks": 125884,
+    "share": {
+     "close": 0.0002,
+     "guard": 0.6674,
+     "melee": 0.3324
+    }
+   }
+  }
+ },
+ "eval3": {
+  "modelEval": {
+   "modelWins": 170,
+   "modelLosses": 430,
+   "draws": 0,
+   "rate": 0.2833333333333333,
+   "ci95Low": 0.24874335018547292,
+   "ci95High": 0.3206801542567517,
+   "llr": -60.571928864569095
+  },
+  "sides": {
+   "gate.bin": {
+    "fights": 600,
+    "results": {
+     "win": 168,
+     "death": 414,
+     "lost": 18
+    },
+    "ticks": 124558,
+    "share": {
+     "close": 0.0002,
+     "guard": 0.6435,
+     "melee": 0.3563,
+     "veto:close": 0.3548,
+     "veto:eat": 0.9986,
+     "veto:guard": 0.2561,
+     "veto:prepare": 0.3563
+    }
+   },
+   "heuristic": {
+    "fights": 600,
+    "results": {
+     "win": 416,
+     "death": 167,
+     "lost": 17
+    },
+    "ticks": 124571,
+    "share": {
+     "close": 0.0001,
+     "guard": 0.6702,
+     "melee": 0.3296
+    }
+   }
+  }
+ },
+ "eval4": {
+  "modelEval": {
+   "modelWins": 183,
+   "modelLosses": 441,
+   "draws": 0,
+   "rate": 0.2932692307692308,
+   "ci95Low": 0.2589001216647182,
+   "ci95High": 0.33016820384923307,
+   "llr": -59.33088774395004
+  },
+  "sides": {
+   "gate.bin@4.0E-4": {
+    "fights": 624,
+    "results": {
+     "win": 182,
+     "death": 438,
+     "lost": 4
+    },
+    "ticks": 125164,
+    "share": {
+     "close": 0.0007,
+     "guard": 0.6395,
+     "melee": 0.3598,
+     "veto:close": 0.3576,
+     "veto:eat": 0.995,
+     "veto:guard": 0.2308,
+     "veto:prepare": 0.3597
+    }
+   },
+   "heuristic": {
+    "fights": 624,
+    "results": {
+     "win": 441,
+     "death": 182,
+     "lost": 1
+    },
+    "ticks": 125166,
+    "share": {
+     "close": 0.0005,
+     "guard": 0.6494,
+     "melee": 0.3501
+    }
+   }
+  }
+ },
+ "eval5": {
+  "modelEval": {
+   "modelWins": 408,
+   "modelLosses": 410,
+   "draws": 0,
+   "rate": 0.49877750611246946,
+   "ci95Low": 0.46459860313041207,
+   "ci95High": 0.5329678378966667,
+   "llr": -10.777273228120515
+  },
+  "sides": {
+   "heuristic": {
+    "fights": 841,
+    "results": {
+     "win": 409,
+     "death": 405,
+     "lost": 27
+    },
+    "ticks": 122147,
+    "share": {
+     "close": 0.0382,
+     "eat": 0.0016,
+     "guard": 0.5705,
+     "melee": 0.3897,
+     "prepare": 0.0001
+    }
+   },
+   "gate.bin@0.0": {
+    "fights": 818,
+    "results": {
+     "win": 408,
+     "death": 406,
+     "lost": 4
+    },
+    "ticks": 119581,
+    "share": {
+     "close": 0.039,
+     "eat": 0.0022,
+     "guard": 0.5686,
+     "melee": 0.3901,
+     "prepare": 0.0
+    }
+   },
+   "gate.bin@4.0E-4": {
+    "fights": 23,
+    "results": {
+     "lost": 23
+    },
+    "ticks": 2563,
+    "share": {
+     "guard": 0.627,
+     "melee": 0.373,
+     "veto:close": 0.3703,
+     "veto:eat": 0.9949,
+     "veto:guard": 0.2403,
+     "veto:prepare": 0.373
+    }
+   }
+  }
+ },
+ "eval6": {
+  "modelEval": {
+   "modelWins": 162,
+   "modelLosses": 370,
+   "draws": 1,
+   "rate": 0.30451127819548873,
+   "ci95Low": 0.2669217061357147,
+   "ci95High": 0.3449038781414298,
+   "llr": -47.23469837837838
+  },
+  "sides": {
+   "gate.bin@0.02": {
+    "fights": 532,
+    "results": {
+     "death": 365,
+     "win": 162,
+     "lost": 5
+    },
+    "ticks": 125437,
+    "share": {
+     "eat": 0.0565,
+     "flee": 0.005,
+     "guard": 0.6255,
+     "melee": 0.3116,
+     "prepare": 0.0015,
+     "veto:close": 0.3113,
+     "veto:eat": 0.9027,
+     "veto:guard": 0.0972,
+     "veto:prepare": 0.311
+    }
+   },
+   "heuristic": {
+    "fights": 549,
+    "results": {
+     "death": 162,
+     "win": 367,
+     "lost": 20
+    },
+    "ticks": 127124,
+    "share": {
+     "close": 0.0015,
+     "guard": 0.6093,
+     "melee": 0.3891,
+     "prepare": 0.0001
+    }
+   },
+   "gate.bin@0.0": {
+    "fights": 17,
+    "results": {
+     "lost": 17
+    },
+    "ticks": 1682,
+    "share": {
+     "close": 0.0107,
+     "guard": 0.6504,
+     "melee": 0.3389
+    }
+   }
+  }
+ },
+ "eval7": {
+  "modelEval": {
+   "modelWins": 423,
+   "modelLosses": 397,
+   "draws": 0,
+   "rate": 0.5158536585365854,
+   "ci95Low": 0.48165362007603957,
+   "ci95High": 0.5499058447531217,
+   "llr": -6.334641727852511
+  },
+  "sides": {
+   "gate.bin@0.02": {
+    "fights": 821,
+    "results": {
+     "death": 388,
+     "win": 421,
+     "lost": 12
+    },
+    "ticks": 118937,
+    "share": {
+     "close": 0.0438,
+     "eat": 0.0013,
+     "guard": 0.5593,
+     "melee": 0.3955,
+     "prepare": 0.0001,
+     "veto:close": 0.3716,
+     "veto:eat": 0.965,
+     "veto:guard": 0.0993
+    }
+   },
+   "heuristic": {
+    "fights": 821,
+    "results": {
+     "lost": 13,
+     "win": 396,
+     "death": 412
+    },
+    "ticks": 118936,
+    "share": {
+     "close": 0.0439,
+     "eat": 0.0028,
+     "guard": 0.5605,
+     "melee": 0.3926,
+     "prepare": 0.0001,
+     "special": 0.0001
+    }
+   }
+  }
+ },
+ "eval8": {
+  "modelEval": {
+   "modelWins": 403,
+   "modelLosses": 423,
+   "draws": 0,
+   "rate": 0.48789346246973364,
+   "ci95Low": 0.4539398921777828,
+   "ci95High": 0.5219591227667558,
+   "llr": -13.76419548422294
+  },
+  "sides": {
+   "heuristic": {
+    "fights": 847,
+    "results": {
+     "win": 423,
+     "death": 398,
+     "lost": 26
+    },
+    "ticks": 120369,
+    "share": {
+     "close": 0.0443,
+     "eat": 0.0019,
+     "guard": 0.5615,
+     "melee": 0.3923,
+     "prepare": 0.0
+    }
+   },
+   "gate.bin@0.02": {
+    "fights": 847,
+    "results": {
+     "win": 403,
+     "lost": 27,
+     "death": 417
+    },
+    "ticks": 120368,
+    "share": {
+     "close": 0.0457,
+     "guard": 0.5606,
+     "melee": 0.3937,
+     "veto:close": 0.3877,
+     "veto:eat": 0.9996,
+     "veto:guard": 0.3693
+    }
+   }
+  }
+ },
+ "eval9": {
+  "modelEval": {
+   "modelWins": 437,
+   "modelLosses": 39,
+   "draws": 1,
+   "rate": 0.9180672268907563,
+   "ci95Low": 0.8899530663973866,
+   "ci95High": 0.9394873155953377,
+   "llr": 190.994336677815
+  },
+  "sides": {
+   "heuristic": {
+    "fights": 497,
+    "results": {
+     "death": 431,
+     "win": 39,
+     "lost": 27
+    },
+    "ticks": 130613,
+    "share": {
+     "close": 0.1001,
+     "eat": 0.4472,
+     "flee": 0.0264,
+     "guard": 0.0094,
+     "melee": 0.4086,
+     "prepare": 0.0083
+    }
+   },
+   "gate.bin@0.02": {
+    "fights": 497,
+    "results": {
+     "win": 436,
+     "lost": 23,
+     "death": 38
+    },
+    "ticks": 129981,
+    "share": {
+     "close": 0.0201,
+     "eat": 0.1471,
+     "flee": 0.0002,
+     "guard": 0.0095,
+     "melee": 0.8183,
+     "prepare": 0.0049,
+     "veto:close": 0.8214,
+     "veto:eat": 0.5773,
+     "veto:guard": 0.6579
+    }
+   }
+  }
+ }
+}

@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -249,6 +250,91 @@ public class HeadlessPvpTest {
         String line = learner.report().get(0);
         assertTrue("reported: " + line, line.contains(", 1 pairs,"));
         assertTrue("a death, not a draw: " + line, line.contains(" 0 draws"));
+    }
+
+    private static List<String> fightPackets(Object model) {
+        Fight f = new Fight(2.2);
+        if (model != null) f.bot.setCombatModel(model);
+        f.pvp("Foe");
+        f.tick(80);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        List<String> out = new ArrayList<>();
+        for (Packet<?> p : f.transport.sent) {
+            String d = baritone.utils.PacketLog.describe(p);
+            out.add(d != null ? d : p.getClass().getSimpleName());
+        }
+        return out;
+    }
+
+    /**
+     * Ostinato Phase 4: a model that allows every stage leaves the fight exactly as it is without one (the gate only
+     * skips; allowing is the heuristic). The same fight run twice without a model is the control: it must match too.
+     */
+    @Test
+    public void aModelThatAllowsEverythingChangesNothing() {
+        List<String> plain = fightPackets(null);
+        assertEquals("the control: the same fight twice", plain, fightPackets(null));
+        baritone.api.combat.ICombatModel allowAll = new baritone.api.combat.ICombatModel() {
+            public boolean allow(String stage, float[] features) { return true; }
+            public String name() { return "allow-all"; }
+        };
+        assertEquals(plain, fightPackets(allowAll));
+        // that the gate is reached at all: theMeleeSetupIsNeverGated
+    }
+
+    /**
+     * Ostinato Phase 4 (eval1-5): the melee setup is never put to the gate. It aims and sets the exchange up on a path
+     * that returns nothing, and a gate that vetoed it on every melee tick lost 70% of its fights at any threshold.
+     */
+    @Test
+    public void theMeleeSetupIsNeverGated() {
+        java.util.Set<String> asked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        baritone.api.combat.ICombatModel record = new baritone.api.combat.ICombatModel() {
+            public boolean allow(String stage, float[] features) { asked.add(stage); return true; }
+            public String name() { return "record"; }
+        };
+        fightPackets(record);
+        assertTrue("the gate was asked: " + asked, asked.contains("close"));
+        assertFalse("prepare is not a choice: " + asked, asked.contains("prepare"));
+        baritone.api.combat.ICombatModel vetoPrepare = new baritone.api.combat.ICombatModel() {
+            public boolean allow(String stage, float[] features) { return !stage.equals("prepare"); }
+            public String name() { return "veto-prepare"; }
+        };
+        assertEquals(fightPackets(null), fightPackets(vetoPrepare));
+    }
+
+    /** The dataset: a fight with pvpDataset on is one gzipped JSONL file with its manifest, tick rows and result. */
+    @Test
+    public void aFightIsWrittenToTheDataset() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("pvpdata");
+        String before = System.getProperty("ostinato.pvp.logdir");
+        System.setProperty("ostinato.pvp.logdir", dir.toString());
+        try {
+            Fight f = new Fight(2.2);
+            f.bot.botContext().settings().pvpDataset.value = true;
+            f.pvp("Foe");
+            f.tick(40);
+            BotContextScope.runWith(f.bot.botContext(), () -> f.driver.pvp("@stop"));
+            List<java.nio.file.Path> files;
+            try (var s = java.nio.file.Files.walk(dir)) {
+                files = s.filter(p -> p.toString().endsWith(".jsonl.gz")).toList();
+            }
+            assertEquals(files.toString(), 1, files.size());
+            List<String> lines = new ArrayList<>();
+            try (var r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(files.get(0)))))) {
+                for (String l; (l = r.readLine()) != null; ) lines.add(l);
+            }
+            assertTrue(lines.get(0), lines.get(0).startsWith("{\"kind\":\"manifest\"") && lines.get(0).contains(baritone.process.CombatFeatures.hash()));
+            assertTrue(lines.get(lines.size() - 1).startsWith("{\"kind\":\"result\""));
+            assertTrue("tick rows", lines.size() > 30);
+            assertTrue(lines.get(5), lines.get(5).contains("\"stage\":") && lines.get(5).contains("\"f\":["));
+            try (var s = java.nio.file.Files.walk(dir)) {
+                assertEquals(1, s.filter(p -> p.toString().endsWith(".manifest.json")).count());
+            }
+        } finally {
+            if (before == null) System.clearProperty("ostinato.pvp.logdir");
+            else System.setProperty("ostinato.pvp.logdir", before);
+        }
     }
 
     @Test

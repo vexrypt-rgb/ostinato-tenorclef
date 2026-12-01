@@ -120,6 +120,22 @@ final class ArenaRunner {
             for (JsonElement e : req.getAsJsonArray("worldRules")) rules.add(e.getAsString());
         }
         if (!rules.isEmpty()) admin.run(rules);
+        // Ostinato: "dataset": true writes every fight of these bots as a training record (pvpDataset)
+        if (req.has("dataset") && req.get("dataset").getAsBoolean()) {
+            for (HeadlessFleetController.ManagedBot b : fleet.listBots()) {
+                if (only.isEmpty() || only.contains(b.id()) || only.contains(b.bot().username())) b.context().settings().pvpDataset.value = true;
+            }
+        }
+        // Ostinato: "model": "path/gate.bin" evaluates a combat model, one side of every duel with it, one without
+        if (req.has("model")) {
+            try {
+                baritone.process.CombatGateModel gate = baritone.process.CombatGateModel.load(Path.of(req.get("model").getAsString()));
+                if (req.has("modelThreshold")) gate = gate.withThreshold(req.get("modelThreshold").getAsFloat());
+                arena.setEvalModel(gate);
+            } catch (java.io.IOException e) {
+                throw new IllegalArgumentException("model: " + e.getMessage());
+            }
+        }
         // Ostinato: "tune": {"dir": "...", "seed": 1, "maxOpen": 16, "deltaH2H": 0.16}: the fleet's shared spsa learner
         // (FleetSpsa); every bot in the arena tunes with it, duels are head-to-head pairs, autotune.txt and
         // autotune-history.jsonl go to dir.

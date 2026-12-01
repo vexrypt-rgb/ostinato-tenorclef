@@ -1,0 +1,5 @@
+epoch 30 loss 0.0025
+{"fights": {"train": 3861, "val": 1019, "holdout": 1146, "results_train": {"death": 1803, "lost": 147, "win": 1911}}, "rows": {"train": 65149, "val": 16631, "holdout": 7618}}
+train    rows   65149 accuracy 0.999 veto rate at 0.020: 0.0002
+val      rows   16631 accuracy 0.998 veto rate at 0.020: 0.0005
+holdout  rows    7618 accuracy 0.362 veto rate at 0.020: 0.6193
