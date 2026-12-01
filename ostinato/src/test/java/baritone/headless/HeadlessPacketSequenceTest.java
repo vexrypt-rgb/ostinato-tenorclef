@@ -193,6 +193,40 @@ public class HeadlessPacketSequenceTest {
         assertEquals(40, server.count(ServerboundClientTickEndPacket.class));
     }
 
+    /**
+     * Ostinato: with inboundOnTick (the runners' mode) play packets wait for the bot's next tick and are handled at its
+     * start, in arrival order, as vanilla's packet processor does: the teleport answer and the pong go out in that
+     * order, before that tick's ClientTickEnd. KeepAlive is still answered on receipt (vanilla answers it off-thread).
+     */
+    @Test
+    public void playPacketsAreHandledAtTheStartOfTheNextTick() {
+        bot.setInboundOnTick(true);
+        toPlay();
+        server.deliver(new ClientboundPlayerPositionPacket(1,
+                new PositionMoveRotation(new Vec3(0, 64, 0), Vec3.ZERO, 0, 0), Set.of()));
+        server.deliver(new ClientboundPingPacket(77));
+        server.deliver(new ClientboundKeepAlivePacket(5L));
+        server.deliver(new ClientboundChunkBatchFinishedPacket(1));
+        assertEquals("nothing handled before the tick", 0, server.count(ServerboundAcceptTeleportationPacket.class));
+        assertEquals(0, server.count(ServerboundPongPacket.class));
+        assertEquals("keep-alive answered at once", 1, server.count(ServerboundKeepAlivePacket.class));
+        assertEquals(3, bot.queuedInbound());
+
+        bot.tick();
+        assertEquals(0, bot.queuedInbound());
+        int accept = indexOf(ServerboundAcceptTeleportationPacket.class), pong = indexOf(ServerboundPongPacket.class),
+                end = indexOf(ServerboundClientTickEndPacket.class);
+        assertTrue("accept, pong, tick end: " + accept + " " + pong + " " + end, 0 <= accept && accept < pong && pong < end);
+        assertEquals(77, server.first(ServerboundPongPacket.class).getId());
+    }
+
+    private int indexOf(Class<?> type) {
+        for (int i = 0; i < server.sent.size(); i++) {
+            if (type.isInstance(server.sent.get(i))) return i;
+        }
+        return -1;
+    }
+
     @Test
     public void listenerProxyAnswersTheContractForAllThreePhases() {
         bot.start();

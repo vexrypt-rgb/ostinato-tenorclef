@@ -157,6 +157,7 @@ public final class HeadlessFleetController {
                     transport, host, port,
                     account.username(), account.uuid(),
                     registries, context, account.accessToken());
+            bot.setInboundOnTick(HeadlessBot.inboundOnTickDefault());
             return new SpawnedBot(bot, transport);
         };
     }

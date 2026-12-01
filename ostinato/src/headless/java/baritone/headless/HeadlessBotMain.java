@@ -91,6 +91,7 @@ public final class HeadlessBotMain {
         stdin.setDaemon(true);
         stdin.start();
         long startedAt = System.nanoTime();
+        bot.setInboundOnTick(HeadlessBot.inboundOnTickDefault());
         bot.start();
 
         AtomicInteger tickerErrors = new AtomicInteger();

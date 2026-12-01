@@ -1,0 +1,100 @@
+F1.log {'ticks': 6478, 'move_packets': 4554, 'server_teleports': 71, 'look_steps': 4009, 'attacks': 198} max_turn=31.95 attack_gap_min=11 median=16
+   no violations
+F10.log {'move_packets': 4457, 'ticks': 6477, 'server_teleports': 82, 'look_steps': 3810, 'attacks': 198} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F11.log {'move_packets': 3786, 'ticks': 6473, 'server_teleports': 65, 'look_steps': 3222, 'attacks': 197} max_turn=31.95 attack_gap_min=12 median=13
+   no violations
+F12.log {'move_packets': 4445, 'ticks': 6477, 'server_teleports': 80, 'look_steps': 3837, 'attacks': 207} max_turn=31.95 attack_gap_min=11 median=15
+   no violations
+F13.log {'move_packets': 4384, 'ticks': 6484, 'server_teleports': 87, 'look_steps': 3755, 'attacks': 217} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F14.log {'ticks': 6487, 'move_packets': 4434, 'server_teleports': 78, 'look_steps': 3892, 'attacks': 221} max_turn=31.95 attack_gap_min=11 median=15
+   no violations
+F15.log {'ticks': 6488, 'move_packets': 4409, 'server_teleports': 84, 'look_steps': 3802, 'attacks': 207} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F16.log {'move_packets': 4425, 'ticks': 6488, 'server_teleports': 81, 'look_steps': 3812, 'attacks': 223} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F17.log {'move_packets': 4412, 'ticks': 6488, 'server_teleports': 86, 'look_steps': 3835, 'attacks': 217} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F18.log {'ticks': 6494, 'move_packets': 4358, 'server_teleports': 82, 'look_steps': 3761, 'attacks': 227} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F19.log {'ticks': 6496, 'move_packets': 4437, 'server_teleports': 79, 'look_steps': 3817, 'attacks': 207} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F2.log {'ticks': 6497, 'move_packets': 4473, 'server_teleports': 76, 'look_steps': 3866, 'attacks': 222} max_turn=31.95 attack_gap_min=11 median=15
+   no violations
+F20.log {'ticks': 6498, 'move_packets': 2744, 'server_teleports': 48, 'look_steps': 2230, 'attacks': 119} max_turn=31.95 attack_gap_min=12 median=13
+   no violations
+F21.log {'ticks': 6500, 'move_packets': 4599, 'server_teleports': 71, 'look_steps': 4023, 'attacks': 197} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F22.log {'ticks': 6501, 'move_packets': 4452, 'server_teleports': 77, 'look_steps': 3887, 'attacks': 213} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F23.log {'move_packets': 4377, 'ticks': 6501, 'server_teleports': 85, 'look_steps': 3809, 'attacks': 220} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F24.log {'move_packets': 4630, 'ticks': 6496, 'server_teleports': 73, 'look_steps': 4050, 'attacks': 201} max_turn=31.95 attack_gap_min=11 median=15
+   no violations
+F25.log {'ticks': 6505, 'move_packets': 4416, 'server_teleports': 84, 'look_steps': 3857, 'attacks': 202} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F26.log {'ticks': 6507, 'move_packets': 4327, 'server_teleports': 91, 'look_steps': 3743, 'attacks': 212} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F27.log {'move_packets': 4353, 'ticks': 6501, 'server_teleports': 94, 'look_steps': 3765, 'attacks': 219} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F28.log {'move_packets': 4454, 'ticks': 6499, 'server_teleports': 81, 'look_steps': 3879, 'attacks': 220} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F29.log {'ticks': 6512, 'move_packets': 4301, 'server_teleports': 93, 'look_steps': 3692, 'attacks': 223} max_turn=31.95 attack_gap_min=11 median=12
+   no violations
+F3.log {'move_packets': 4436, 'ticks': 6503, 'server_teleports': 70, 'look_steps': 3845, 'attacks': 219} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F30.log {'ticks': 6515, 'move_packets': 4435, 'server_teleports': 83, 'look_steps': 3851, 'attacks': 212} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F31.log {'ticks': 6516, 'move_packets': 4353, 'server_teleports': 91, 'look_steps': 3729, 'attacks': 216} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F32.log {'move_packets': 4440, 'ticks': 6509, 'server_teleports': 88, 'look_steps': 3877, 'attacks': 220} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F33.log {'move_packets': 4503, 'ticks': 6510, 'server_teleports': 75, 'look_steps': 3899, 'attacks': 219} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F34.log {'ticks': 6521, 'move_packets': 4472, 'server_teleports': 82, 'look_steps': 3854, 'attacks': 201} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F35.log {'move_packets': 4496, 'ticks': 6514, 'server_teleports': 490, 'look_steps': 3646, 'attacks': 168} max_turn=31.95 attack_gap_min=11 median=15
+   no violations
+F36.log {'move_packets': 4601, 'ticks': 6512, 'server_teleports': 77, 'look_steps': 4052, 'attacks': 188} max_turn=31.95 attack_gap_min=11 median=16
+   no violations
+F37.log {'move_packets': 4396, 'ticks': 6517, 'server_teleports': 92, 'look_steps': 3804, 'attacks': 209} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F38.log {'move_packets': 4286, 'ticks': 6518, 'server_teleports': 104, 'look_steps': 3701, 'attacks': 226} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F39.log {'move_packets': 2791, 'ticks': 6520, 'server_teleports': 53, 'look_steps': 2325, 'attacks': 134} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F4.log {'move_packets': 4440, 'ticks': 6525, 'server_teleports': 78, 'look_steps': 3845, 'attacks': 212} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F40.log {'ticks': 6530, 'move_packets': 4521, 'server_teleports': 85, 'look_steps': 4029, 'attacks': 216} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F41.log {'move_packets': 4289, 'ticks': 6523, 'server_teleports': 96, 'look_steps': 3658, 'attacks': 232} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F42.log {'ticks': 6533, 'move_packets': 4349, 'server_teleports': 95, 'look_steps': 3780, 'attacks': 227} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F43.log {'move_packets': 4391, 'ticks': 6526, 'server_teleports': 90, 'look_steps': 3840, 'attacks': 222} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F44.log {'move_packets': 4259, 'ticks': 6525, 'server_teleports': 105, 'look_steps': 3679, 'attacks': 225} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F45.log {'ticks': 6538, 'move_packets': 4405, 'server_teleports': 87, 'look_steps': 3837, 'attacks': 224} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F46.log {'ticks': 6539, 'move_packets': 4444, 'server_teleports': 95, 'look_steps': 3827, 'attacks': 191} max_turn=31.95 attack_gap_min=11 median=12
+   no violations
+F47.log {'move_packets': 4373, 'ticks': 6533, 'server_teleports': 96, 'look_steps': 3820, 'attacks': 220} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F48.log {'move_packets': 4447, 'ticks': 6534, 'server_teleports': 89, 'look_steps': 3883, 'attacks': 193} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F49.log {'move_packets': 4428, 'ticks': 6535, 'server_teleports': 96, 'look_steps': 3840, 'attacks': 214} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F5.log {'ticks': 6545, 'move_packets': 4519, 'server_teleports': 69, 'look_steps': 4011, 'attacks': 227} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F50.log {'move_packets': 4466, 'ticks': 6544, 'server_teleports': 89, 'look_steps': 3887, 'attacks': 209} max_turn=31.95 attack_gap_min=11 median=14
+   no violations
+F6.log {'move_packets': 4452, 'ticks': 6540, 'server_teleports': 73, 'look_steps': 3805, 'attacks': 218} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F7.log {'ticks': 6550, 'move_packets': 4370, 'server_teleports': 122, 'look_steps': 3780, 'attacks': 212} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F8.log {'ticks': 6551, 'move_packets': 4323, 'server_teleports': 90, 'look_steps': 3764, 'attacks': 220} max_turn=31.95 attack_gap_min=11 median=13
+   no violations
+F9.log {'move_packets': 4397, 'ticks': 6550, 'server_teleports': 75, 'look_steps': 3811, 'attacks': 226} max_turn=31.95 attack_gap_min=11 median=13
+   no violations

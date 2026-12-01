@@ -212,6 +212,11 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile int chunkRadius = -1;
     private volatile boolean loadedSent;
     private final AtomicInteger deaths = new AtomicInteger();
+    /** Ostinato: play packets received on the network thread, handled at the start of the next tick. */
+    private final ConcurrentLinkedQueue<Object> inbound = new ConcurrentLinkedQueue<>();
+    private volatile boolean inboundOnTick;
+    /** Ostinato: the thread handling queued packets right now (a ping it answers goes out at once, in order), or null. */
+    private volatile Thread drainingInbound;
     private volatile boolean spawnKnown;
     private final AtomicInteger movementSuppressedUntilTick = new AtomicInteger(-1);
     /** Ostinato: a Login packet gave the client a level (vanilla ticks it, and sends ClientTickEnd, from then on). */
@@ -349,6 +354,35 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             return;
         }
         packetsIn.incrementAndGet();
+        // Ostinato: vanilla handles play packets on its main thread (PacketUtils.ensureRunningOnSameThread queues them for
+        // the packet processor, drained at the start of the frame), except KeepAlive and Disconnect, answered on the
+        // network thread. Handled here on the network thread instead, a packet could land in the middle of the bot's
+        // tick: a teleport applied between a tick's look and its move packet (a 179 degree flick), a respawn request
+        // between an Attack and its Punch, a position from the previous pad sent after an arena teleport.
+        if (inboundOnTick && state == State.PLAY
+                && !(packet instanceof ClientboundKeepAlivePacket) && !(packet instanceof ClientboundDisconnectPacket)) {
+            inbound.add(packet);
+            return;
+        }
+        handleInbound(packet);
+    }
+
+    /** Ostinato: queue play packets for the tick thread, as vanilla does (off by default: tests drive dispatch directly). */
+    public void setInboundOnTick(boolean onTick) {
+        this.inboundOnTick = onTick;
+    }
+
+    /** The runners' default: on, unless {@code -Dostinato.headless.inboundOnTick=false}. */
+    static boolean inboundOnTickDefault() {
+        return !"false".equalsIgnoreCase(System.getProperty("ostinato.headless.inboundOnTick", "true"));
+    }
+
+    /** Play packets waiting for the next tick (inboundOnTick). */
+    int queuedInbound() {
+        return inbound.size();
+    }
+
+    private void handleInbound(Object packet) {
         if (baritone.utils.PacketLog.ON) {
             baritone.utils.PacketLog.inbound((net.minecraft.network.protocol.Packet<?>) packet);
         }
@@ -851,7 +885,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         // lets the tick thread start UseItemOn while this pong is still unsent,
         // which is the same Post window.
         synchronized (pongLock) {
-            if (deferPongs) {
+            if (deferPongs && drainingInbound != Thread.currentThread()) {
                 deferredPongs.add(id);
                 return;
             }
@@ -877,6 +911,16 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         HeadlessPacketLog log = packetLog;
         if (log != null) {
             log.tick((int) n);
+        }
+        // Ostinato: Minecraft.runTick: packetProcessor.processQueuedPackets(), then the tick.
+        Object queued;
+        drainingInbound = Thread.currentThread();
+        try {
+            while ((queued = inbound.poll()) != null) {
+                handleInbound(queued);
+            }
+        } finally {
+            drainingInbound = null;
         }
         transport.tick();
         entities.tick(); // Ostinato: remote entities, when the fight mirror is on

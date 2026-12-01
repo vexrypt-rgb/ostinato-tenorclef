@@ -569,7 +569,15 @@ Not changed, noted: the bot asks to respawn as soon as it dies (a player clickin
 
 ## 13. Open decisions
 
-1. **Inbound packets on the bot's tick thread (vanilla's model).** Today the headless bot handles play packets on the network thread and
+1. **Inbound packets on the bot's tick thread (vanilla's model).** *Decided: done (you left it to me).* Play packets are queued on receipt
+   and handled at the start of the bot's next tick, in arrival order, as vanilla's packet processor does; KeepAlive and Disconnect are
+   still answered on the network thread (vanilla answers them off the main thread); login and configuration are unchanged. Pings handled
+   in the drain are answered at once, in order. Both runners turn it on (`-Dostinato.headless.inboundOnTick=false` turns it off); unit
+   tests that drive dispatch directly keep the immediate mode. Result: the 50-bot arena (`phase2/tp50c`, 5 minutes, 1,337 matches)
+   has no packet-rule violation in any of the 50 bots (10 of 50 before) and no server movement warning (1 before); 40 logins
+   (`phase2/logins-ontick`): 0 corrections in the 36 on a warm server, 3 in the first 4 just after a server start, all the server's
+   accept-as-move race (the accept answered on the bot's next tick, as vanilla would, still lands before that cold server's first
+   connection tick). `HeadlessPacketSequenceTest.playPacketsAreHandledAtTheStartOfTheNextTick`. Original note: Today the headless bot handles play packets on the network thread and
    answers pings and teleports there. Vanilla queues them for its main thread. Evidence for the change: the 1-in-20 login correction
    above, and in the 50-bot arena (14.1) look flicks after respawn teleports, a respawn request between an Attack and its Punch, and
    positions from the previous pad after arena teleports, all orders vanilla cannot produce. Risk: it touches the ping/pong ordering that earlier Grim TransactionOrder and Post fixes were built on, so it needs its own
