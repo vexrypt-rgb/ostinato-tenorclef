@@ -21,7 +21,8 @@ import baritone.api.process.PathingCommandType;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import baritone.utils.BaritoneProcessHelper;
+import baritone.api.IBaritone;
+import baritone.api.context.BotContextScope;
 import baritone.spectate.GearReader; // Ostinato: spectator kit detection
 import baritone.spectate.SpectatePriors; // Ostinato
 import static baritone.process.CombatInventory.*;
@@ -58,7 +59,9 @@ import java.util.function.Predicate;
  * axe against a raised shield, shield against drawn bows and incoming arrows, a bow at range,
  * golden apples and a totem in the offhand when low.
  */
-public final class PvpProcess extends BaritoneProcessHelper implements baritone.api.process.IPvpProcess { // Ostinato: typed API
+// Ostinato: HostedProcess, not BaritoneProcessHelper: that takes the concrete client Baritone and implements Helper,
+// whose static Minecraft.getInstance() is no business of a headless bot. PvP needs neither.
+public final class PvpProcess extends baritone.utils.HostedProcess implements baritone.api.process.IPvpProcess { // Ostinato: typed API
 
     private static final double CHASE = 48;
 
@@ -90,13 +93,13 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
     public int attacks, crits, sprintHits, axeHits, blocks, gapples;
     public float damageTaken;
 
-    public PvpProcess(Baritone baritone) {
+    public PvpProcess(IBaritone baritone) {
         super(baritone);
         recall();
         swing.advice = scherzo.jab(); // Ostinato (Scherzo): audited unless off, advised only when live
         movement.predictive = new baritone.scherzo.ManeuverAdvice(scherzo);
         bombard = new baritone.bombard.Bombard(baritone); // Ostinato (Bombard): off unless -Dostinato.bombard says otherwise
-        baritone.getGameEventHandler().registerEventListener(bombard);
+        if (baritone.getGameEventHandler() != null) baritone.getGameEventHandler().registerEventListener(bombard); // a headless host has no event bus
         bombardHands = new CombatBombard(baritone, bombard, scherzo, inv, new CombatBombard.Hands() {
             public boolean select(Player me, int slot) { return PvpProcess.this.select(me, slot); }
             public void look(Vec3 point) { PvpProcess.this.look(point); }
@@ -647,7 +650,12 @@ public final class PvpProcess extends BaritoneProcessHelper implements baritone.
         public void abortCharge() { spears.abortCharge(); }
     });
     /** Where the autotune keeps what it has learned from one session to the next. */
-    private final Path tunerFile = baritone.getDirectory().resolve("autotune.txt");
+    private final Path tunerFile = stateDir(baritone).resolve("autotune.txt");
+
+    /** Where the client keeps its Baritone files; a headless bot's own config directory. */
+    private static Path stateDir(IBaritone host) {
+        return host instanceof Baritone b ? b.getDirectory() : BotContextScope.requireCurrent().configDir();
+    }
     private long rememberedAt;
     private boolean rememberFailed;
     /** Moves the policy's tuned numbers between windows while {@code pvpAutotune} is on. Off, it is never asked. */

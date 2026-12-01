@@ -1,6 +1,6 @@
 package baritone.process;
 
-import baritone.Baritone;
+import baritone.api.IBaritone;
 import baritone.api.bombard.BombardPermit.Primitive;
 import baritone.api.physics.*;
 import baritone.bombard.*;
@@ -24,7 +24,7 @@ final class CombatBombard {
         boolean select(Player me, int slot);
         void look(Vec3 point);
     }
-    private final Baritone baritone;
+    private final IBaritone baritone;
     private final Bombard observer;
     private final Scherzo scherzo;
     private final CombatInventory inventory;
@@ -37,7 +37,7 @@ final class CombatBombard {
     private long lastTick = Long.MIN_VALUE, nextEvaluation;
     private Object world, player, foe;
 
-    CombatBombard(Baritone baritone, Bombard observer, Scherzo scherzo, CombatInventory inventory,
+    CombatBombard(IBaritone baritone, Bombard observer, Scherzo scherzo, CombatInventory inventory,
                   Hands hands, Consumer<String> note) {
         this.baritone = baritone;
         this.observer = observer;
@@ -48,9 +48,17 @@ final class CombatBombard {
         rod = new CombatBombardRod(baritone, observer, scherzo, inventory, hands, note);
     }
 
+    /** Whether Grace Note holds the controls; a host without one never does. */
+    private boolean graceHolds() {
+        var grace = baritone.getGraceNote();
+        return grace != null && grace.holdsControl();
+    }
+
     /** Returns true only when these hands own this tick; every rejected candidate falls back to normal combat. */
     boolean tick(Player me, LivingEntity target) {
-        baritone.getPredictivePhysics().warmUp(); // Ostinato: once per JVM (background); later calls are one read
+        IPredictivePhysics engine = baritone.getPredictivePhysics();
+        if (engine == null) return false; // Ostinato: a host without the physics engine (a headless bot) has no TNT layer
+        engine.warmUp(); // Ostinato: once per JVM (background); later calls are one read
         long now = me.level().getGameTime();
         if (world != me.level() || now < lastTick) { nextEvaluation = now; lastTnt = -1; }
         // Ostinato: a one-tick gap (client tick without a combat pass, or a server time resync) used to drop a hooked rod as
@@ -59,7 +67,7 @@ final class CombatBombard {
         else if (lastTick != now - 1) { if (now - lastTick > 12 || now < lastTick) rod.drop("TICK_GAP"); cancelSpear(); } // Ostinato: 3+ tick client stalls seen live; castAt timeout (12) bounds the rod
         world = me.level(); player = me; foe = target; lastTick = now;
         if (rod.tick(me, target)) return true;
-        if (baritone.getGraceNote().holdsControl() || !observer.may(Primitive.SPEAR)) {
+        if (graceHolds() || !observer.may(Primitive.SPEAR)) {
             cancelSpear();
             return false;
         }

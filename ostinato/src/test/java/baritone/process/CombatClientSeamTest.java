@@ -23,7 +23,7 @@ import static org.junit.Assert.assertTrue;
 public class CombatClientSeamTest {
 
     private static final Path DIR = Paths.get("src/main/java/baritone/process");
-    private static final String[] BANNED = {"net.minecraft.client", ".minecraft()", "ControlInput", "KeyMapping"};
+    private static final String[] BANNED = {"net.minecraft.client", ".minecraft()", "ControlInput", "KeyMapping", "BaritoneProcessHelper"};
 
     @Test
     public void pvpModulesTouchNoClientType() throws IOException {

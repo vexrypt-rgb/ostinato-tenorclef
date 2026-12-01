@@ -3,7 +3,7 @@
  */
 package baritone.bombard;
 
-import baritone.Baritone;
+import baritone.api.IBaritone;
 import baritone.api.bombard.BombardPermit;
 import baritone.api.event.events.PacketEvent;
 import baritone.api.event.events.BlockChangeEvent;
@@ -57,7 +57,7 @@ public final class Bombard implements AbstractGameEventListener {
 
     private record Boom(double x, double y, double z, float radius, int blocks, boolean hitUs) {}
 
-    private final Baritone baritone;
+    private final IBaritone baritone;
     private final Mode mode;
     private TntMechanics.Support support;
     private volatile BombardPermit permit = BombardPermit.DENY;
@@ -76,11 +76,11 @@ public final class Bombard implements AbstractGameEventListener {
     /** Written only on the network thread. */
     private volatile long droppedBooms;
 
-    public Bombard(Baritone baritone) {
+    public Bombard(IBaritone baritone) {
         this(baritone, parse(System.getProperty("ostinato.bombard", "off")));
     }
 
-    public Bombard(Baritone baritone, Mode mode) {
+    public Bombard(IBaritone baritone, Mode mode) {
         this.baritone = baritone;
         this.mode = mode;
     }

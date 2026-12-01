@@ -54,6 +54,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private final HeadlessLookBehavior look;
     private final HeadlessBaritone host;
     private final HeadlessCombat combat;
+    /** Ostinato: PvpProcess on this bot (the client's own process), and its hands. */
+    private final HeadlessPvp pvp;
     private final HeadlessCraft craft;
     private volatile BlockPos mining;
     private int miningTicks;
@@ -75,6 +77,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private Set<BlockPos> pendingPlaceWant;
     // Ostinato: last-sent body, set in sync() before tickUse. Place uses this AABB.
     private HeadlessMovement movement;
+    /** The sim's y at the previous sync, for the fall distance. */
+    private double lastSyncY = Double.NaN;
     // Ostinato: one UseItemOn per dest until the prediction is rejected or the movement advances.
     private BlockPos sentPlaceDest;
     // Ostinato: the click is chosen before physics and sent after it, so UseItemOn
@@ -103,6 +107,10 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             ctx.setBaritone(host);
         }
         combat = new HeadlessCombat(bot, player, controller, host, bot.entities());
+        HeadlessCombatInput combatInput = new HeadlessCombatInput(bot, player, level, controller, input);
+        context.setCombat(combatInput, new HeadlessCombatWorld(bot));
+        pvp = new HeadlessPvp(bot, host, combatInput);
+        host.setPvpProcess(pvp::process);
         craft = new HeadlessCraft(bot, player, controller, host, this);
     }
 
@@ -243,6 +251,29 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         return new BotFeed.Route(state, goal == null ? "" : goal.toString(), goalPos, dist, posIdx, len, nodes);
     }
 
+    /**
+     * Ostinato: {@code #pvp}. The client's own PvpProcess on this bot: {@code name} fights that player, "@players" every
+     * other player in range, "@hostiles" mobs, "@stop" ends it. The fight mirror (remote entities interpolated and
+     * ticked, own timers) is on for as long as a fight runs.
+     */
+    void pvp(String name) {
+        cancel();
+        if ("@stop".equals(name)) {
+            bot.entities().setMirror(false);
+            return;
+        }
+        bot.entities().setMirror(true);
+        if ("@hostiles".equals(name)) {
+            pvp.startHostiles();
+        } else {
+            pvp.start("@players".equals(name) ? null : name);
+        }
+    }
+
+    HeadlessPvp pvpGlue() {
+        return pvp;
+    }
+
     // Ostinato: fight matching monsters (or a type like "zombie") until none remain.
     void kill(String typeFilter) {
         cancel();
@@ -335,6 +366,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     void cancel() {
         craft.cancel();
         combat.cancel();
+        pvp.cancel();
         mining = null;
         miningStatus = "idle";
         placing = null;
@@ -355,6 +387,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     /** Stop pathing, mining, placing and combat, but leave a running craft/smelt/chest task. */
     private void cancelMovement() {
         combat.cancel();
+        pvp.cancel();
         mining = null;
         miningStatus = "idle";
         placing = null;
@@ -444,16 +477,23 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         }
         controller.tickPendingPlace();
         bot.applyAttributeUpdates(player);
-        // Ostinato: Player is never ticked, so the vanilla attack-strength ticker must advance here.
-        player.tickAttackStrength();
+        // Ostinato: Player is never ticked, so the vanilla attack-strength ticker must advance here. During a fight the
+        // self tick (HeadlessSelfMirror.tick, which runs the vanilla Player.tick) advances it, once: not both.
+        boolean pvpOn = pvp.active();
+        if (!pvpOn) {
+            player.tickAttackStrength();
+        }
         if (combat.active()) {
             combat.tick();
+        }
+        if (pvpOn) {
+            pvpTick(movement);
         }
         if (craft.active()) {
             craft.tick();
         }
         boolean owns = host.getPathingBehavior().isPathing() || mining != null || placing != null
-                || combat.active() || craft.active();
+                || combat.active() || pvpOn || craft.active();
         if (!owns) {
             Rotation desiredLook = new Rotation(player.getYRot(), player.getXRot());
             boolean lookUpdated = look.consumeUpdated();
@@ -519,7 +559,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             }
             if (mining != null) tickMining();
             else if (placing != null) tickPlaceCommand();
-            else if (combat.active() || craft.active()) {
+            else if (combat.active() || pvpOn || craft.active()) {
                 // Look is already on the player; do not left-click blocks during combat or container use.
             } else {
                 tickAttack();
@@ -538,7 +578,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 look.restoreRawPose(desiredLook.getYaw(), desiredLook.getPitch());
             }
             holdSneakIfHanging(movement);
-            String why = placing != null ? "place" : craft.active() ? "craft" : combat.active() ? "combat" : "pathing";
+            String why = placing != null ? "place" : craft.active() ? "craft" : combat.active() ? "combat" : pvpOn ? "pvp" : "pathing";
             return new HeadlessMovement.Step(1, desiredLook.getYaw(), desiredLook.getPitch(),
                     key(Input.MOVE_FORWARD) - key(Input.MOVE_BACK), key(Input.MOVE_LEFT) - key(Input.MOVE_RIGHT),
                     down(Input.SPRINT), down(Input.JUMP), down(Input.SNEAK), why);
@@ -1008,6 +1048,58 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         System.out.println("[HeadlessMine] " + result);
     }
 
+    /**
+     * Ostinato: one tick of the fight. The crosshair is picked from the look already on the wire, the process decides
+     * (its look, its keys), and the tick's actions go out BEFORE the movement packet against that same sent look, the
+     * order vanilla's handleKeybinds has and the real client bot's ControlInput keeps; the new look is put back after.
+     */
+    private void pvpTick(HeadlessMovement movement) {
+        try {
+            pvpTickBody(movement);
+        } catch (RuntimeException e) {
+            // a fault in the fight must not take the bot's tick (and its movement packet) with it
+            pvpError = e.toString();
+            System.err.println("[HeadlessPvp] cancelled after fight error: " + e);
+            e.printStackTrace(System.err);
+            pvp.cancel();
+            input.clearAllKeys();
+        }
+    }
+
+    /** The last fault that ended a fight, or null. */
+    String pvpError() {
+        return pvpError;
+    }
+
+    private volatile String pvpError;
+
+    private void pvpTickBody(HeadlessMovement movement) {
+        float sentYaw = movement.lastSentYaw(), sentPitch = movement.lastSentPitch();
+        if (Float.isNaN(sentYaw)) {
+            sentYaw = player.getYRot();
+            sentPitch = player.getXRot();
+        }
+        HeadlessSelfMirror.tick(player);
+        pvp.tick(sentYaw, sentPitch);
+        Rotation desired = new Rotation(player.getYRot(), player.getXRot());
+        boolean restored = false;
+        if (!movement.lookMatchesLastSent(desired.getYaw(), desired.getPitch()) && !Float.isNaN(movement.lastSentYaw())) {
+            look.restoreRawPose(movement.lastSentYaw(), movement.lastSentPitch());
+            restored = true;
+        }
+        Vec3 before = player.getDeltaMovement();
+        pvp.flush();
+        if (restored) {
+            look.restoreRawPose(desired.getYaw(), desired.getPitch());
+        }
+        // Player.attack on a knockback hit scales the attacker's own velocity by (0.6, 1, 0.6) and stops its sprint (the
+        // sprint stop is carried below with the pathing flow). The sim owns the velocity, so hand it the new one.
+        Vec3 after = player.getDeltaMovement();
+        if (!after.equals(before)) {
+            movement.applyVelocity(after);
+        }
+    }
+
     private boolean down(Input key) { return input.isInputForcedDown(key); }
     private int key(Input key) { return down(key) ? 1 : 0; }
 
@@ -1024,6 +1116,16 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         player.horizontalCollision = sim.collidedH;
         player.setYRot(movement.yaw());
         player.setXRot(movement.pitch());
+        // Ostinato: the client's Entity.checkFallDamage keeps fallDistance: zero on the ground or in water, otherwise the
+        // downward travel so far. Nothing moves this body through entity physics, so it is kept here from the sim. The
+        // crit chain (CombatMelee: fallDistance > 0) and the mace smash read it.
+        double dy = Double.isNaN(lastSyncY) ? 0.0 : sim.y - lastSyncY;
+        if (sim.onGround || sim.inWater()) {
+            player.fallDistance = 0;
+        } else if (dy < 0) {
+            player.fallDistance += (float) -dy;
+        }
+        lastSyncY = sim.y;
         player.setSprinting(sim.sprinting);
         player.setSwimming(sim.swimming);
         player.setShiftKeyDown(movement.shift());
@@ -1047,6 +1149,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 + " placeAcked=" + controller.lastPlaceAcked()
                 + " placeFailed=" + controller.lastPlaceFailed()
                 + " combat=" + combat.status() + " combatHits=" + combat.hits()
+                + " pvp=" + pvp.status()
                 + " craft=" + craft.status();
     }
 

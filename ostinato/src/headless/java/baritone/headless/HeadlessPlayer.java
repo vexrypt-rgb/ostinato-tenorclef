@@ -31,9 +31,30 @@ public final class HeadlessPlayer extends Player {
         this.gameType = gameType;
     }
 
+    /** Player.closeContainer is protected; LocalPlayer widens it, and so does this: the menu goes back to the inventory menu. */
+    public void closeContainerLocal() {
+        closeContainer();
+    }
+
     /** Ostinato: the entity is never ticked, so the attack-strength ticker must be advanced by the bot. */
     public void tickAttackStrength() {
         this.attackStrengthTicker++;
+    }
+
+    /**
+     * Ostinato: applies entity data the server sent about this player (absorption, the use-item flags, ...) except the
+     * shared flags (sprinting, sneaking, swimming bits) and the pose, which PlayerSim owns and sync() writes each tick.
+     */
+    public void applyServerData(java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> values) {
+        java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> keep = new java.util.ArrayList<>(values.size());
+        for (var v : values) {
+            if (v.id() != DATA_SHARED_FLAGS_ID.id() && v.id() != DATA_POSE.id()) {
+                keep.add(v);
+            }
+        }
+        if (!keep.isEmpty()) {
+            getEntityData().assignValues(keep);
+        }
     }
 
     // Ostinato: the entity is never ticked, so vanilla dimensions/eyeHeight stay at the

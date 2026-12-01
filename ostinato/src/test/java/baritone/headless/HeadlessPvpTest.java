@@ -1,0 +1,252 @@
+/*
+ * Ostinato: PvpProcess, the client's own, running on a headless bot end to end: a recording transport, a flat world, the
+ * live driver on a HeadlessMovement, a mirrored foe, and "pvp Foe" as a command. What goes out is read from the packets.
+ */
+package baritone.headless;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import baritone.api.context.BotContextScope;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class HeadlessPvpTest {
+
+    private static net.minecraft.core.RegistryAccess.Frozen access;
+
+    @BeforeClass
+    public static void bootstrap() throws java.io.IOException {
+        System.setProperty("ostinato.pvp.logdir", java.nio.file.Files.createTempDirectory("headless-pvp-test").toString());
+        HeadlessRuntime.ensureBootstrapped();
+        access = fullAccess();
+        if (!Items.DIRT.builtInRegistryHolder().areComponentsBound()) {
+            HeadlessRegistries.bindDefaultComponents(access);
+        }
+    }
+
+    /** What a live bot has after configuration: the static registries plus the datapack's (enchantments, damage types, ...). */
+    private static net.minecraft.core.RegistryAccess.Frozen fullAccess() {
+        try (VanillaDatapackResourceManager datapack = VanillaDatapackResourceManager.fromClasspath()) {
+            var layered = net.minecraft.server.RegistryLayer.createRegistryAccess();
+            var loading = layered.getAccessForLoading(net.minecraft.server.RegistryLayer.RELOADABLE);
+            var staticTags = net.minecraft.tags.TagLoader.loadTagsForExistingRegistries(datapack, loading);
+            var lookups = net.minecraft.tags.TagLoader.buildUpdatedLookups(loading, staticTags);
+            var reloadable = net.minecraft.resources.RegistryDataLoader.load(
+                    datapack, lookups, net.minecraft.resources.RegistryDataLoader.SYNCHRONIZED_REGISTRIES, Runnable::run).join();
+            staticTags.forEach(net.minecraft.core.Registry.PendingTags::apply);
+            return layered.replaceFrom(net.minecraft.server.RegistryLayer.RELOADABLE, reloadable).compositeAccess();
+        }
+    }
+
+    private static final class Fight {
+        final RecordingTransport transport = new RecordingTransport();
+        final HeadlessBot bot;
+        final HeadlessPlayer me;
+        final HeadlessLiveDriver driver;
+        final HeadlessMovement movement;
+        final UUID foeUuid = UUID.randomUUID();
+
+        Fight(double foeZ) {
+            bot = new HeadlessBot(transport, "127.0.0.1", 25570, "Me", UUID.randomUUID(), access);
+            HeadlessChunkStore store = bot.chunks();
+            store.setDimension(-64, 384);
+            for (int cx = -3; cx <= 3; cx++) {
+                for (int cz = -3; cz <= 3; cz++) {
+                    store.createEmptyChunk(cx, cz);
+                }
+            }
+            for (int x = -40; x <= 40; x++) {
+                for (int z = -40; z <= 40; z++) {
+                    store.setBlockState(new BlockPos(x, -61, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            HeadlessLevel level = HeadlessLevel.create(store, access);
+            level.bindEntityTracker(bot.entities());
+            me = new HeadlessPlayer(level, new GameProfile(UUID.randomUUID(), "Me"));
+            me.setId(1);
+            me.setPos(0.5, -60.0, 0.5);
+            me.getInventory().setItem(0, new ItemStack(Items.DIAMOND_SWORD));
+            me.getInventory().setSelectedSlot(0);
+            HeadlessLiveDriver[] made = new HeadlessLiveDriver[1];
+            BotContextScope.runWith(bot.botContext(), () -> made[0] = new HeadlessLiveDriver(bot, me, level));
+            driver = made[0];
+            movement = new HeadlessMovement(new HeadlessBlockStateInterface(store), List.of());
+            movement.setDriver(driver);
+            movement.rotation(0f, 0f);
+            movement.start(0.5, -60.0, 0.5, true);
+            bot.tabList().apply(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
+                            ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE),
+                    List.of(new ClientboundPlayerInfoUpdatePacket.Entry(foeUuid, new GameProfile(foeUuid, "Foe"), true, 12,
+                            GameType.SURVIVAL, null, true, 0, null)));
+            bot.entities().handle(new ClientboundAddEntityPacket(7, foeUuid, 0.5, -60.0, foeZ, 0f, 0f,
+                    EntityTypes.PLAYER, 0, Vec3.ZERO, 0.0), 1);
+        }
+
+        void pvp(String name) {
+            BotContextScope.runWith(bot.botContext(), () -> driver.pvp(name));
+        }
+
+        void tick(int n) {
+            for (int i = 0; i < n; i++) {
+                BotContextScope.runWith(bot.botContext(), () -> movement.tick(bot));
+            }
+        }
+    }
+
+    @Test
+    public void pvpFoeRunsTheClientsProcessAndSwingsAtAFoeInReach() {
+        Fight f = new Fight(2.2);
+        f.pvp("Foe");
+        assertTrue("the fight is on", f.driver.pvpGlue().active());
+        f.tick(80);
+        assertNull("no fault in the fight: " + f.driver.pvpError(), f.driver.pvpError());
+        List<Packet<?>> sent = f.transport.sent;
+        List<Integer> attackAt = new ArrayList<>();
+        int tick = 0;
+        for (Packet<?> p : sent) {
+            if (p instanceof ServerboundClientTickEndPacket) {
+                tick++;
+            }
+            if (p instanceof ServerboundAttackPacket a) {
+                assertEquals("the attack names the foe", 7, a.entityId());
+                attackAt.add(tick);
+            }
+        }
+        System.out.println("PVPTEST attacks=" + attackAt + " status=" + f.driver.pvpGlue().status()
+                + " input: attacks=" + f.driver.pvpGlue().input().attacks + " misses=" + f.driver.pvpGlue().input().misses);
+        assertTrue("it attacked the foe at least once in 80 ticks", attackAt.size() >= 1);
+        for (int i = 1; i < attackAt.size(); i++) {
+            assertTrue("the real charge spaces the swings: " + attackAt, attackAt.get(i) - attackAt.get(i - 1) >= 4);
+        }
+    }
+
+    @Test
+    public void theCritChainRunsBecauseTheBodyKnowsItsFallDistance() {
+        // CombatMelee only crits when fallDistance > 0 while falling. Nothing moves the headless body through entity
+        // physics, so the live driver keeps fallDistance from the sim; without it the process jumped and never swung.
+        Fight f = new Fight(2.2);
+        f.pvp("Foe");
+        f.tick(60);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        var stats = f.driver.pvpGlue().process().getStats();
+        assertTrue("it attacked: " + stats, stats.attacks >= 1);
+        assertTrue("and the attacks were crits from the air: " + stats, stats.crits >= 1);
+    }
+
+    @Test
+    public void everyAttackIsFollowedByAPunchAndPrecedesThatTicksMovePacket() {
+        Fight f = new Fight(1.8);
+        f.pvp("Foe");
+        f.tick(60);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        List<Packet<?>> sent = f.transport.sent;
+        int attacks = 0;
+        for (int i = 0; i < sent.size(); i++) {
+            if (!(sent.get(i) instanceof ServerboundAttackPacket)) {
+                continue;
+            }
+            attacks++;
+            assertTrue("Attack is followed by Punch", i + 1 < sent.size() && sent.get(i + 1) instanceof ServerboundPunchPacket);
+            // vanilla runs the keybinds before the player's own tick: no movement packet of this tick precedes the attack
+            for (int j = i - 1; j >= 0; j--) {
+                if (sent.get(j) instanceof ServerboundClientTickEndPacket) {
+                    break;
+                }
+                assertTrue("no move packet of this tick before the attack, found " + sent.get(j).getClass().getSimpleName(),
+                        !(sent.get(j) instanceof ServerboundMovePlayerPacket));
+            }
+        }
+        assertTrue("there was an attack to check", attacks >= 1);
+    }
+
+    @Test
+    public void everyLookStepIsOnTheMouseGridAndUnderTheSlewCap() {
+        Fight f = new Fight(6.0);
+        f.pvp("Foe");
+        f.tick(60);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        float gcd = VanillaRotationMath.gcdStep(0.5);
+        float lastYaw = 0f, lastPitch = 0f;
+        int rotations = 0;
+        for (Packet<?> p : f.transport.sent) {
+            if (p instanceof ServerboundMovePlayerPacket m && m.hasRotation()) {
+                float dy = net.minecraft.util.Mth.wrapDegrees(m.getYRot(0f) - lastYaw), dp = m.getXRot(0f) - lastPitch;
+                assertTrue("yaw step " + dy + " is on the grid", VanillaRotationMath.isQuantizedDelta(dy, 0.5, 1e-3f));
+                assertTrue("pitch step " + dp + " is on the grid", VanillaRotationMath.isQuantizedDelta(dp, 0.5, 1e-3f));
+                assertTrue("yaw step " + dy + " is under the cap", Math.abs(dy) <= VanillaRotationMath.MAX_YAW_PER_TICK + gcd);
+                lastYaw = m.getYRot(0f);
+                lastPitch = m.getXRot(0f);
+                rotations++;
+            }
+        }
+        assertTrue("it turned toward the foe", rotations >= 1);
+    }
+
+
+    @Test
+    public void anIdleBotCarriesNoFightStack() {
+        // 50 to 100 bots idle most of their life: none of the PvpProcess object graph should exist until a fight starts
+        Fight f = new Fight(2.2);
+        f.tick(10);
+        assertTrue("no process built by ticking", !f.driver.pvpGlue().processBuilt());
+        f.pvp("Foe");
+        assertTrue("built by the first fight", f.driver.pvpGlue().processBuilt());
+    }
+
+    private static final class RecordingTransport implements HeadlessTransport {
+        final List<Packet<?>> sent = new ArrayList<>();
+
+        @Override
+        public void initiate(String host, int port, net.minecraft.network.protocol.login.ClientLoginPacketListener loginListener) {
+        }
+
+        @Override
+        public void send(Packet<?> packet) {
+            sent.add(packet);
+        }
+
+        @Override
+        public void setupInbound(net.minecraft.network.ProtocolInfo<?> info, net.minecraft.network.PacketListener listener) {
+        }
+
+        @Override
+        public void setupOutbound(net.minecraft.network.ProtocolInfo<?> info) {
+        }
+
+        @Override
+        public void setupCompression(int threshold, boolean rejectBadPackets) {
+        }
+
+        @Override
+        public void tick() {
+        }
+
+        @Override
+        public boolean isConnected() {
+            return true;
+        }
+    }
+}

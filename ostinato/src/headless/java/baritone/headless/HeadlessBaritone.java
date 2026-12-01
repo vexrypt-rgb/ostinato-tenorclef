@@ -80,6 +80,7 @@ public final class HeadlessBaritone implements IPathingHost {
     private final IFollowProcess followProcess;
     private final IWorldQueries worldQueries;
     private volatile ISwarm swarm;
+    private volatile java.util.function.Supplier<IPvpProcess> pvpProcess;
 
     private CalculationContext context;
 
@@ -374,7 +375,13 @@ public final class HeadlessBaritone implements IPathingHost {
 
     @Override
     public IPvpProcess getPvpProcess() {
-        return null;
+        java.util.function.Supplier<IPvpProcess> s = pvpProcess;
+        return s == null ? null : s.get();
+    }
+
+    /** Ostinato: where the bot's PvpProcess (the client's own) comes from; it is built the first time it is asked for. */
+    void setPvpProcess(java.util.function.Supplier<IPvpProcess> process) {
+        this.pvpProcess = process;
     }
 
     public void setSwarm(ISwarm swarm) {

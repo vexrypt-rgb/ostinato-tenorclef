@@ -83,10 +83,8 @@ public final class HeadlessTabList {
         for (ClientboundPlayerInfoUpdatePacket.Entry entry : entries) {
             Row row = rows.get(entry.profileId());
             if (actions.contains(Action.ADD_PLAYER)) {
+                // ClientPacketListener.handlePlayerInfoUpdate: playerInfoMap.putIfAbsent, so a repeated ADD keeps the first
                 row = rows.computeIfAbsent(entry.profileId(), id -> new Row(id, entry.profile()));
-                if (entry.profile() != null) {
-                    row.profile = entry.profile();
-                }
             }
             if (row == null) {
                 continue; // an update for a player never added is ignored, as the client's own table does

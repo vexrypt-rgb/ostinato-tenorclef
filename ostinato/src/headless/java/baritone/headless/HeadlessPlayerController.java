@@ -57,6 +57,17 @@ public final class HeadlessPlayerController implements IPlayerController {
     /** Last hotbar index sent in ServerboundSetCarriedItemPacket. -1 forces the first sync. */
     private int carriedIndex = -1;
 
+    /**
+     * MultiPlayerGameMode.carriedIndex starts at 0, so a fresh player sends nothing for the slot it already holds. This
+     * controller starts at -1 (the pathing and building flows were tuned and tested with a first packet), so a fight
+     * calls this once at its start to be where a client is.
+     */
+    void assumeCarriedIfUnsent() {
+        if (carriedIndex < 0) {
+            carriedIndex = 0;
+        }
+    }
+
     private long startPackets;
     private long stopPackets;
     private long abortPackets;
@@ -107,8 +118,18 @@ public final class HeadlessPlayerController implements IPlayerController {
         bot.send(new ServerboundUseItemPacket(hand, seq, yRot, xRot));
     }
 
+    /**
+     * MultiPlayerGameMode.releaseUsingItem: the carried slot first, then RELEASE_USE_ITEM from the three-argument
+     * constructor (sequence 0, none consumed). The generic send() takes a sequence number, which vanilla does not here.
+     */
     public void releaseUseItem() {
-        send(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN);
+        syncHeldItem();
+        bot.send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN));
+    }
+
+    /** A packet vanilla sends with the three-argument ServerboundPlayerActionPacket constructor (sequence 0, none consumed). */
+    void sendUnsequenced(ServerboundPlayerActionPacket.Action action, BlockPos pos, Direction side) {
+        bot.send(new ServerboundPlayerActionPacket(action, pos, side));
     }
 
     @Override
@@ -224,7 +245,8 @@ public final class HeadlessPlayerController implements IPlayerController {
         ServerboundPlayerActionPacket.Action action = all
                 ? ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS
                 : ServerboundPlayerActionPacket.Action.DROP_ITEM;
-        send(action, BlockPos.ZERO, Direction.DOWN);
+        syncHeldItem(); // MultiPlayerGameMode.dropItem: carried slot first, then the packet without a sequence
+        sendUnsequenced(action, BlockPos.ZERO, Direction.DOWN);
         ItemStack held = player.getMainHandItem();
         if (!held.isEmpty()) {
             if (all) {

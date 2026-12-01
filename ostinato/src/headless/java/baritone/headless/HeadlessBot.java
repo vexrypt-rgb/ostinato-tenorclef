@@ -657,6 +657,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (tabList.handle(p) || teams.handle(p)) {
             return;
         }
+        // Ostinato: while a fight is on, packets about this bot's own player (effects, cooldowns, absorption, hurt)
+        if (entities.mirror() && HeadlessSelfMirror.handle(inventory.player(), p, playerId)) {
+            return;
+        }
         if (entities.handle(p, playerId)) {
             if (p instanceof ClientboundTakeItemEntityPacket take && take.getPlayerId() == playerId) {
                 // Ostinato: TakeItemEntity is the authoritative vanilla pickup signal.
@@ -1254,6 +1258,14 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 live.kill(parsed.text());
                 event("kill " + (parsed.text().isEmpty() ? "(monsters)" : parsed.text()));
                 System.out.println("[HeadlessCombat] kill " + (parsed.text().isEmpty() ? "(monsters)" : parsed.text()));
+            }
+            case PVP -> {
+                ensureHost();
+                ensureMovement();
+                live.sync(movement);
+                live.pvp(parsed.text());
+                event("pvp " + parsed.text());
+                System.out.println("[HeadlessPvp] pvp " + parsed.text());
             }
             case CRAFT, SMELT, CHEST, DROP, PICKUP, EQUIP -> {
                 ensureHost();

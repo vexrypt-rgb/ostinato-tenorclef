@@ -1,0 +1,43 @@
+/*
+ * Ostinato: fully headless 26.3 protocol bot. New file, replaces no Baritone code.
+ *
+ * What the fight modules read of the server connection: the tab list's latency (the lag band), and where this bot's
+ * fight logs go. One per bot.
+ */
+package baritone.headless;
+
+import baritone.api.combat.ICombatWorld;
+
+import java.nio.file.Path;
+import java.util.UUID;
+
+final class HeadlessCombatWorld implements ICombatWorld {
+
+    private final HeadlessBot bot;
+
+    HeadlessCombatWorld(HeadlessBot bot) {
+        this.bot = bot;
+    }
+
+    @Override
+    public Object connection() {
+        return bot;
+    }
+
+    @Override
+    public int latencyMs(UUID player) {
+        return bot.tabList().latencyMs(player);
+    }
+
+    /** {@code -Dostinato.pvp.logdir=DIR} puts every bot's fights under {@code DIR/<botId>}; otherwise in the bot's own config directory. */
+    @Override
+    public Path recordDir() {
+        String root = System.getProperty("ostinato.pvp.logdir");
+        return root != null ? Path.of(root).resolve(bot.botId()) : bot.botContext().configDir().resolve("pvplogs");
+    }
+
+    @Override
+    public String botId() {
+        return bot.botId();
+    }
+}

@@ -26,11 +26,29 @@ public final class HeadlessPlayerContext implements IPlayerContext {
     private final HeadlessPlayer player;
     private final HeadlessLevel world;
     private final HeadlessPlayerController controller;
+    private volatile baritone.api.combat.ICombatInput combatInput;
+    private volatile baritone.api.combat.ICombatWorld combatWorld;
 
     public HeadlessPlayerContext(HeadlessPlayer player, HeadlessLevel world, HeadlessPlayerController controller) {
         this.player = player;
         this.world = world;
         this.controller = controller;
+    }
+
+    /** The fight modules' hands and connection view; set once by the live driver, before any fight can start. */
+    void setCombat(baritone.api.combat.ICombatInput input, baritone.api.combat.ICombatWorld world) {
+        this.combatInput = input;
+        this.combatWorld = world;
+    }
+
+    @Override
+    public baritone.api.combat.ICombatInput combatInput() {
+        return combatInput;
+    }
+
+    @Override
+    public baritone.api.combat.ICombatWorld combatWorld() {
+        return combatWorld;
     }
 
     @Override

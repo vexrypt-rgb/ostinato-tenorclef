@@ -11,7 +11,7 @@ import java.util.Locale;
 public final class HeadlessCommands {
 
     public enum Kind {
-        STOP, CANCEL, GOTO, GOTO_XZ, MINE, PLACE, STATUS, PROBE, COURSE, KILL, CRAFT, SMELT, CHEST, DROP, PICKUP, EQUIP
+        STOP, CANCEL, GOTO, GOTO_XZ, MINE, PLACE, STATUS, PROBE, COURSE, KILL, PVP, CRAFT, SMELT, CHEST, DROP, PICKUP, EQUIP
     }
 
     /** A parsed command. {@code error} is set when the verb was recognized but the arguments were not. */
@@ -27,6 +27,10 @@ public final class HeadlessCommands {
             return null;
         }
         String line = raw.trim();
+        // Ostinato: "#pvp ..." is the client's chat command and is accepted as written; any other "#" line is a comment.
+        if (line.regionMatches(true, 0, "#pvp", 0, 4) && (line.length() == 4 || Character.isWhitespace(line.charAt(4)))) {
+            line = line.substring(1);
+        }
         if (line.isEmpty() || line.startsWith("#")) {
             return null;
         }
@@ -151,6 +155,18 @@ public final class HeadlessCommands {
                 yield new Parsed(Kind.CHEST, count, action.equals("withdraw") ? 1 : 0, 0,
                         parts[2].toLowerCase(Locale.ROOT), null);
             }
+            case "pvp" -> {
+                // pvp <name>: fight that player. pvp: every other player in range. pvp hostiles: mobs. pvp stop.
+                if (parts.length == 1) {
+                    yield new Parsed(Kind.PVP, 0, 0, 0, "@players", null);
+                }
+                if (parts.length == 2) {
+                    String arg = parts[1];
+                    yield new Parsed(Kind.PVP, 0, 0, 0,
+                            arg.equalsIgnoreCase("stop") ? "@stop" : arg.equalsIgnoreCase("hostiles") ? "@hostiles" : arg, null);
+                }
+                yield bad("usage: pvp [name | hostiles | stop]");
+            }
             case "kill", "attack" -> {
                 if (parts.length == 1) {
                     yield new Parsed(Kind.KILL, 0, 0, 0, "", null);
@@ -223,8 +239,11 @@ public final class HeadlessCommands {
             return false;
         }
         String word = body.split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
+        if (word.equals("#pvp")) {
+            word = "pvp";
+        }
         return switch (word) {
-            case "stop", "quit", "exit", "cancel", "goto", "mine", "place", "status", "probe", "course", "kill", "attack", "craft", "smelt", "chest", "drop", "pickup", "equip" -> true;
+            case "stop", "quit", "exit", "cancel", "goto", "mine", "place", "status", "probe", "course", "kill", "attack", "pvp", "craft", "smelt", "chest", "drop", "pickup", "equip" -> true;
             default -> false;
         };
     }

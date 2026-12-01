@@ -1,7 +1,7 @@
 package baritone.process;
 import baritone.utils.player.ControlInput; // Ostinato: controls-only input
 
-import baritone.Baritone;
+import baritone.api.IBaritone;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.RotationUtils;
@@ -19,12 +19,12 @@ import java.util.Random;
 final class CombatAim {
     static final boolean HUMANIZE = !"false".equals(System.getProperty("ostinato.humanize"));
 
-    private final Baritone baritone;
+    private final IBaritone baritone;
     private final IPlayerContext ctx;
     private final Random rng;
     private double wanderY, wanderP, wanderVy, wanderVp;
 
-    CombatAim(Baritone baritone, IPlayerContext ctx, Random rng) {
+    CombatAim(IBaritone baritone, IPlayerContext ctx, Random rng) {
         this.baritone = baritone;
         this.ctx = ctx;
         this.rng = rng;

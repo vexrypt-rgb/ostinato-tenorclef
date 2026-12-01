@@ -165,8 +165,13 @@ public class HeadlessMirrorTest {
         assertEquals(Items.IRON_HELMET, alice.getItemBySlot(EquipmentSlot.HEAD).getItem());
 
         assertFalse(alice.isSwinging());
+        // 26.3 handleAnimate has no swing (0 wakes a sleeper, 1 and 2 are particles): it must not start one
         f.tracker.handle(new ClientboundAnimatePacket(alice, 0), 1);
-        assertTrue("a main-hand swing packet swings", alice.isSwinging());
+        assertFalse("Animate does not swing", alice.isSwinging());
+        // a remote swing is handleSwingAnimation: living.swing(hand, animation, false)
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket(
+                alice, net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT), 1);
+        assertTrue("a swing packet swings", alice.isSwinging());
 
         assertEquals(0, alice.hurtTime);
         f.tracker.handle(new ClientboundHurtAnimationPacket(7, 0f), 1);
@@ -213,5 +218,88 @@ public class HeadlessMirrorTest {
                 assertEquals("the entity is snapped", 0.75, alice.getX(), 1e-3);
             }
         }
+    }
+
+    // handleEntityEvent forwards everything but three sound/particle ids to the entity. For a mob the death event sets its
+    // health to 0; for a player it does not (vanilla: "if (!(this instanceof Player))"): a player's death reaches the client
+    // as its health in the entity data. Either way the entity stays until the server removes it.
+    @Test
+    public void deathReachesAMobByTheEventAndAPlayerByItsHealthAndNeitherIsRemovedEarly() {
+        Fixture f = new Fixture(true);
+        LivingEntity alice = f.alice();
+        assertFalse(alice.isDeadOrDying());
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundEntityEventPacket(alice, (byte) 3), 1);
+        assertFalse("the death event alone does not kill a player", alice.isDeadOrDying());
+
+        HeadlessPlayer server = new HeadlessPlayer(HeadlessLevel.create(new HeadlessChunkStore(), HeadlessRuntime.sharedRegistries()),
+                new GameProfile(UUID.randomUUID(), "Server"));
+        server.getEntityData().packDirty(); // drop the initial values
+        server.setHealth(0f);
+        var dirty = server.getEntityData().packDirty();
+        assertNotNull(dirty);
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket(7, dirty), 1);
+        assertTrue("the health data does", alice.isDeadOrDying());
+        assertNotNull("and the dead player is still there", f.tracker.commonEntity(7));
+        boolean listed = false;
+        for (var e : f.tracker.commonEntities()) {
+            listed |= e == alice;
+        }
+        assertTrue("and listed, as a client's level keeps it", listed);
+
+        f.tracker.handle(new ClientboundAddEntityPacket(8, UUID.randomUUID(), 4, 64, 4, 0f, 0f, EntityTypes.ZOMBIE, 0, Vec3.ZERO, 0.0), 1);
+        LivingEntity zombie = (LivingEntity) f.tracker.commonEntity(8);
+        assertNotNull(zombie);
+        assertFalse(zombie.isDeadOrDying());
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundEntityEventPacket(zombie, (byte) 3), 1);
+        assertTrue("a mob dies by the event", zombie.isDeadOrDying());
+
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(7), 1);
+        assertNull(f.tracker.commonEntity(7));
+    }
+
+    // createEntityFromPacket: a player added before its tab-list entry is skipped
+    @Test
+    public void aPlayerWithNoTabListEntryIsSkippedLikeTheClientDoes() {
+        Fixture f = new Fixture(true);
+        UUID stranger = UUID.randomUUID();
+        f.tracker.handle(new ClientboundAddEntityPacket(9, stranger, 3, 64, 3, 0f, 0f, EntityTypes.PLAYER, 0, Vec3.ZERO, 0.0), 1);
+        assertNull("no entity for it", f.tracker.commonEntity(9));
+        assertEquals(1, f.tracker.skippedPlayers());
+    }
+
+    // handleEntityPositionSync: within 64 blocks interpolate, beyond snap
+    @Test
+    public void aPositionSyncInterpolatesNearAndSnapsFar() {
+        Fixture f = new Fixture(true);
+        LivingEntity alice = f.alice();
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket(7,
+                net.minecraft.world.entity.PositionPath.of(new Vec3(2, 64, 0)), 0f, 0f, true), 1);
+        assertTrue("near: not there yet", alice.getX() < 1.0);
+        f.tracker.handle(new net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket(7,
+                net.minecraft.world.entity.PositionPath.of(new Vec3(500, 64, 0)), 0f, 0f, true), 1);
+        assertEquals("far: placed at once", 500.0, alice.getX(), 1e-6);
+    }
+
+    // handlePlayerInfoUpdate: putIfAbsent, so a second ADD does not replace the first profile
+    @Test
+    public void aRepeatedAddKeepsTheFirstProfile() {
+        HeadlessTabList tab = new HeadlessTabList();
+        UUID id = UUID.randomUUID();
+        tab.apply(EnumSet.of(Action.ADD_PLAYER), List.of(row(id, "First", 1, GameType.SURVIVAL)));
+        tab.apply(EnumSet.of(Action.ADD_PLAYER), List.of(row(id, "Second", 1, GameType.SURVIVAL)));
+        assertEquals("First", tab.nameOf(id));
+    }
+
+    // the level's own order: commonTick (interpolation among it) and tick; the vanilla RemotePlayer has no physics
+    @Test
+    public void aRemotePlayerHasNoPhysicsAndDoesNotFall() {
+        Fixture f = new Fixture(true);
+        LivingEntity alice = f.alice();
+        assertTrue(alice.noPhysics);
+        double y = alice.getY();
+        for (int i = 0; i < 30; i++) {
+            f.tracker.tick();
+        }
+        assertEquals("a remote player is moved by packets only", y, alice.getY(), 1e-9);
     }
 }

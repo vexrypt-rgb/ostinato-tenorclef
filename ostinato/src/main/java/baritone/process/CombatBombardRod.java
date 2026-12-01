@@ -1,6 +1,6 @@
 package baritone.process;
 
-import baritone.Baritone;
+import baritone.api.IBaritone;
 import baritone.api.bombard.BombardPermit.Primitive;
 import baritone.api.physics.*;
 import baritone.bombard.*;
@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 /** Rod slice: choose existing TNT, cast, require synced attachment, re-evaluate, reel, observe. */
 final class CombatBombardRod {
-    private final Baritone baritone;
+    private final IBaritone baritone;
     private final Bombard observer;
     private final Scherzo scherzo;
     private final CombatInventory inventory;
@@ -32,7 +32,7 @@ final class CombatBombardRod {
     private int castIndex = -1;
     private final java.util.Set<String> told = new java.util.HashSet<>();
 
-    CombatBombardRod(Baritone b, Bombard observer, Scherzo scherzo, CombatInventory inventory,
+    CombatBombardRod(IBaritone b, Bombard observer, Scherzo scherzo, CombatInventory inventory,
                      CombatBombard.Hands hands, Consumer<String> note) {
         this.baritone = b; this.observer = observer; this.scherzo = scherzo;
         this.inventory = inventory; this.hands = hands; this.note = note;
@@ -56,7 +56,8 @@ final class CombatBombardRod {
             drop(gap ? "TICK_GAP" : "CONTEXT_CHANGED");
         world = me.level(); player = me; foe = target; lastTick = now;
         if (!observer.may(Primitive.ROD)) { drop("NOT_PERMITTED"); return false; }
-        if (baritone.getGraceNote().holdsControl()) { drop("GRACE_NOTE"); return false; }
+        var grace = baritone.getGraceNote();
+        if (grace != null && grace.holdsControl()) { drop("GRACE_NOTE"); return false; }
         if (effect != null) {
             var e = me.level().getEntity(attempted);
             Vec3 v = e == null ? Vec3.ZERO : e.getDeltaMovement();
