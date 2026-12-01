@@ -382,3 +382,56 @@ roughly a 1 km² grid.
 - Thread-safety of `SpectatePriors`' maps and `PredictivePhysics.warmUp()` (S2, S9); both are avoided by leaving their
   settings off, not by a proof.
 - Any number marked [estimate] or [hypothesis].
+
+## 12. Phase 1 log (started 2026-12-01 05:50 MST): what was built, what differed from the plan, what is still unverified
+
+Evidence: `headless-bot-logs/pvp/phase0/baseline-gradlew-test.log` (2494 tests green before any change),
+`headless-bot-logs/pvp/phase1/*.log` (each commit's full run).
+
+### 12.1 Commits so far (every one a full green `gradlew test`)
+
+| commit | what | tests |
+|---|---|---|
+| `458cdd7` | `ICombatInput` / `ICombatWorld` seams; PvP modules touch no client type; `CombatClientSeamTest` guards it | 2495 |
+| `d51cb7e` | headless fight mirror (tab list, teams, remote entities, per-bot recorder) | 2503 |
+| next | `#pvp` on a headless bot: `PvpProcess` host seam, headless input, self mirror, fall distance | see log |
+
+### 12.2 Where the code differs from section 9
+
+1. **No `ControlMailbox` extraction.** The plan proposed moving `ControlInput`'s logic into an instance class. The seam went in one
+   level up instead: `ICombatInput` is what the modules call; the client implementation delegates to the same `ControlInput` /
+   `KeyMapping` calls as before (so the client path cannot change), and the headless implementation (`HeadlessCombatInput`) is its own
+   small class. The rules that matter for entity fights (pick at tick start, act before the movement packet, one-tick use delay) are
+   reproduced there and tested; the block-placing gates in `ControlInput.flush` are not needed for a fight.
+2. **`PvpProcess` no longer extends `BaritoneProcessHelper`.** That base takes the concrete client `Baritone` and implements `Helper`,
+   which holds `static Minecraft mc = Minecraft.getInstance()`, a client singleton no headless JVM should touch. A new
+   `HostedProcess` base takes `IBaritone`. The guard test bans the old base from the PvP modules.
+3. **Bombard/Scherzo helpers tolerate a host without the physics engine, Grace Note or an event bus**, which is what `HeadlessBaritone`
+   returns today (`null`). Without it `CombatBombard.tick` threw on every PvP tick. The TNT layer simply does not run headless.
+4. **The headless body had to be taught things the plan did not list:** the bot's own effects, item cooldowns, absorption, hurt flash
+   and `tickCount` (it "is never ticked"), and `fallDistance`. Without the last one the crit chain never fired (the process jumped
+   and never swung: `CombatMelee` crits only when `fallDistance > 0`). A trace of 40 ticks showed it. With it: 10 attacks in 80 ticks, all crits.
+5. **Vanilla `Player.tick()` ticks the attack-strength charge itself and rescales the velocity.** `HeadlessSelfMirror.tick` therefore
+   restores the sim-owned state (velocity, flags, pose, rotation, position) and the live driver stops calling its own
+   `tickAttackStrength()` while a fight runs. Both are pinned by `HeadlessSelfMirrorTest`; calling both would have filled the
+   charge twice as fast, which breaks the "real attack-strength charge" rule.
+6. **Remote players interpolate only when the level answers `isClientSide() == true`**, and `HeadlessLevel` is built with `false`.
+   Packet handling and entity ticks in mirror mode run inside `HeadlessLevel.asClient(...)`. Mirror mode is off by default, so
+   pathing and mining bots are unchanged.
+
+### 12.3 What a first end-to-end run shows (unit-level, `HeadlessPvpTest`; not yet a live server)
+
+`pvp Foe` on a bot with a diamond sword against a stationary mirrored player 2.2 blocks away, 80 ticks: 10 attacks, all crits, 0 faults;
+each Attack followed by a Punch and sent before that tick's movement packet; every rotation step on the 0.5-sensitivity mouse grid and
+under the 32 degree cap; charge 1.00 before each swing, 0.00 after. This proves the plumbing. It does **not** prove parity with the client
+bot or anticheat cleanliness; those need the live runs in sections 9 (Phase 1 step 5) and Phase 5.
+
+### 12.4 Not verified, and why
+
+- **Vanilla packet sequences** for: opening and closing the inventory screen, a use-key press with a player under the crosshair
+  (entity interact packets), a spear/piercing attack, and the remote-player interpolation step. Reading the 26.3 client's own code is
+  how this would normally be settled; a decompile of it was refused by this environment's classifier, and I did not work around the
+  refusal. The headless input sends the minimum it can justify, **refuses the spear attack** (so a spear kit never attacks headless
+  until this is settled) and counts each unverified case (`useOnEntity`, `refusedPiercing`, `ignoredBlockAttacks`). They are settled
+  by comparing a real client's packet log with the bot's in the parity run, or by you permitting the decompile.
+- Parity with the client bot, `CombatLag`/`CombatOutcome` calibration on a real server, anticheat behaviour under combat.
