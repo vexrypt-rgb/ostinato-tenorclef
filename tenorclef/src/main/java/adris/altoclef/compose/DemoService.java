@@ -16,6 +16,7 @@ import adris.altoclef.util.helpers.WorldHelper;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.ChestBlock;
+import net.minecraft.block.CraftingTableBlock;
 import net.minecraft.block.DispenserBlock;
 import net.minecraft.block.HopperBlock;
 import net.minecraft.block.ShulkerBoxBlock;
@@ -33,7 +34,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Owns the live teach-by-demonstration recording session, editable draft routine, station bindings,
+ * Owns the live teach-by-demonstration recording session (containers + crafting tables),
+ * multi-example generalization, bounded loop configuration, editable draft routine, station bindings,
  * saved routine store, and verified replay lifecycle (executed through {@link CompositionService}).
  */
 public final class DemoService {
@@ -47,6 +49,9 @@ public final class DemoService {
     private boolean eventsInstalled = false;
     private DemoRoutineTask lastRoutineTask;
     private CompositionRun lastRun;
+
+    private volatile StationPos lastCraftingInteractPos;
+    private volatile long lastCraftingInteractMs;
 
     private DemoService() {
     }
@@ -78,7 +83,7 @@ public final class DemoService {
         }
         eventsInstalled = true;
         EventBus.subscribe(BlockInteractEvent.class, evt -> {
-            if (!recorder.isRecording() || evt == null || evt.hitResult == null) {
+            if (evt == null || evt.hitResult == null) {
                 return;
             }
             AltoClef currentMod = AltoClef.getInstance();
@@ -87,12 +92,20 @@ public final class DemoService {
             }
             BlockPos pos = evt.hitResult.getBlockPos();
             Block block = currentMod.getWorld().getBlockState(pos).getBlock();
-            if (ContainerType.getFromBlock(block) != ContainerType.EMPTY) {
+            long now = System.currentTimeMillis();
+            if (block instanceof CraftingTableBlock) {
+                StationPos sp = new StationPos(WorldHelper.getCurrentDimension().name(), pos.getX(), pos.getY(), pos.getZ());
+                lastCraftingInteractPos = sp;
+                lastCraftingInteractMs = now;
+                if (recorder.isRecording()) {
+                    recorder.onBlockInteract(sp.dimension(), sp.x(), sp.y(), sp.z(), "crafting_table", now);
+                }
+            } else if (recorder.isRecording() && ContainerType.getFromBlock(block) != ContainerType.EMPTY) {
                 recorder.onBlockInteract(
                         WorldHelper.getCurrentDimension().name(),
                         pos.getX(), pos.getY(), pos.getZ(),
                         classifyBlockType(block),
-                        System.currentTimeMillis());
+                        now);
             }
         });
         EventBus.subscribe(ScreenOpenEvent.class, evt -> {
@@ -101,7 +114,8 @@ public final class DemoService {
             }
             if (!evt.preOpen && evt.screen == null && recorder.isScreenOpen()) {
                 Optional<DemoStep> step = recorder.onScreenClosed(System.currentTimeMillis());
-                step.ifPresent(s -> Debug.logMessage("TEACH: recorded step #" + recorder.steps().size() + ": " + s.formatSummaryLine(recorder.steps().size())));
+                step.ifPresent(s -> Debug.logMessage("TEACH: recorded step #" + recorder.steps().size() + ": "
+                        + s.formatSummaryLine(recorder.steps().size())));
             }
         });
         EventBus.subscribe(SlotClickChangedEvent.class, evt -> {
@@ -112,9 +126,8 @@ public final class DemoService {
     }
 
     /**
-     * Polls client-visible container screens on each client tick while recording so 26.3 clients
-     * (where ScreenOpenEvent / SlotClickChangedEvent mixins do not fire for every chest/barrel menu)
-     * capture every confirmed slot and inventory delta reliably.
+     * Polls client-visible container and crafting-table screens on each client tick while recording so
+     * 26.3 clients capture every confirmed slot, craft, and inventory delta reliably.
      */
     public void onClientTick(AltoClef mod) {
         if (!recorder.isRecording() || mod == null) {
@@ -127,14 +140,25 @@ public final class DemoService {
         long now = System.currentTimeMillis();
         ScreenHandler handler = player.currentScreenHandler;
         if (DemoContainerSnapshots.isSupportedContainerHandler(handler)) {
-            if (!recorder.isScreenOpen() || recorder.openSyncId() != handler.syncId) {
-                StationPos fallbackPos = resolveFallbackContainerPos(mod);
+            if (!recorder.isScreenOpen()
+                    || recorder.openScreenKind() != DemoRecorder.ScreenKind.CONTAINER
+                    || recorder.openSyncId() != handler.syncId) {
+                StationPos fallbackPos = resolveFallbackStationPos(mod, false, now);
                 String fallbackType = fallbackPos == null ? ""
                         : classifyBlockType(mod.getWorld().getBlockState(new BlockPos(fallbackPos.x(), fallbackPos.y(), fallbackPos.z())).getBlock());
                 recorder.onScreenOpened(handler.syncId, fallbackPos, fallbackType, now);
             }
             ContainerSlotSnapshot snap = DemoContainerSnapshots.capture(handler);
             recorder.onContainerTick(handler.syncId, snap, now);
+        } else if (DemoCraftingSnapshots.isCraftingTableHandler(handler)) {
+            if (!recorder.isScreenOpen()
+                    || recorder.openScreenKind() != DemoRecorder.ScreenKind.CRAFTING_TABLE
+                    || recorder.openSyncId() != handler.syncId) {
+                StationPos fallbackPos = resolveFallbackStationPos(mod, true, now);
+                recorder.onCraftingScreenOpened(handler.syncId, fallbackPos, "crafting_table", now);
+            }
+            DemoCraftingSnapshot snap = DemoCraftingSnapshots.capture(handler);
+            recorder.onCraftingTick(handler.syncId, snap, now);
         } else if (recorder.isScreenOpen()) {
             Optional<DemoStep> step = recorder.onScreenClosed(now);
             step.ifPresent(s -> Debug.logMessage("TEACH: recorded step #" + recorder.steps().size() + ": "
@@ -152,14 +176,29 @@ public final class DemoService {
                 ? ""
                 : " with station hints " + stationHints;
         return "Recording started" + hintText
-                + ". Perform your container transfers normally, then run '@teach stop'.";
+                + ". Perform your container/crafting actions normally, then run '@teach stop'.";
+    }
+
+    public String startSecondExample(AltoClef mod, List<String> stationHints) {
+        ensureInstalled(mod);
+        if (CompositionService.INSTANCE.isPerforming()) {
+            return "Cannot record a second example while a routine/composition is running. Stop it first.";
+        }
+        recorder.startSecondExample(stationHints, bindings);
+        String hintText = (stationHints == null || stationHints.isEmpty())
+                ? ""
+                : " with station hints " + stationHints;
+        return "Recording 2nd example" + hintText
+                + ". Demonstrate the routine again, then run '@teach stop' to merge and review.";
     }
 
     public String stopRecordingOrReplay(AltoClef mod) {
         if (recorder.isRecording()) {
+            boolean wasSecondExample = recorder.isRecordingSecondExample();
             DemoRoutine draft = recorder.stopRecording();
-            // Bind any observed Site A containers automatically if they aren't already bound under another pos,
-            // while still letting the player rename stations or rebind Site B cleanly.
+            if (wasSecondExample && recorder.lastMergeResult().isPresent()) {
+                return "2nd example recorded and merged.\n" + recorder.lastMergeResult().get().formatReport();
+            }
             return "Recording stopped.\n" + draft.formatSummary();
         }
         if (CompositionService.INSTANCE.isPerforming()) {
@@ -185,11 +224,19 @@ public final class DemoService {
     public String summary(AltoClef mod) {
         CompositionService.INSTANCE.reconcile(mod);
         StringBuilder sb = new StringBuilder();
-        sb.append("Recorder state: ").append(recorder.state()).append('\n');
+        sb.append("Recorder state: ").append(recorder.state());
+        if (recorder.isRecordingSecondExample()) {
+            sb.append(" (2nd example)");
+        }
+        sb.append('\n');
         sb.append(recorder.currentDraft().formatSummary());
         CompositionRun run = lastRun;
         if (run != null) {
             sb.append("\nLast replay (").append(run.compositionName).append("): ").append(run.state());
+            DemoRoutineTask task = lastRoutineTask;
+            if (task != null && task.routine().loopSpec().isLooping()) {
+                sb.append(" [iterations=").append(task.completedIterations()).append('/').append(task.routine().loopSpec().maxIterations()).append(']');
+            }
             if (run.failureKind() != CompositionRun.FailureKind.NONE) {
                 sb.append(" [").append(run.failureKind()).append("] ").append(run.failureText());
             }
@@ -254,6 +301,12 @@ public final class DemoService {
                 + recorder.currentDraft().formatSummary();
     }
 
+    public String setLoop(DemoLoopSpec loopSpec) {
+        DemoRoutine updated = recorder.setLoopSpec(loopSpec);
+        return "Updated loop condition: " + updated.loopSpec().describe()
+                + "\n" + updated.formatSummary();
+    }
+
     public String saveDraft(String routineName) throws IOException {
         if (recorder.isRecording()) {
             recorder.stopRecording();
@@ -265,7 +318,7 @@ public final class DemoService {
         if (draft.hasUnresolvedSteps()) {
             throw new IllegalStateException("Refusing to save \"" + draft.name()
                     + "\": steps " + draft.unresolvedIndices()
-                    + " are still UNRESOLVED. Edit/confirm them first with '@teach confirm <step#> <withdraw|deposit> <count> <item> <station>'.");
+                    + " are still UNRESOLVED. Edit/confirm them first with '@teach confirm <step#> <withdraw|deposit|craft> <count> <item> <station>' or record a 2nd example with '@teach example'.");
         }
         store.save(draft);
         // Remember observed Site A positions for any station not yet bound, without overriding explicit bindings.
@@ -303,14 +356,15 @@ public final class DemoService {
             if (hit instanceof BlockHitResult bhr) {
                 pos = bhr.getBlockPos();
             } else {
-                throw new IllegalArgumentException("Look at a storage container or pass explicit coords: @teach bind \""
+                throw new IllegalArgumentException("Look at a storage container or crafting table, or pass explicit coords: @teach bind \""
                         + stationName + "\" <x> <y> <z>");
             }
         }
         if (mod.getChunkTracker().isChunkLoaded(pos)) {
             Block block = mod.getWorld().getBlockState(pos).getBlock();
-            if (ContainerType.getFromBlock(block) == ContainerType.EMPTY) {
-                throw new IllegalArgumentException("Block at " + pos.toShortString() + " is not a storage container.");
+            if (!isDemoStationBlock(block)) {
+                throw new IllegalArgumentException("Block at " + pos.toShortString()
+                        + " is not a storage container or crafting table.");
             }
         }
         Dimension dim = WorldHelper.getCurrentDimension();
@@ -332,7 +386,8 @@ public final class DemoService {
 
     /**
      * Loads a saved routine, resolves every station name through {@link DemoStationBindings},
-     * and replays it through {@link CompositionService} using verified transfer steps.
+     * and replays it through {@link CompositionService} using verified transfer &amp; crafting steps
+     * and bounded loop control.
      */
     public synchronized String runRoutine(AltoClef mod, String routineName) throws IOException {
         ensureInstalled(mod);
@@ -350,7 +405,8 @@ public final class DemoService {
             return "Refused: not in a world.";
         }
 
-        List<DemoTransferStepTask> stepTasks = new ArrayList<>(routine.steps().size());
+        // Resolve and snapshot all station bindings upfront so rebinding mid-run doesn't corrupt an active replay.
+        List<ResolvedStepBinding> resolvedSteps = new ArrayList<>(routine.steps().size());
         for (int i = 0; i < routine.steps().size(); i++) {
             DemoStep step = routine.steps().get(i);
             Optional<Binding> opt = bindings.resolve(step.stationName());
@@ -365,20 +421,53 @@ public final class DemoService {
             } catch (IllegalArgumentException e) {
                 dim = Dimension.OVERWORLD;
             }
-            stepTasks.add(new DemoTransferStepTask(i + 1, step, new BlockPos(sp.x(), sp.y(), sp.z()), dim));
+            resolvedSteps.add(new ResolvedStepBinding(i + 1, step, new BlockPos(sp.x(), sp.y(), sp.z()), dim));
         }
 
-        DemoRoutineTask routineTask = new DemoRoutineTask(routine, stepTasks);
+        // Validate step task construction upfront (catches unknown item IDs immediately).
+        buildStepTasksForIteration(resolvedSteps, 1);
+
+        DemoRoutineTask routineTask = new DemoRoutineTask(routine, iter -> buildStepTasksForIteration(resolvedSteps, iter));
         String refused = CompositionService.INSTANCE.performComposition(mod, "demo:" + routine.name(), m -> routineTask);
         if (refused != null) {
             return "Refused: " + refused;
         }
         lastRoutineTask = routineTask;
         lastRun = CompositionService.INSTANCE.current();
-        return "Replaying routine \"" + routine.name() + "\" (" + stepTasks.size() + " steps)";
+        String loopInfo = routine.loopSpec().isLooping() ? (", " + routine.loopSpec().describe()) : "";
+        return "Replaying routine \"" + routine.name() + "\" (" + resolvedSteps.size() + " steps" + loopInfo + ")";
     }
 
-    private static StationPos resolveFallbackContainerPos(AltoClef mod) {
+    private record ResolvedStepBinding(int oneBasedIndex, DemoStep step, BlockPos pos, Dimension dim) {
+    }
+
+    private static List<DemoStepTask> buildStepTasksForIteration(List<ResolvedStepBinding> resolved, int iteration) {
+        List<DemoStepTask> tasks = new ArrayList<>(resolved.size());
+        for (ResolvedStepBinding rb : resolved) {
+            if (rb.step().action() == DemoStep.Action.CRAFT) {
+                tasks.add(new DemoCraftStepTask(rb.oneBasedIndex(), iteration, rb.step(), rb.pos(), rb.dim()));
+            } else {
+                tasks.add(new DemoTransferStepTask(rb.oneBasedIndex(), iteration, rb.step(), rb.pos(), rb.dim()));
+            }
+        }
+        return tasks;
+    }
+
+    private StationPos resolveFallbackStationPos(AltoClef mod, boolean expectCraftingTable, long now) {
+        if (expectCraftingTable) {
+            StationPos recentCraft = lastCraftingInteractPos;
+            if (recentCraft != null && (now - lastCraftingInteractMs) <= DemoRecorder.INTERACT_WINDOW_MS) {
+                return recentCraft;
+            }
+            HitResult hit = BotClientBridge.crosshairTarget();
+            if (hit instanceof BlockHitResult bhr) {
+                BlockPos p = bhr.getBlockPos();
+                if (mod.getWorld().getBlockState(p).getBlock() instanceof CraftingTableBlock) {
+                    return new StationPos(WorldHelper.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ());
+                }
+            }
+            return null;
+        }
         Optional<BlockPos> last = mod.getItemStorage().getLastBlockPosInteraction();
         if (last.isPresent()) {
             BlockPos p = last.get();
@@ -396,7 +485,12 @@ public final class DemoService {
         return null;
     }
 
+    public static boolean isDemoStationBlock(Block block) {
+        return block instanceof CraftingTableBlock || ContainerType.getFromBlock(block) != ContainerType.EMPTY;
+    }
+
     private static String classifyBlockType(Block block) {
+        if (block instanceof CraftingTableBlock) return "crafting_table";
         if (block instanceof BarrelBlock) return "barrel";
         if (block instanceof ChestBlock) return "chest";
         if (block instanceof ShulkerBoxBlock) return "shulker_box";

@@ -166,6 +166,12 @@ public class Playground {
             case "teach_by_demo_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.TeachByDemoFixture.start(mod, true));
                 break;
+            case "teach_by_demo_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.TeachByDemoV2Fixture.start(mod, false));
+                break;
+            case "teach_by_demo_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.TeachByDemoV2Fixture.start(mod, true));
+                break;
             case "animal_husbandry_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryFixture.start(mod, false));
                 break;
