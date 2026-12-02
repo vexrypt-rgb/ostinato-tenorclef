@@ -96,7 +96,13 @@ public final class SwarmRuntime {
                 cfg.offerTimeoutMs = 30_000;
             }
             SwarmLink activeLink = s.link;
-            s.leader = new SwarmCoordinator((agent, m) -> activeLink.send(agent, m), cfg);
+            s.leader = new SwarmCoordinator((agent, m) -> {
+                if (agent != null && agent.equals(activeLink.self()) && s.worker != null) {
+                    s.worker.onMessage(SwarmMessage.decode(m.encode()), System.currentTimeMillis());
+                } else {
+                    activeLink.send(agent, m);
+                }
+            }, cfg);
             return s.leader;
         }
     }
@@ -116,7 +122,13 @@ public final class SwarmRuntime {
             s.leaderName = lead;
             long hbMs = BotClientBridge.isHeadless() ? 2_000L : 12_000L;
             SwarmLink activeLink = s.link;
-            s.worker = new SwarmWorker(activeLink.self(), caps, new AltoClefExecutor(mod), m -> activeLink.send(lead, m), hbMs);
+            s.worker = new SwarmWorker(activeLink.self(), caps, new AltoClefExecutor(mod), m -> {
+                if (lead.equals(activeLink.self()) && s.leader != null) {
+                    s.leader.onMessage(activeLink.self(), SwarmMessage.decode(m.encode()), System.currentTimeMillis());
+                } else {
+                    activeLink.send(lead, m);
+                }
+            }, hbMs);
             s.worker.register(System.currentTimeMillis());
             return s.worker;
         }

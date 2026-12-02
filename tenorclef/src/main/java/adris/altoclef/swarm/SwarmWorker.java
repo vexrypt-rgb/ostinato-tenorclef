@@ -1,5 +1,6 @@
 package adris.altoclef.swarm;
 
+import adris.altoclef.swarm.spawnproof.SpawnProofTask;
 import adris.altoclef.swarm.survey.CorridorBuildTask;
 import adris.altoclef.swarm.survey.SurveyGrid;
 import adris.altoclef.swarm.survey.SurveyTask;
@@ -51,6 +52,8 @@ public final class SwarmWorker {
         SwarmMessage reg = SwarmMessage.of("reg", "caps", Capability.encode(caps));
         double[] p = executor.position(); // lets the leader place the first offer by distance, before any heartbeat
         if (p != null) reg.put("x", String.valueOf(p[0])).put("y", String.valueOf(p[1])).put("z", String.valueOf(p[2]));
+        int tc = executor.torchCount();
+        if (tc >= 0) reg.put("torches", tc);
         uplink.send(reg);
         registered = true;
         lastHeartbeat = Long.MIN_VALUE / 2;
@@ -171,6 +174,25 @@ public final class SwarmWorker {
             }
             return;
         }
+        if ("spawnproof".equals(m.get("kind"))) {
+            SpawnProofTask task = SpawnProofTask.from(m);
+            if (task == null) {
+                uplink.send(SwarmMessage.of("reject", "a", a, "why", "bad spawnproof offer"));
+                return;
+            }
+            if (!executor.alive()) {
+                uplink.send(SwarmMessage.of("reject", "a", a, "why", "dead"));
+                return;
+            }
+            current = a;
+            currentSurvey = null;
+            pendingMasks.clear();
+            currentObjective = Objective.spawnProof(task);
+            lastProgress = -1;
+            uplink.send(SwarmMessage.of("accept", "a", a));
+            executor.start(currentObjective);
+            return;
+        }
         String item = m.get("item");
         if (item == null) {
             uplink.send(SwarmMessage.of("reject", "a", a, "why", "bad offer"));
@@ -196,6 +218,8 @@ public final class SwarmWorker {
             if (p != null) hb.put("x", String.valueOf(p[0])).put("y", String.valueOf(p[1])).put("z", String.valueOf(p[2]));
             if (current != null) hb.put("a", current);
             if (!executor.alive()) hb.put("alive", "0");
+            int tc = executor.torchCount();
+            if (tc >= 0) hb.put("torches", tc);
             String risk = executor.risk();
             if (risk != null && !risk.isEmpty()) hb.put("risk", risk);
             uplink.send(hb);

@@ -32,7 +32,8 @@ public class SwarmCommand extends Command {
                 new StringArg("arg3", ""),
                 new StringArg("arg4", ""),
                 new StringArg("arg5", ""),
-                new StringArg("arg6", ""));
+                new StringArg("arg6", ""),
+                new StringArg("arg7", ""));
     }
 
     /**
@@ -186,10 +187,116 @@ public class SwarmCommand extends Command {
         return all.isEmpty() ? null : all.get(all.size() - 1);
     }
 
+    private static adris.altoclef.swarm.spawnproof.SpawnProofBoard pickSpawnProof(SwarmCoordinator leader, String id) {
+        if (id != null) return leader.spawnProof(id);
+        java.util.List<adris.altoclef.swarm.spawnproof.SpawnProofBoard> all = leader.spawnProofs();
+        return all.isEmpty() ? null : all.get(all.size() - 1);
+    }
+
+    /**
+     * {@code @swarm spawnproof [x1 y1 z1 x2 y2 z2] | status [id] | report [id] | stop [id]}:
+     * computes a base-wide minimum-torch plan through Ostinato's {@code ISpawnProofProcess}, partitions the base
+     * selection into non-overlapping sub-regions with leases, coordinates joined bots, reassigns unfinished regions
+     * on disconnect or torch depletion, and prints one merged verification report.
+     */
+    private static void spawnProof(AltoClef mod, String[] p) {
+        SwarmCoordinator leader = SwarmRuntime.leader();
+        if (leader == null) {
+            Debug.logWarning("SWARM not leading (run @swarm lead first)");
+            return;
+        }
+        adris.altoclef.swarm.spawnproof.SpawnProofCommandSpec.Request req;
+        try {
+            req = adris.altoclef.swarm.spawnproof.SpawnProofCommandSpec.parse(p);
+        } catch (IllegalArgumentException e) {
+            Debug.logWarning("SWARM " + e.getMessage());
+            return;
+        }
+        long now = System.currentTimeMillis();
+        switch (req.action()) {
+            case START -> {
+                adris.altoclef.swarm.spawnproof.SpawnProofBox box = req.explicitBox();
+                if (box == null) {
+                    baritone.api.selection.ISelection[] marked = mod.getClientBaritone().getSelectionManager().getSelections();
+                    if (marked.length != 1) {
+                        Debug.logWarning("SWARM mark exactly one base selection first (#sel pos1 / pos2), or pass x1 y1 z1 x2 y2 z2 (marked: " + marked.length + ")");
+                        return;
+                    }
+                    baritone.api.utils.BetterBlockPos min = marked[0].min();
+                    baritone.api.utils.BetterBlockPos max = marked[0].max();
+                    box = adris.altoclef.swarm.spawnproof.SpawnProofBox.of(min.x, min.y, min.z, max.x, max.y, max.z);
+                }
+                String dim = adris.altoclef.util.helpers.WorldHelper.getCurrentDimension().name();
+                adris.altoclef.swarm.spawnproof.SpawnProofBoard.BasePlan basePlan = buildBasePlan(mod, box);
+                int liveBuilders = (int) leader.agents().stream()
+                        .filter(a -> !a.lifecycle().isGone() && a.capabilities().contains(Capability.CAN_BUILD))
+                        .count();
+                int parts = Math.max(1, liveBuilders);
+                try {
+                    adris.altoclef.swarm.spawnproof.SpawnProofBoard b = leader.startSpawnProof(dim, box, basePlan, parts, now);
+                    Debug.logMessage("SWARM spawnproof " + b.id() + " started for " + box.describe()
+                            + " as " + b.regionCount() + " non-overlapping sub-region(s), builders=" + liveBuilders
+                            + (basePlan.plannedTorchesXYZ() != null ? ", base-wide plan=" + (basePlan.plannedTorchesXYZ().length / 3) + " torch(es)" : "")
+                            + " (@swarm spawnproof status | report)");
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    Debug.logWarning("SWARM spawnproof refused: " + e.getMessage());
+                }
+            }
+            case STATUS -> {
+                adris.altoclef.swarm.spawnproof.SpawnProofBoard b = pickSpawnProof(leader, req.jobId());
+                if (b == null) {
+                    Debug.logMessage("SWARM no spawnproof job" + (req.jobId() == null ? "" : " " + req.jobId()));
+                    return;
+                }
+                for (String line : b.statusLines(now)) Debug.logMessage("SWARM " + line);
+            }
+            case REPORT -> {
+                adris.altoclef.swarm.spawnproof.SpawnProofBoard b = pickSpawnProof(leader, req.jobId());
+                if (b == null) {
+                    Debug.logMessage("SWARM no spawnproof job" + (req.jobId() == null ? "" : " " + req.jobId()));
+                    return;
+                }
+                for (String line : b.mergedReport(now).format().split("\n")) Debug.logMessage("SWARM " + line);
+            }
+            case STOP -> {
+                adris.altoclef.swarm.spawnproof.SpawnProofBoard b = pickSpawnProof(leader, req.jobId());
+                boolean stopped = b != null && leader.stopSpawnProof(b.id(), now);
+                Debug.logMessage(stopped ? "SWARM spawnproof " + b.id() + " stopped; all sub-region leases released"
+                        : "SWARM no running spawnproof job to stop");
+            }
+        }
+    }
+
+    private static adris.altoclef.swarm.spawnproof.SpawnProofBoard.BasePlan buildBasePlan(
+            AltoClef mod, adris.altoclef.swarm.spawnproof.SpawnProofBox box) {
+        //#if MC < 260000
+        return adris.altoclef.swarm.spawnproof.SpawnProofBoard.BasePlan.empty("MC 26.3 required for Ostinato ISpawnProofProcess");
+        //#else
+        //$$ baritone.api.process.ISpawnProofProcess proc = mod.getClientBaritone().getSpawnProofProcess();
+        //$$ if (proc == null) {
+        //$$     return adris.altoclef.swarm.spawnproof.SpawnProofBoard.BasePlan.empty("");
+        //$$ }
+        //$$ baritone.api.process.ISpawnProofProcess.Snapshot s = proc.surveyBox(
+        //$$         box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ());
+        //$$ if (s == null || !s.ok()) {
+        //$$     return adris.altoclef.swarm.spawnproof.SpawnProofBoard.BasePlan.empty(proc.ruleScope());
+        //$$ }
+        //$$ return new adris.altoclef.swarm.spawnproof.SpawnProofBoard.BasePlan(
+        //$$         s.scope(),
+        //$$         s.plannedTorchesXYZ(),
+        //$$         s.darkReachableXYZ(),
+        //$$         s.baselineGridTorches(),
+        //$$         s.baselineGridPitch(),
+        //$$         s.baselineAnchoredTorches(),
+        //$$         s.baselineAnchoredPitch(),
+        //$$         s.baselineNaiveTorches());
+        //#endif
+    }
+
     @Override
     protected void call(AltoClef mod, ArgParser parser) throws CommandException {
         java.util.List<String> tokens = new java.util.ArrayList<>();
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 8; i++) {
             String tok = parser.get(String.class);
             if (tok == null || tok.isBlank()) {
                 break;
@@ -203,7 +310,7 @@ public class SwarmCommand extends Command {
         boolean coordOp = sub.equals("lead") || sub.equals("join") || sub.equals("leave")
                 || sub.equals("acquire") || sub.equals("split") || sub.equals("jobs")
                 || sub.equals("coord") || sub.equals("why") || sub.equals("local")
-                || sub.equals("survey") || sub.equals("corridor");
+                || sub.equals("survey") || sub.equals("corridor") || sub.equals("spawnproof");
 
         if (!coordOp && !SwarmAdapter.available() && SwarmRuntime.problem() != null) {
             Debug.logWarning("SWARM " + SwarmAdapter.detail());
@@ -277,6 +384,7 @@ public class SwarmCommand extends Command {
             }
             case "survey" -> survey(mod, p);
             case "corridor" -> corridor(mod, p);
+            case "spawnproof" -> spawnProof(mod, p);
             case "jobs", "coord" -> {
                 SwarmCoordinator leader = SwarmRuntime.leader();
                 if (leader != null) {
@@ -391,7 +499,7 @@ public class SwarmCommand extends Command {
                     Debug.logMessage("SWARM " + protocolCall("cancelCommand", p[1]));
                 }
             }
-            default -> Debug.logWarning("SWARM lead|join|leave|acquire|split|jobs|why|local|status|on|off|ping|reload|build|stop|set|menu|send|outcome|cancel|spawn|despawn|bots");
+            default -> Debug.logWarning("SWARM lead|join|leave|acquire|split|survey|corridor|spawnproof|jobs|why|local|status|on|off|ping|reload|build|stop|set|menu|send|outcome|cancel|spawn|despawn|bots");
         }
         finish();
     }
