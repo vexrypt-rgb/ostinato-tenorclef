@@ -107,6 +107,14 @@ public final class DemoStationBindings {
      * Reverse lookup: returns a bound station matching the exact position (or an adjacent half of a double chest).
      */
     public synchronized Optional<Binding> findByPos(StationPos pos) {
+        return findByPos(pos, true);
+    }
+
+    /**
+     * Reverse lookup: returns a bound station matching the exact position, and optionally an adjacent
+     * horizontal half (only appropriate for double chests, not single-block stations like crafting tables).
+     */
+    public synchronized Optional<Binding> findByPos(StationPos pos, boolean allowAdjacentDoubleChest) {
         ensureLoaded();
         if (pos == null) {
             return Optional.empty();
@@ -116,9 +124,11 @@ public final class DemoStationBindings {
                 return Optional.of(b);
             }
         }
-        for (Binding b : byKey.values()) {
-            if (b.pos().isSameOrAdjacentHorizontal(pos)) {
-                return Optional.of(b);
+        if (allowAdjacentDoubleChest) {
+            for (Binding b : byKey.values()) {
+                if (b.pos().isSameOrAdjacentHorizontal(pos)) {
+                    return Optional.of(b);
+                }
             }
         }
         return Optional.empty();
