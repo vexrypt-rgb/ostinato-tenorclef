@@ -367,6 +367,12 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
     }
 
+    @Override
+    public boolean isDriverBusy() {
+        HeadlessLiveDriver current = live;
+        return current != null && (current.controlsMovement() || current.baritone().getPathingBehavior().planning());
+    }
+
     public HeadlessSwarmLink swarmLink() {
         return swarmLink;
     }

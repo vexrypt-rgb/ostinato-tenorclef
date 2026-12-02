@@ -119,4 +119,9 @@ public interface IHeadlessHost {
     /** Queues a vanilla controls-only block break at {@code (x, y, z)}. */
     default void queueBreakBlock(int x, int y, int z) {
     }
+
+    /** True while the bot's headless movement/mining/placing/crafting/combat driver is actively executing a command. */
+    default boolean isDriverBusy() {
+        return false;
+    }
 }

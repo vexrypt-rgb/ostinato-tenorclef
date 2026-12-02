@@ -414,9 +414,9 @@ public class EntityTracker extends Tracker {
                         CachedProjectile proj = new CachedProjectile();
 
                         boolean inGround = false;
-                        // Get projectile "inGround" variable
-                        if (entity instanceof PersistentProjectileEntity) {
-                            inGround = ((PersistentProjectileEntityAccessor) entity).altoclef$isInGround();
+                        // Get projectile "inGround" variable (safe when running headless without Fabric Mixins)
+                        if (entity instanceof PersistentProjectileEntity && entity instanceof PersistentProjectileEntityAccessor acc) {
+                            inGround = acc.altoclef$isInGround();
                         }
 
                         // Ignore some of the harlmess projectiles

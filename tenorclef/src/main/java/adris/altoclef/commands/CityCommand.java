@@ -39,7 +39,10 @@ public class CityCommand extends Command {
     private static volatile long dispatchCycle = 0L;
     private static final java.util.Map<String, String> lastDispatchedByBot = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, Long> lastWorkerTickMs = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Long> lastCraftAttemptMs = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, Integer> workerStepCounter = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Long> lastAttemptedCellKey = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<Long, Long> cellCooldownUntilMs = new java.util.concurrent.ConcurrentHashMap<>();
     //#if MC >= 260000
     //$$ private static volatile baritone.api.city.CitySchematicData cachedHubSchematic;
     //$$ private static volatile baritone.api.city.CitySchematicData cachedStairSchematic;
@@ -142,6 +145,8 @@ public class CityCommand extends Command {
         lastDispatchedByBot.clear();
         lastWorkerTickMs.clear();
         workerStepCounter.clear();
+        lastAttemptedCellKey.clear();
+        cellCooldownUntilMs.clear();
         lastHeartbeatMs = System.currentTimeMillis();
 
         loadCachedSchematics(coord);
@@ -321,7 +326,7 @@ public class CityCommand extends Command {
         //$$     int placed = 0;
         //$$     for (baritone.api.city.CitySchematicData.Cell c : hubData.cells()) {
         //$$         BlockPos bp = new BlockPos(hub.originX + c.x(), hub.originY + c.y(), hub.originZ + c.z());
-        //$$         if (!mod.getWorld().getBlockState(bp).isAir()) {
+        //$$         if (isPlacedBuildingBlock(mod.getWorld().getBlockState(bp), c.block())) {
         //$$             placed++;
         //$$         }
         //$$     }
@@ -336,105 +341,187 @@ public class CityCommand extends Command {
         //$$     int placed = 0;
         //$$     for (baritone.api.city.CitySchematicData.Cell c : stairData.cells()) {
         //$$         BlockPos bp = new BlockPos(stair.originX + c.x(), stair.originY + c.y(), stair.originZ + c.z());
-        //$$         if (!mod.getWorld().getBlockState(bp).isAir()) {
+        //$$         if (isPlacedBuildingBlock(mod.getWorld().getBlockState(bp), c.block())) {
         //$$             placed++;
         //$$         }
         //$$     }
         //$$     stair.updateProgress(placed, stairData.cells().size());
+        //$$     if (placed > 0 && stair.stage() == CityLayoutPlanner.TileStage.PLANNED) {
+        //$$         stair.setStage(CityLayoutPlanner.TileStage.BUILDING);
+        //$$     }
         //$$ }
         //#endif
     }
+
+    //#if MC >= 260000
+    //$$ private static boolean isPlacedBuildingBlock(net.minecraft.world.level.block.state.BlockState st, String wantBlock) {
+    //$$     if (st == null || st.isAir() || st.canBeReplaced()) return false;
+    //$$     String dk = st.getBlock().getDescriptionId();
+    //$$     int dot = dk.lastIndexOf('.');
+    //$$     String actual = dot >= 0 ? dk.substring(dot + 1) : dk;
+    //$$     if (actual.equals(wantBlock)) return true;
+    //$$     // Accept survival building substitutes (planks/cobblestone/stone_bricks/slabs/stairs), never natural grass/dirt/stone/leaves
+    //$$     return actual.endsWith("_planks") || actual.equals("stone_bricks") || actual.equals("cobblestone")
+    //$$             || actual.endsWith("_slab") || actual.endsWith("_stairs") || actual.contains("glass")
+    //$$             || actual.equals("chest") || actual.equals("lantern") || actual.equals("torch")
+    //$$             || actual.equals("crafting_table") || actual.equals("furnace") || actual.equals("yellow_terracotta")
+    //$$             || actual.equals("smooth_sandstone") || actual.equals("brown_wool") || actual.equals("ochre_froglight")
+    //$$             || actual.equals("glowstone") || actual.equals("ladder") || actual.endsWith("_fence");
+    //$$ }
+    //#endif
 
     private static void tickWorkerBuildLoop(AltoClef mod, CityCoordinator coord, String selfId, long now) {
         //#if MC >= 260000
         //$$ baritone.api.headless.IHeadlessHost h = BotClientBridge.hostOrNull();
         //$$ if (h == null || mod.getPlayer() == null || mod.getWorld() == null) return;
         //$$ Long prevMs = lastWorkerTickMs.get(selfId);
-        //$$ if (prevMs != null && now - prevMs < 2500L) return;
-        //$$ if (h.baritone() != null && h.baritone().getPathingBehavior().isPathing()) return;
+        //$$ if (prevMs != null && now - prevMs < 400L) return;
+        //$$ // CRITICAL: wait until active mine/place/craft/pickup/pathing finishes — never abort a chop or placement mid-action!
+        //$$ if (h.isDriverBusy()) return;
         //$$ CityCoordinator.BotAssignment assignment = coord.assignments().get(selfId);
         //$$ if (assignment == null) return;
         //$$ adris.altoclef.city.CityRole role = assignment.role();
-        //$$ // Builders, Artisans, and Couriers collaborate on real survival harvesting, crafting, and block placement for the Town Hub
-        //$$ if (role != adris.altoclef.city.CityRole.SURFACE_BUILDER
-        //$$         && role != adris.altoclef.city.CityRole.ARTISAN
-        //$$         && role != adris.altoclef.city.CityRole.COURIER) {
+        //$$ // Ring 0 Hub bootstrap: Builders, Artisans, Couriers, Alchemists & Farmers collaborate on building the Central Warehouse first
+        //$$ boolean isHubBuilder = role == adris.altoclef.city.CityRole.SURFACE_BUILDER
+        //$$         || role == adris.altoclef.city.CityRole.ARTISAN
+        //$$         || role == adris.altoclef.city.CityRole.COURIER
+        //$$         || role == adris.altoclef.city.CityRole.ALCHEMIST
+        //$$         || role == adris.altoclef.city.CityRole.FARMER_RANCHER;
+        //$$ if (!isHubBuilder) {
         //$$     return;
         //$$ }
         //$$ lastWorkerTickMs.put(selfId, now);
+        //$$ // If our previous attempted cell is STILL air after finishing, put it on a 45s cooldown so we never get stuck on one blocked block!
+        //$$ Long prevCellKey = lastAttemptedCellKey.remove(selfId);
+        //$$ if (prevCellKey != null) {
+        //$$     int px = (int) (prevCellKey >> 42);
+        //$$     int py = (int) ((prevCellKey << 22) >> 44);
+        //$$     int pz = (int) ((prevCellKey << 42) >> 42);
+        //$$     var prevSt = mod.getWorld().getBlockState(new BlockPos(px, py, pz));
+        //$$     if (prevSt.isAir() || prevSt.canBeReplaced()) {
+        //$$         cellCooldownUntilMs.put(prevCellKey, now + 45_000L);
+        //$$     }
+        //$$ }
         //$$ int step = workerStepCounter.merge(selfId, 1, Integer::sum);
         //$$ var inv = mod.getPlayer().getInventory();
-        //$$ int hotbarBlocks = 0;
-        //$$ String craftLogType = null;
+        //$$ int totalPlanks = 0;
+        //$$ int oakPlanks = 0;
+        //$$ int birchPlanks = 0;
+        //$$ int sprucePlanks = 0;
+        //$$ int oakLogs = 0;
+        //$$ int birchLogs = 0;
+        //$$ int spruceLogs = 0;
         //$$ for (int s = 0; s < 36; s++) {
         //$$     var st = inv.getItem(s);
         //$$     if (st.isEmpty()) continue;
         //$$     String tk = st.getItem().getDescriptionId();
         //$$     int dot = tk.lastIndexOf('.');
         //$$     String itemId = dot >= 0 ? tk.substring(dot + 1) : tk;
-        //$$     if (s < 9 && (itemId.endsWith("_planks") || itemId.equals("cobblestone") || itemId.equals("stone_bricks")
-        //$$             || itemId.equals("dirt") || itemId.equals("sandstone") || itemId.endsWith("_log"))) {
-        //$$         hotbarBlocks += st.getCount();
+        //$$     if (itemId.endsWith("_planks") || itemId.equals("cobblestone") || itemId.equals("stone_bricks")
+        //$$             || itemId.equals("sandstone")) {
+        //$$         totalPlanks += st.getCount();
+        //$$         if (itemId.equals("oak_planks")) oakPlanks += st.getCount();
+        //$$         else if (itemId.equals("birch_planks")) birchPlanks += st.getCount();
+        //$$         else if (itemId.equals("spruce_planks")) sprucePlanks += st.getCount();
         //$$     }
-        //$$     if (craftLogType == null && (itemId.equals("oak_log") || itemId.equals("birch_log") || itemId.equals("spruce_log"))) {
-        //$$         craftLogType = itemId;
-        //$$     }
+        //$$     if (itemId.equals("oak_log")) oakLogs += st.getCount();
+        //$$     else if (itemId.equals("birch_log")) birchLogs += st.getCount();
+        //$$     else if (itemId.equals("spruce_log")) spruceLogs += st.getCount();
         //$$ }
-        //$$ // 1. If we have logs and low planks, craft real planks in 2x2 inventory crafting!
-        //$$ if (hotbarBlocks < 8 && craftLogType != null) {
-        //$$     String planks = craftLogType.replace("_log", "_planks");
-        //$$     h.dispatchFleetCommand(selfId, "craft " + planks + " 16");
+        //$$ // 1. Only craft when low on planks (< 4) and carrying logs, requesting strictly more than currently held
+        //$$ // so HeadlessCraft never returns "already had" in a tight loop.
+        //$$ Long lastCraft = lastCraftAttemptMs.get(selfId);
+        //$$ boolean craftReady = lastCraft == null || now - lastCraft >= 4_000L;
+        //$$ if (totalPlanks < 4 && craftReady && (oakLogs > 0 || birchLogs > 0 || spruceLogs > 0)) {
+        //$$     String planks;
+        //$$     int haveOfType;
+        //$$     int matchingLogs;
+        //$$     if (oakLogs >= birchLogs && oakLogs >= spruceLogs) {
+        //$$         planks = "oak_planks";
+        //$$         haveOfType = totalPlanks; // HeadlessCraft.have(OAK_PLANKS) counts all planks
+        //$$         matchingLogs = oakLogs;
+        //$$     } else if (birchLogs >= spruceLogs) {
+        //$$         planks = "birch_planks";
+        //$$         haveOfType = birchPlanks;
+        //$$         matchingLogs = birchLogs;
+        //$$     } else {
+        //$$         planks = "spruce_planks";
+        //$$         haveOfType = sprucePlanks;
+        //$$         matchingLogs = spruceLogs;
+        //$$     }
+        //$$     int want = haveOfType + Math.min(28, matchingLogs * 4);
+        //$$     lastCraftAttemptMs.put(selfId, now);
+        //$$     h.dispatchFleetCommand(selfId, "craft " + planks + " " + want);
         //$$     return;
         //$$ }
-        //$$ // 2. If we have < 2 building blocks in hotbar, gather real wood/dirt + pick up drops!
-        //$$ if (hotbarBlocks < 2) {
-        //$$     String gatherCmd = switch (step % 4) {
-        //$$         case 0 -> "mine 2 oak_log";
+        //$$ // 2. If we have < 2 building blocks, chop real trees FIRST & pick up drops (alternating oak/birch)!
+        //$$ if (totalPlanks < 2) {
+        //$$     String gatherCmd = switch ((step - 1) % 4) {
+        //$$         case 0 -> "mine oak_log";
         //$$         case 1 -> "pickup";
-        //$$         case 2 -> "mine 3 dirt";
+        //$$         case 2 -> "mine birch_log";
         //$$         default -> "pickup";
         //$$     };
         //$$     h.dispatchFleetCommand(selfId, gatherCmd);
         //$$     return;
         //$$ }
-        //$$ // 3. We HAVE real building blocks -> place the next supported bottom-up cell of town_hub_warehouse.ost!
+        //$$ // 3. We HAVE real planks/stone -> place the CLOSEST unclaimed supported bottom-up cell of town_hub_warehouse.ost!
         //$$ baritone.api.city.CitySchematicData hubData = cachedHubSchematic;
         //$$ if (hubData == null) return;
         //$$ CityLayoutPlanner.SurfacePlot hub = coord.planner().hubPlot();
-        //$$ int hashOff = Math.abs(selfId.hashCode()) % 3;
-        //$$ int stripMinX = hub.originX + hashOff * 5;
-        //$$ int stripMaxX = stripMinX + 5;
-        //$$ baritone.api.city.CitySchematicData.Cell chosen = findNextPlaceableCell(mod, hubData, hub.originX, hub.originY, hub.originZ, stripMinX, stripMaxX);
-        //$$ if (chosen == null) {
-        //$$     chosen = findNextPlaceableCell(mod, hubData, hub.originX, hub.originY, hub.originZ, hub.originX, hub.originX + hubData.width());
-        //$$ }
+        //$$ BlockPos botPos = mod.getPlayer().blockPosition();
+        //$$ baritone.api.city.CitySchematicData.Cell chosen = findClosestPlaceableCell(
+        //$$         mod, hubData, hub.originX, hub.originY, hub.originZ, botPos, selfId, now);
         //$$ if (chosen != null) {
         //$$     int wx = hub.originX + chosen.x();
         //$$     int wy = hub.originY + chosen.y();
         //$$     int wz = hub.originZ + chosen.z();
+        //$$     lastAttemptedCellKey.put(selfId, packPos(wx, wy, wz));
         //$$     h.queuePlaceBlock(wx, wy, wz, chosen.block());
         //$$ }
         //#endif
     }
 
+    private static long packPos(int x, int y, int z) {
+        return (((long) x & 0x3FFFFFL) << 42) | (((long) y & 0xFFFFFL) << 22) | ((long) z & 0x3FFFFFL);
+    }
+
     //#if MC >= 260000
-    //$$ private static baritone.api.city.CitySchematicData.Cell findNextPlaceableCell(
-    //$$         AltoClef mod, baritone.api.city.CitySchematicData data, int ox, int oy, int oz, int minX, int maxX) {
+    //$$ private static baritone.api.city.CitySchematicData.Cell findClosestPlaceableCell(
+    //$$         AltoClef mod, baritone.api.city.CitySchematicData data, int ox, int oy, int oz,
+    //$$         BlockPos botPos, String selfId, long now) {
     //$$     var world = mod.getWorld();
+    //$$     baritone.api.city.CitySchematicData.Cell best = null;
+    //$$     int bestLayer = Integer.MAX_VALUE;
+    //$$     double bestDistSq = Double.MAX_VALUE;
     //$$     for (baritone.api.city.CitySchematicData.Cell c : data.cells()) {
+    //$$         if (c.y() > bestLayer) continue; // Always finish lower layers before climbing
     //$$         int wx = ox + c.x();
-    //$$         if (wx < minX || wx > maxX) continue;
     //$$         int wy = oy + c.y();
     //$$         int wz = oz + c.z();
+    //$$         long key = packPos(wx, wy, wz);
+    //$$         Long cool = cellCooldownUntilMs.get(key);
+    //$$         if (cool != null && now < cool) continue;
+    //$$         boolean claimedByOther = false;
+    //$$         for (var e : lastAttemptedCellKey.entrySet()) {
+    //$$             if (!e.getKey().equals(selfId) && e.getValue().longValue() == key) {
+    //$$                 claimedByOther = true;
+    //$$                 break;
+    //$$             }
+    //$$         }
+    //$$         if (claimedByOther) continue;
     //$$         BlockPos pos = new BlockPos(wx, wy, wz);
     //$$         var st = world.getBlockState(pos);
     //$$         if (!st.isAir() && !st.canBeReplaced()) continue;
-    //$$         // Require a real adjacent sturdy support block so vanilla placement succeeds on the first try
-    //$$         if (hasAdjacentSolid(mod, pos)) {
-    //$$             return c;
+    //$$         if (!hasAdjacentSolid(mod, pos)) continue;
+    //$$         double dSq = pos.distSqr(botPos);
+    //$$         if (c.y() < bestLayer || dSq < bestDistSq) {
+    //$$             bestLayer = c.y();
+    //$$             bestDistSq = dSq;
+    //$$             best = c;
     //$$         }
     //$$     }
-    //$$     return null;
+    //$$     return best;
     //$$ }
     //$$
     //$$ private static boolean hasAdjacentSolid(AltoClef mod, BlockPos pos) {
@@ -506,10 +593,12 @@ public class CityCommand extends Command {
         //$$             }
         //$$         }
         //$$         if (dispatchToFleet) {
-        //$$             // Builders, Artisans, and Couriers run the live gather/craft/place schematic loop in tickWorkerBuildLoop
+        //$$             // Builders, Artisans, Couriers, Alchemists & Farmers run the live gather/craft/place schematic loop in tickWorkerBuildLoop
         //$$             if (a.role() != adris.altoclef.city.CityRole.SURFACE_BUILDER
         //$$                     && a.role() != adris.altoclef.city.CityRole.ARTISAN
-        //$$                     && a.role() != adris.altoclef.city.CityRole.COURIER) {
+        //$$                     && a.role() != adris.altoclef.city.CityRole.COURIER
+        //$$                     && a.role() != adris.altoclef.city.CityRole.ALCHEMIST
+        //$$                     && a.role() != adris.altoclef.city.CityRole.FARMER_RANCHER) {
         //$$                 String liveCmd = executableHeadlessCommand(coord, a, idx);
         //$$                 String prev = lastDispatchedByBot.put(a.botId(), liveCmd);
         //$$                 if (!liveCmd.equals(prev)) {
@@ -593,9 +682,9 @@ public class CityCommand extends Command {
                 default -> "goto " + (ox + 12) + " " + (oz + 12);
             };
             case GUARD -> switch (phase) {
-                case 0 -> "goto " + (ox + 7) + " " + (oz - 6);
+                case 0 -> "kill";
                 case 1 -> "goto " + (ox + 20) + " " + (oz - 4);
-                case 2 -> "goto " + (ox + 20) + " " + (oz + 18);
+                case 2 -> "kill";
                 case 3 -> "goto " + (ox - 6) + " " + (oz + 18);
                 case 4 -> "goto " + (ox - 6) + " " + (oz - 6);
                 default -> "goto " + (ox + 7) + " " + (oz + 7);
