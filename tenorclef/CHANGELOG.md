@@ -41,12 +41,16 @@ trading (multi-merchant acquisition), `@breed`, `@teach`/`@demo`, `@shop`, `@roa
   (real client plus a scripted peer) and `worksite_replenish_duo_leader_exit` / `worksite_replenish_duo_worker` (two real
   clients over LAN, including killing the worker process mid-transit; see `WorksiteReplenishmentDuoFixture`).
 
-- **`@swarm survey`** (26.3): scouts that joined a leader survey a marked area. The area is cut into bounded regions handed out
-  through the normal swarm assignment path; each scout reports the chunks its own client loaded in the survey's dimension; the
-  leader merges them and shows claimed / observed / unknown / unreachable exactly (`@swarm survey status`). A scout that
-  disconnects or stalls loses its claim and only the unfinished remainder is reassigned; ground nobody can see is marked
-  unreachable with a reason after bounded retries. See [SWARM_SURVEY_NOTES.md](../SWARM_SURVEY_NOTES.md). Verified in
-  simulation and unit tests only; not yet run on a live client.
+- **`@swarm survey` & construction-integrated corridor scouting** (26.3): scouts that joined a leader survey a marked area
+  or prioritize unknown chunks ahead of a planned build/road corridor (`@swarm survey corridor [x1 z1 x2 z2 [hw]]`,
+  `@swarm corridor [x1 z1 x2 z2 [hw]]`, `@swarm corridor status [id]`). Priority corridor frontier chunks outrank background
+  regions in progression order (`prio` mask), and verified client-visible chunk observations publish event-driven `upd` unlocks
+  so `CAN_BUILD` workers (`CorridorBuilder` / `AltoClefCorridorBuilderPort`, strictly via `baritone.api.*`) unlock progressively
+  with zero blind stalls while reporting unreachable pockets cleanly. Benchmarked central Scheduler vs. opt-in bounded distributed
+  bidding (`@swarm survey mode central|bidding`, default `central`) at 4–6 scouts with disconnect/rejoin churn; central wins on
+  median duplicate travel, time to 95%, assignment latency, CPU, and traffic, so central stays the default. See
+  [SWARM_SURVEY_NOTES.md](../SWARM_SURVEY_NOTES.md). Verified by 69 `:26.3:test` swarm unit/simulation tests plus a live 26.3
+  Fabric loopback fixture (`@test swarm_exploration_v2_fixture_exit`).
 
 - **Brewing follow-ups**: opt-in acquisition of raw materials, kit watch and PvP restock, and held-potion conversion tests.
   Bottle filling is not yet live-verified.

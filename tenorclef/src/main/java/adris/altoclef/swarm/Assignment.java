@@ -10,7 +10,7 @@ import java.util.Set;
 public final class Assignment {
     public final String id;
     public final Objective objective;
-    public final int priority;
+    public int priority;
     private final Set<Capability> required = EnumSet.noneOf(Capability.class);
     private final List<String> reservations = new ArrayList<>();
     private final Set<String> excluded = new LinkedHashSet<>();
@@ -64,6 +64,7 @@ public final class Assignment {
 
     void setProgress(int p) { progress = p; }
     void setFailure(String f) { failure = f == null ? "" : f; }
+    void elevatePriority(int minPriority) { if (minPriority > priority) priority = minPriority; }
 
     @Override
     public String toString() {
