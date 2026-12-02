@@ -123,3 +123,60 @@ computed unobservable set; the survey ends and stays quiet.
 
 Live run, when a fixture exists: two clients `@swarm join`, the leader `@swarm lead`, mark an area with `#sel`, `@swarm survey`,
 watch `@swarm survey status`, kill one client, and compare against `@swarm survey status` after the survivor finishes.
+
+---
+
+# Wave 2: Construction-integrated corridor scouting & 4+ scout scale/bidding benchmark
+
+Player request:
+> "Let scouts survey ahead of a build/road corridor to unlock verified chunks for builders, and benchmark whether distributed bidding beats central Scheduler assignment at 4+ scouts with churn."
+
+## Construction-integrated corridor scouting
+
+* **New entry points**:
+  * `@swarm survey corridor [x1 z1 x2 z2 [halfWidth]]` — registers a priority frontier corridor (`CorridorFootprint` -> `CorridorJob`) on an enclosing non-closed `SurveyBoard` (reusing an active or already-verified survey in the same dimension, or creating a bounded survey for the corridor's footprint).
+  * `@swarm corridor [x1 z1 x2 z2 [halfWidth]]` / `@swarm corridor status [id]` — launches coordinated corridor scouting + a `CAN_BUILD` builder assignment (`Objective.Kind.CORRIDOR_BUILD`, `CorridorBuildTask`, `CorridorBuilder`, live `AltoClefCorridorBuilderPort` strictly via `baritone.api.*`).
+  * `@swarm survey mode central|bidding` — switches between the default central Scheduler and the bounded distributed-bidding toggle.
+* **Priority frontier ordering & progressive unlock**:
+  * `SurveyBoard` tracks per-region `priorityMask` and progression `priorityOrder` (`addPriorityChunks`, `priorityTodo`, `hasPriorityTodo`). Regions with unobserved corridor chunks receive elevated effective priority (`CORRIDOR_REGION_PRIORITY = 10` vs `5`) and break ties by leading progression order so scouts verify the builder's immediate frontier first. Once a region's corridor chunks are observed, its effective priority returns to `5` so scouts move to the next corridor region immediately.
+  * `SurveyTask` / `offer` / `upd` carry an optional `prio=<hex>` mask so `SurveyScout` targets corridor frontier cells before non-corridor chunks in the same region.
+  * `SwarmCoordinator.publishCorridorUpdates` sends compact, event-driven `upd` notifications (`obs=<ranges> unreach=<ranges> reasons=...`) to the linked builder only when corridor chunk states change (zero per-tick chatter).
+  * `CorridorBuilder` never enters or builds an unverified chunk (`blindStalls = 0` by construction); it waits cleanly while frontier chunks are `UNKNOWN`/`CLAIMED`, builds verified chunks progressively as scouts report them, and terminates cleanly with exact unreachable pocket coordinates and reasons once all corridor chunks settle. Wrong-dimension `cov` observations are rejected and never unlock corridor chunks; premature builder `SUCCEEDED` reports are rejected as `TASK_UNVERIFIED`.
+* **Rejoin churn fix**:
+  * `SwarmCoordinator` tracks each agent's last heartbeat-reported assignment and sends `cancel` for a stale unassigned task before offering a *different* region after reconnect, eliminating false `TASK_REJECTED (busy)` exclusions while preserving repeated-offer resume for the same assignment.
+
+## Fixture A: Construction-integrated scouting (simulated chunk world, view=3, 1 scout + 1 builder)
+
+* **24-chunk road corridor inside a 28×20 background survey** (`CorridorScoutingAcceptanceTest`):
+  * Corridor 100% verified at `t = 59.5 s` while background survey was only `32.5%` covered (confirming priority frontier scouting).
+  * Builder unlocked and completed its first corridor chunk at `t = 2.5 s` (while scout was still surveying ahead), finishing `24/24` chunks at `t = 106.0 s` with `blindStalls = 0` and `unverifiedBuildAttempts = 0` (`toLead = 244`, `toAg = 36`).
+* **Corridor spanning an impassable 12-chunk-wide chasm**:
+  * `12/24` reachable chunks verified and built cleanly (`blindStalls = 0`, `unverifiedBuildAttempts = 0`).
+  * `12/24` unobservable pocket chunks settled as `UNREACHABLE` with exact reason (`UNREACHABLE:NO_PATHx4`) after bounded retries; `0` messages and `0` ledger events emitted after settlement.
+
+## Fixture B: Scale & distributed-bidding evaluation (4–6 scouts with 2-drop + rejoin churn)
+
+Evaluated Phase 9.1 Central Scheduler (`distributedBidding = false`) head-to-head against a bounded distributed-bidding protocol (`distributedBidding = true`, `cfp`/`bid`/`award`, `bidCandidateLimit = 8`, `bidWindowMs = 2000 ms`, scouts estimating local path cost strictly from their own client-visible `everLoaded` chunks) across 4 four-scout layouts + 1 six-scout stress layout, with `scoutA` dropped at 25% coverage, rejoined +25 s later, and `scoutC` dropped at 50% coverage:
+
+| link delay | layout | mode | cov% | t95 (s) | dup@95 (blocks) | tot@95 | rec1 / rec2 (ms) | assignLat mean/max (ms) | sched CPU (µs) | toLead / toAg |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 ms | open-flat 36x36 (4s) | central | 100.0 | 90.0 | 193 | 1439 | 15500 / 15500 | 0 / 0 | 6.4 | 549 / 44 |
+| 0 ms | open-flat 36x36 (4s) | bidding | 100.0 | 119.5 | 489 | 1977 | 15500 / 15000 | 0 / 0 | 223.6 | 682 / 100 |
+| 0 ms | river-ford 36x28 (4s) | central | 100.0 | 57.0 | 108 | 787 | 15500 / 15500 | 0 / 0 | 4.1 | 474 / 29 |
+| 0 ms | river-ford 36x28 (4s) | bidding | 100.0 | 57.0 | 76 | 818 | 15500 / 15500 | 0 / 0 | 123.0 | 416 / 67 |
+| 0 ms | lake-hills-base 32x32 (4s) | central | 100.0 | 133.0 | 787 | 2037 | 15500 / 14500 | 0 / 0 | 4.9 | 664 / 69 |
+| 0 ms | lake-hills-base 32x32 (4s) | bidding | 100.0 | 194.0 | 1580 | 2852 | 15500 / 15500 | 0 / 0 | 197.4 | 912 / 160 |
+| 0 ms | canyon-passes 40x24 (4s) | central | 100.0 | 81.5 | 168 | 1025 | 15500 / 15000 | 0 / 0 | 3.8 | 420 / 36 |
+| 0 ms | canyon-passes 40x24 (4s) | bidding | 100.0 | 83.5 | 217 | 1059 | 15500 / 15000 | 0 / 0 | 164.1 | 484 / 68 |
+| 0 ms | ridge-6scout 40x40 (6s) | central | 100.0 | 68.0 | 329 | 1733 | 15500 / 15500 | 0 / 0 | 7.5 | 714 / 71 |
+| 0 ms | ridge-6scout 40x40 (6s) | bidding | 100.0 | 83.5 | 685 | 2162 | 15500 / 15500 | 0 / 0 | 201.1 | 841 / 142 |
+| 500 ms | **MEDIAN (5 layouts)** | **central** | **100.0** | **87.0** | **268** | — | **13–15.5 s** | **0 / 0** | **2.9–7.0** | **toAg=45** |
+| 500 ms | **MEDIAN (5 layouts)** | **bidding** | **100.0** | **104.0** | **453** | — | **13–15.5 s** | **1433 / 3500** | **7.9–18.8** | **toAg=91** |
+
+**Decision**: Central Scheduler wins decisively on 4 of 5 layouts and on overall medians for duplicate travel (`193` vs `489` @ 0 ms; `268` vs `453` @ 500 ms), time to 95% (`81.5 s` vs `83.5 s` @ 0 ms; `87.0 s` vs `104.0 s` @ 500 ms), assignment latency (`0 ms` vs `1433 ms` mean / `3500 ms` max @ 500 ms), scheduler CPU (`3–8 µs`), and leader->agent traffic (`44–45` vs `91–100` messages). Only `river-ford` saw lower duplicate travel with local path-cost bidding (`70–76` vs `108`), at the cost of +14.5 s `t95` on a 500 ms link and >2× messages. We therefore **keep Central Scheduler as the default (`distributedBidding = false`)** and retain bounded distributed bidding behind the opt-in toggle (`cfg.distributedBidding` / `@swarm survey mode bidding`).
+
+## Wave 2 verification status
+
+* **Unit & simulation tests passed**: 69/69 tests in `adris.altoclef.swarm.*` on `:26.3:test` (`SwarmCoordinatorTest` 19, `SwarmSurveyTest` 14, `SurveyBoardTest` 10, `SurveyCommandSpecTest` 5, `SurveyFailoverTest` 5, `CorridorScoutingAcceptanceTest` 5, `SwarmRuntimeLinkTest` 4, `SurveyAbTrialTest` 3, `Phase1AtAdapterTest` 2, `SwarmContextIsolationTest` 1, `SurveyScaleChurnBenchmarkTest` 1), plus `tenorclef/scripts/check-baritone-imports.sh` (`ok`) and `ostinato/center-app` `SourceLintTest` (`BUILD SUCCESSFUL`).
+* **Live 26.3 Fabric loopback fixture passed** (`@test swarm_exploration_v2_fixture_exit`, report in `tenorclef/versions/26.3/run/swarm_exploration_v2_fixture_result.txt`): real interactive MC 26.3 client with `renderDistance=2` (`farChunkLoadedBefore=false`) executed `@swarm local`, `@swarm survey corridor`, `@swarm survey status`, `@swarm corridor status`, and `@swarm corridor` through real Baritone `GoalXZ` and `SimpleChunkTracker` (`CASE1_LIVE_CORRIDOR_SCOUT`: `16/16` verified in `10.3 s`, `t95=10s`, `assignLat=0ms`; `CASE2_LIVE_CORRIDOR_BUILD`: `6/6` verified & built, `SUCCEEDED` in `10.5 s`).
+* **Multi-client live swarm fixture (4+ separate Fabric clients over LAN/chat link) not run**; multi-scout Fixture A (2-bot concurrent scout+builder) and Fixture B (4–6 scouts with churn) were verified in the deterministic client-visible chunk simulator.

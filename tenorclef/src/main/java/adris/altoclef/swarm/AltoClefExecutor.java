@@ -34,18 +34,28 @@ public final class AltoClefExecutor implements AssignmentExecutor {
         this.inventory = new CatalogueInventoryView(mod);
     }
 
-    /** Survey objectives run in the scout, which watches this client's loaded chunks; acquire runs through the goal system. */
+    /** Survey objectives run in the scout, corridor builds in CorridorBuilder, acquire in the goal system. */
     private adris.altoclef.swarm.survey.SurveyScout scout;
+    private adris.altoclef.swarm.survey.CorridorBuilder corridorBuilder;
 
     @Override
     public void start(Objective o) {
         if (o.isSurvey()) {
             objective = null;
+            corridorBuilder = null;
             scout = new adris.altoclef.swarm.survey.SurveyScout(new AltoClefSurveyPort(mod));
             scout.start(o);
             return;
         }
+        if (o.isCorridor()) {
+            objective = null;
+            scout = null;
+            corridorBuilder = new adris.altoclef.swarm.survey.CorridorBuilder(new AltoClefCorridorBuilderPort(mod, o.corridor()));
+            corridorBuilder.start(o);
+            return;
+        }
         scout = null;
+        corridorBuilder = null;
         objective = o;
         manager = null;
         startFailure = null;
@@ -70,6 +80,7 @@ public final class AltoClefExecutor implements AssignmentExecutor {
     @Override
     public Status poll() {
         if (scout != null) return mod.inGame() ? scout.poll() : Status.failed("LEFT_GAME", java.util.Map.of());
+        if (corridorBuilder != null) return mod.inGame() ? corridorBuilder.poll() : Status.failed("LEFT_GAME", java.util.Map.of());
         if (objective == null) return Status.idle();
         if (startDelay > 0) {
             if (--startDelay > 0) return Status.running(0);
@@ -128,16 +139,28 @@ public final class AltoClefExecutor implements AssignmentExecutor {
     public java.util.Set<Long> drainObserved() { return scout == null ? java.util.Set.of() : scout.drainObserved(); }
 
     @Override
-    public String dimension() { return scout == null ? "" : scout.dimension(); }
+    public String dimension() {
+        if (scout != null) return scout.dimension();
+        if (corridorBuilder != null) return corridorBuilder.dimension();
+        return "";
+    }
 
     @Override
-    public void update(java.util.Map<String, String> fields) { if (scout != null) scout.update(fields); }
+    public void update(java.util.Map<String, String> fields) {
+        if (scout != null) scout.update(fields);
+        if (corridorBuilder != null) corridorBuilder.update(fields);
+    }
 
     @Override
     public void cancel() {
         if (scout != null) {
             scout.cancel();
             scout = null;
+            return;
+        }
+        if (corridorBuilder != null) {
+            corridorBuilder.cancel();
+            corridorBuilder = null;
             return;
         }
         if (manager != null && !manager.getStatus().isTerminal()) manager.cancel();

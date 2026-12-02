@@ -31,7 +31,8 @@ public class SwarmCommand extends Command {
                 new StringArg("arg2", ""),
                 new StringArg("arg3", ""),
                 new StringArg("arg4", ""),
-                new StringArg("arg5", ""));
+                new StringArg("arg5", ""),
+                new StringArg("arg6", ""));
     }
 
     /**
@@ -89,7 +90,94 @@ public class SwarmCommand extends Command {
                 boolean stopped = b != null && leader.stopSurvey(b.id(), now);
                 Debug.logMessage(stopped ? "SWARM survey " + b.id() + " stopped; observed chunks are kept" : "SWARM no running survey to stop");
             }
+            case CORRIDOR -> {
+                int[] c = req.corners();
+                if (c == null) {
+                    baritone.api.selection.ISelection[] marked = mod.getClientBaritone().getSelectionManager().getSelections();
+                    if (marked.length != 1) {
+                        Debug.logWarning("SWARM mark one area (#sel pos1 / pos2) or give x1 z1 x2 z2 [hw]");
+                        return;
+                    }
+                    c = new int[]{marked[0].pos1().x, marked[0].pos1().z, marked[0].pos2().x, marked[0].pos2().z};
+                }
+                String dim = adris.altoclef.util.helpers.WorldHelper.getCurrentDimension().name();
+                try {
+                    adris.altoclef.swarm.survey.CorridorFootprint fp = adris.altoclef.swarm.survey.CorridorFootprint.fromLine(
+                            dim, "corridor", c[0], c[1], c[2], c[3], req.halfWidth());
+                    adris.altoclef.swarm.survey.CorridorJob job = leader.requestCorridorScout(fp, now);
+                    Debug.logMessage("SWARM corridor scout " + job.id() + " started on " + job.surveyId()
+                            + ": " + fp + " (@swarm corridor status " + job.id() + ")");
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    Debug.logWarning("SWARM corridor scout refused: " + e.getMessage());
+                }
+            }
+            case MODE -> {
+                boolean bid = "bidding".equals(req.mode());
+                leader.setDistributedBidding(bid);
+                Debug.logMessage("SWARM survey scheduling mode = " + (bid ? "distributed-bidding" : "central-scheduler"));
+            }
         }
+    }
+
+    /**
+     * {@code @swarm corridor [x1 z1 x2 z2 [hw]] | status [id]}: launches construction-integrated corridor scouting
+     * + {@code CAN_BUILD} builder coordination, or prints verified/unlocked/unreachable pocket status.
+     */
+    private static void corridor(AltoClef mod, String[] p) {
+        SwarmCoordinator leader = SwarmRuntime.leader();
+        if (leader == null) {
+            Debug.logWarning("SWARM not leading (run @swarm lead first)");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (p.length >= 2 && "status".equalsIgnoreCase(p[1])) {
+            String id = p.length >= 3 ? p[2] : null;
+            adris.altoclef.swarm.survey.CorridorJob job = pickCorridor(leader, id);
+            if (job == null) {
+                Debug.logMessage("SWARM no corridor" + (id == null ? "" : " " + id));
+                return;
+            }
+            for (String line : job.describe()) Debug.logMessage("SWARM " + line);
+            return;
+        }
+        int[] c = null;
+        int hw = 8;
+        if (p.length == 1) {
+            baritone.api.selection.ISelection[] marked = mod.getClientBaritone().getSelectionManager().getSelections();
+            if (marked.length != 1) {
+                Debug.logWarning("SWARM mark one area (#sel pos1 / pos2) or use @swarm corridor x1 z1 x2 z2 [hw]");
+                return;
+            }
+            c = new int[]{marked[0].pos1().x, marked[0].pos1().z, marked[0].pos2().x, marked[0].pos2().z};
+        } else if (p.length == 5 || p.length == 6) {
+            c = new int[4];
+            try {
+                for (int i = 0; i < 4; i++) c[i] = Integer.parseInt(p[i + 1]);
+                if (p.length == 6) hw = Math.max(0, Integer.parseInt(p[5]));
+            } catch (NumberFormatException e) {
+                Debug.logWarning("SWARM @swarm corridor [x1 z1 x2 z2 [hw]] | status [id]");
+                return;
+            }
+        } else {
+            Debug.logWarning("SWARM @swarm corridor [x1 z1 x2 z2 [hw]] | status [id]");
+            return;
+        }
+        String dim = adris.altoclef.util.helpers.WorldHelper.getCurrentDimension().name();
+        try {
+            adris.altoclef.swarm.survey.CorridorFootprint fp = adris.altoclef.swarm.survey.CorridorFootprint.fromLine(
+                    dim, "corridor", c[0], c[1], c[2], c[3], hw);
+            adris.altoclef.swarm.survey.CorridorJob job = leader.startCorridorBuild(fp, "", now);
+            Debug.logMessage("SWARM corridor build " + job.id() + " started (survey " + job.surveyId()
+                    + ", builder " + job.builderAssignmentId() + "): " + fp);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            Debug.logWarning("SWARM corridor refused: " + e.getMessage());
+        }
+    }
+
+    private static adris.altoclef.swarm.survey.CorridorJob pickCorridor(SwarmCoordinator leader, String id) {
+        if (id != null) return leader.corridor(id);
+        java.util.List<adris.altoclef.swarm.survey.CorridorJob> all = leader.corridors();
+        return all.isEmpty() ? null : all.get(all.size() - 1);
     }
 
     private static adris.altoclef.swarm.survey.SurveyBoard pickSurvey(SwarmCoordinator leader, String id) {
@@ -101,7 +189,7 @@ public class SwarmCommand extends Command {
     @Override
     protected void call(AltoClef mod, ArgParser parser) throws CommandException {
         java.util.List<String> tokens = new java.util.ArrayList<>();
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             String tok = parser.get(String.class);
             if (tok == null || tok.isBlank()) {
                 break;
@@ -114,7 +202,8 @@ public class SwarmCommand extends Command {
         String sub = p[0].toLowerCase();
         boolean coordOp = sub.equals("lead") || sub.equals("join") || sub.equals("leave")
                 || sub.equals("acquire") || sub.equals("split") || sub.equals("jobs")
-                || sub.equals("coord") || sub.equals("why") || sub.equals("local") || sub.equals("survey");
+                || sub.equals("coord") || sub.equals("why") || sub.equals("local")
+                || sub.equals("survey") || sub.equals("corridor");
 
         if (!coordOp && !SwarmAdapter.available() && SwarmRuntime.problem() != null) {
             Debug.logWarning("SWARM " + SwarmAdapter.detail());
@@ -187,6 +276,7 @@ public class SwarmCommand extends Command {
                 }
             }
             case "survey" -> survey(mod, p);
+            case "corridor" -> corridor(mod, p);
             case "jobs", "coord" -> {
                 SwarmCoordinator leader = SwarmRuntime.leader();
                 if (leader != null) {
