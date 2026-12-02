@@ -8,18 +8,20 @@ public enum CenterLayout {
     WALL,
     MAP,
     EDITOR,
-    FIGHTS;
+    FIGHTS,
+    CITY;
 
     public static CenterLayout parse(String raw) {
         if (raw == null) {
-            throw new IllegalArgumentException("layout is wall, map, editor or fights");
+            throw new IllegalArgumentException("layout is wall, map, editor, fights or city");
         }
         return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "wall", "tiles" -> WALL;
             case "map", "war", "warroom" -> MAP;
             case "editor", "schematic", "studio" -> EDITOR;
             case "fights", "fight", "training", "combat" -> FIGHTS;
-            default -> throw new IllegalArgumentException("layout is wall, map, editor or fights");
+            case "city", "backrooms", "isocity", "town" -> CITY;
+            default -> throw new IllegalArgumentException("layout is wall, map, editor, fights or city");
         };
     }
 
@@ -29,6 +31,7 @@ public enum CenterLayout {
             case MAP -> "map";
             case EDITOR -> "editor";
             case FIGHTS -> "fights";
+            case CITY -> "city";
         };
     }
 
@@ -38,6 +41,7 @@ public enum CenterLayout {
             case MAP -> "War room";
             case EDITOR -> "Editor";
             case FIGHTS -> "Fights";
+            case CITY -> "City";
         };
     }
 
