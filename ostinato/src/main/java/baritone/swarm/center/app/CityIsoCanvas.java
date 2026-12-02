@@ -221,7 +221,8 @@ public final class CityIsoCanvas extends JComponent {
             case BACKROOMS_CUTAWAY, SPLIT_XRAY -> cutawayY;
         };
 
-        List<CityVoxelWorld.Voxel> voxels = world.visibleVoxels(minYBound, maxYBound, 36_000);
+        List<CityVoxelWorld.Voxel> voxels = world.visibleVoxels(
+                minYBound, maxYBound, 36_000, (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetZ));
         rasterVoxels(pix, zbuf, w, h, voxels, maxYBound);
 
         Graphics2D g = backbuffer.createGraphics();

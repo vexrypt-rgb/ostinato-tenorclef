@@ -198,10 +198,23 @@ public final class CityVoxelWorld {
      * voxels so CPU software isometric rendering stays smooth at 60 FPS even for large towns &amp; Backrooms).
      */
     public synchronized List<Voxel> visibleVoxels(int minYBound, int maxYBound, int maxVoxels) {
+        return visibleVoxels(minYBound, maxYBound, maxVoxels, 0, 0);
+    }
+
+    public synchronized List<Voxel> visibleVoxels(int minYBound, int maxYBound, int maxVoxels,
+                                                  int focusWorldX, int focusWorldZ) {
         int cap = maxVoxels <= 0 ? 40_000 : maxVoxels;
+        int focusSx = focusWorldX >> 4;
+        int focusSz = focusWorldZ >> 4;
         List<Voxel> out = new ArrayList<>(Math.min(cap, 8192));
-        // Snapshot section references before iterating so access-ordered LinkedHashMap lookups never throw CME
+        // Snapshot & prioritize sections closest to the camera target so central city/Backrooms always render first
         List<Section> snap = new ArrayList<>(sections.values());
+        snap.sort((a, b) -> {
+            int da = (a.sx - focusSx) * (a.sx - focusSx) + (a.sz - focusSz) * (a.sz - focusSz);
+            int db = (b.sx - focusSx) * (b.sx - focusSx) + (b.sz - focusSz) * (b.sz - focusSz);
+            if (da != db) return Integer.compare(da, db);
+            return Integer.compare(b.sy, a.sy);
+        });
         for (Section s : snap) {
             if (s.nonAirCount == 0) continue;
             int wy0 = s.sy << 4;
