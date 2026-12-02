@@ -355,7 +355,8 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
 
     @Override
     public void queuePlaceBlock(int x, int y, int z, String blockId) {
-        pathingLines.add("place " + x + " " + y + " " + z);
+        String suffix = (blockId != null && !blockId.isBlank()) ? (" " + blockId.trim()) : "";
+        pathingLines.add("place " + x + " " + y + " " + z + suffix);
     }
 
     @Override
@@ -1328,9 +1329,11 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 ensureHost();
                 ensureMovement();
                 live.sync(movement);
-                live.place(parsed.x(), parsed.y(), parsed.z());
-                event("place " + parsed.x() + " " + parsed.y() + " " + parsed.z());
-                System.out.println("[HeadlessPlace] place " + parsed.x() + " " + parsed.y() + " " + parsed.z());
+                live.place(parsed.x(), parsed.y(), parsed.z(), parsed.text());
+                event("place " + parsed.x() + " " + parsed.y() + " " + parsed.z()
+                        + (parsed.text().isEmpty() ? "" : " " + parsed.text()));
+                System.out.println("[HeadlessPlace] place " + parsed.x() + " " + parsed.y() + " " + parsed.z()
+                        + (parsed.text().isEmpty() ? "" : " " + parsed.text()));
             }
             case KILL -> {
                 ensureHost();

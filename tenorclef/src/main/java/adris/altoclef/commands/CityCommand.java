@@ -38,6 +38,12 @@ public class CityCommand extends Command {
     private static volatile long lastHeartbeatMs = 0L;
     private static volatile long dispatchCycle = 0L;
     private static final java.util.Map<String, String> lastDispatchedByBot = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Long> lastWorkerTickMs = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Integer> workerStepCounter = new java.util.concurrent.ConcurrentHashMap<>();
+    //#if MC >= 260000
+    //$$ private static volatile baritone.api.city.CitySchematicData cachedHubSchematic;
+    //$$ private static volatile baritone.api.city.CitySchematicData cachedStairSchematic;
+    //#endif
 
     public CityCommand() {
         super("city",
@@ -83,7 +89,7 @@ public class CityCommand extends Command {
         CityDistrictSpec.Palette palette = CityDistrictSpec.Palette.SURVIVAL;
         BlockPos playerPos = mod.getPlayer() != null ? mod.getPlayer().getBlockPos() : new BlockPos(0, 64, 0);
         int ox = playerPos.getX();
-        int oy = playerPos.getY();
+        int oy = resolveGroundY(mod, playerPos.getX(), playerPos.getY(), playerPos.getZ());
         int oz = playerPos.getZ();
 
         for (String tok : extras) {
@@ -134,8 +140,11 @@ public class CityCommand extends Command {
         activeCoordinator = coord;
         coordinatorLeaderBot = selfId;
         lastDispatchedByBot.clear();
+        lastWorkerTickMs.clear();
+        workerStepCounter.clear();
         lastHeartbeatMs = System.currentTimeMillis();
 
+        loadCachedSchematics(coord);
         exportInitialBlueprints(coord);
         List<String> roster = currentFleetRoster(mod);
         List<CityCoordinator.BotAssignment> assigned = coord.syncBots(roster, System.currentTimeMillis());
@@ -247,25 +256,199 @@ public class CityCommand extends Command {
         //#endif
     }
 
-    /** Called periodically from headless ticks to keep roles, dispatches, and Command Center telemetry live. */
+    /** Called periodically from headless ticks to keep roles, real construction, and Command Center telemetry live. */
     public static void tickCoordinator(AltoClef mod) {
         CityCoordinator coord = activeCoordinator;
         if (coord == null || !coord.isRunning()) {
             return;
         }
         String selfId = currentBotId(mod);
+        long now = System.currentTimeMillis();
+        // Every bot drives its own real vanilla construction/gathering loop when idle
+        tickWorkerBuildLoop(mod, coord, selfId, now);
+
         if (!coordinatorLeaderBot.isEmpty() && !coordinatorLeaderBot.equals(selfId)) {
             return;
         }
-        long now = System.currentTimeMillis();
-        if (now - lastHeartbeatMs < 5000L) {
+        if (now - lastHeartbeatMs < 4000L) {
             return;
         }
         lastHeartbeatMs = now;
         dispatchCycle++;
+        updateLiveBuildProgress(mod, coord);
         List<CityCoordinator.BotAssignment> assigned = coord.syncBots(currentFleetRoster(mod), now);
         applyKeepLightAndPublish(coord, assigned, true);
     }
+
+    private static int resolveGroundY(AltoClef mod, int x, int startY, int z) {
+        if (mod.getWorld() == null) return startY;
+        for (int y = startY; y >= Math.max(-60, startY - 24); y--) {
+            BlockPos p = new BlockPos(x, y, z);
+            var st = mod.getWorld().getBlockState(p);
+            if (st.isAir()) continue;
+            String key = st.getBlock().getTranslationKey();
+            if (key.contains("leaves") || key.contains("log") || key.contains("grass") && !key.contains("grass_block")
+                    || key.contains("fern") || key.contains("flower") || key.contains("vine") || key.contains("litter")) {
+                continue;
+            }
+            return y + 1;
+        }
+        return startY;
+    }
+
+    private static void loadCachedSchematics(CityCoordinator coord) {
+        //#if MC >= 260000
+        //$$ try {
+        //$$     baritone.api.city.CityPalette pal = baritone.api.city.CityPalette.parse(coord.planner().palette().wire());
+        //$$     cachedHubSchematic = baritone.api.city.CitySchematicCatalog.load(
+        //$$             baritone.api.city.CityBuildingKind.TOWN_HUB_WAREHOUSE, pal, coord.planner().hubPlot().rotation);
+        //$$     cachedStairSchematic = baritone.api.city.CitySchematicCatalog.load(
+        //$$             baritone.api.city.CityBuildingKind.BR_STAIRWELL_SHAFT, pal, coord.planner().rootStairwell().rotation);
+        //$$     coord.planner().hubPlot().updateProgress(0, cachedHubSchematic.cells().size());
+        //$$     coord.planner().rootStairwell().updateProgress(0, cachedStairSchematic.cells().size());
+        //$$ } catch (Exception e) {
+        //$$     Debug.logWarning("CITY: failed loading schematics: " + e.getMessage());
+        //$$ }
+        //#endif
+    }
+
+    private static void updateLiveBuildProgress(AltoClef mod, CityCoordinator coord) {
+        //#if MC >= 260000
+        //$$ if (mod.getWorld() == null) return;
+        //$$ baritone.api.city.CitySchematicData hubData = cachedHubSchematic;
+        //$$ if (hubData != null) {
+        //$$     CityLayoutPlanner.SurfacePlot hub = coord.planner().hubPlot();
+        //$$     int placed = 0;
+        //$$     for (baritone.api.city.CitySchematicData.Cell c : hubData.cells()) {
+        //$$         BlockPos bp = new BlockPos(hub.originX + c.x(), hub.originY + c.y(), hub.originZ + c.z());
+        //$$         if (!mod.getWorld().getBlockState(bp).isAir()) {
+        //$$             placed++;
+        //$$         }
+        //$$     }
+        //$$     hub.updateProgress(placed, hubData.cells().size());
+        //$$     if (placed > 0 && hub.stage() == CityLayoutPlanner.PlotStage.PLANNED) {
+        //$$         hub.setStage(CityLayoutPlanner.PlotStage.BUILDING);
+        //$$     }
+        //$$ }
+        //$$ baritone.api.city.CitySchematicData stairData = cachedStairSchematic;
+        //$$ if (stairData != null) {
+        //$$     CityLayoutPlanner.BackroomsTile stair = coord.planner().rootStairwell();
+        //$$     int placed = 0;
+        //$$     for (baritone.api.city.CitySchematicData.Cell c : stairData.cells()) {
+        //$$         BlockPos bp = new BlockPos(stair.originX + c.x(), stair.originY + c.y(), stair.originZ + c.z());
+        //$$         if (!mod.getWorld().getBlockState(bp).isAir()) {
+        //$$             placed++;
+        //$$         }
+        //$$     }
+        //$$     stair.updateProgress(placed, stairData.cells().size());
+        //$$ }
+        //#endif
+    }
+
+    private static void tickWorkerBuildLoop(AltoClef mod, CityCoordinator coord, String selfId, long now) {
+        //#if MC >= 260000
+        //$$ baritone.api.headless.IHeadlessHost h = BotClientBridge.hostOrNull();
+        //$$ if (h == null || mod.getPlayer() == null || mod.getWorld() == null) return;
+        //$$ Long prevMs = lastWorkerTickMs.get(selfId);
+        //$$ if (prevMs != null && now - prevMs < 2500L) return;
+        //$$ if (h.baritone() != null && h.baritone().getPathingBehavior().isPathing()) return;
+        //$$ CityCoordinator.BotAssignment assignment = coord.assignments().get(selfId);
+        //$$ if (assignment == null) return;
+        //$$ adris.altoclef.city.CityRole role = assignment.role();
+        //$$ // Builders, Artisans, and Couriers collaborate on real survival harvesting, crafting, and block placement for the Town Hub
+        //$$ if (role != adris.altoclef.city.CityRole.SURFACE_BUILDER
+        //$$         && role != adris.altoclef.city.CityRole.ARTISAN
+        //$$         && role != adris.altoclef.city.CityRole.COURIER) {
+        //$$     return;
+        //$$ }
+        //$$ lastWorkerTickMs.put(selfId, now);
+        //$$ int step = workerStepCounter.merge(selfId, 1, Integer::sum);
+        //$$ var inv = mod.getPlayer().getInventory();
+        //$$ int hotbarBlocks = 0;
+        //$$ String craftLogType = null;
+        //$$ for (int s = 0; s < 36; s++) {
+        //$$     var st = inv.getItem(s);
+        //$$     if (st.isEmpty()) continue;
+        //$$     String tk = st.getItem().getDescriptionId();
+        //$$     int dot = tk.lastIndexOf('.');
+        //$$     String itemId = dot >= 0 ? tk.substring(dot + 1) : tk;
+        //$$     if (s < 9 && (itemId.endsWith("_planks") || itemId.equals("cobblestone") || itemId.equals("stone_bricks")
+        //$$             || itemId.equals("dirt") || itemId.equals("sandstone") || itemId.endsWith("_log"))) {
+        //$$         hotbarBlocks += st.getCount();
+        //$$     }
+        //$$     if (craftLogType == null && (itemId.equals("oak_log") || itemId.equals("birch_log") || itemId.equals("spruce_log"))) {
+        //$$         craftLogType = itemId;
+        //$$     }
+        //$$ }
+        //$$ // 1. If we have logs and low planks, craft real planks in 2x2 inventory crafting!
+        //$$ if (hotbarBlocks < 8 && craftLogType != null) {
+        //$$     String planks = craftLogType.replace("_log", "_planks");
+        //$$     h.dispatchFleetCommand(selfId, "craft " + planks + " 16");
+        //$$     return;
+        //$$ }
+        //$$ // 2. If we have < 2 building blocks in hotbar, gather real wood/dirt + pick up drops!
+        //$$ if (hotbarBlocks < 2) {
+        //$$     String gatherCmd = switch (step % 4) {
+        //$$         case 0 -> "mine 2 oak_log";
+        //$$         case 1 -> "pickup";
+        //$$         case 2 -> "mine 3 dirt";
+        //$$         default -> "pickup";
+        //$$     };
+        //$$     h.dispatchFleetCommand(selfId, gatherCmd);
+        //$$     return;
+        //$$ }
+        //$$ // 3. We HAVE real building blocks -> place the next supported bottom-up cell of town_hub_warehouse.ost!
+        //$$ baritone.api.city.CitySchematicData hubData = cachedHubSchematic;
+        //$$ if (hubData == null) return;
+        //$$ CityLayoutPlanner.SurfacePlot hub = coord.planner().hubPlot();
+        //$$ int hashOff = Math.abs(selfId.hashCode()) % 3;
+        //$$ int stripMinX = hub.originX + hashOff * 5;
+        //$$ int stripMaxX = stripMinX + 5;
+        //$$ baritone.api.city.CitySchematicData.Cell chosen = findNextPlaceableCell(mod, hubData, hub.originX, hub.originY, hub.originZ, stripMinX, stripMaxX);
+        //$$ if (chosen == null) {
+        //$$     chosen = findNextPlaceableCell(mod, hubData, hub.originX, hub.originY, hub.originZ, hub.originX, hub.originX + hubData.width());
+        //$$ }
+        //$$ if (chosen != null) {
+        //$$     int wx = hub.originX + chosen.x();
+        //$$     int wy = hub.originY + chosen.y();
+        //$$     int wz = hub.originZ + chosen.z();
+        //$$     h.queuePlaceBlock(wx, wy, wz, chosen.block());
+        //$$ }
+        //#endif
+    }
+
+    //#if MC >= 260000
+    //$$ private static baritone.api.city.CitySchematicData.Cell findNextPlaceableCell(
+    //$$         AltoClef mod, baritone.api.city.CitySchematicData data, int ox, int oy, int oz, int minX, int maxX) {
+    //$$     var world = mod.getWorld();
+    //$$     for (baritone.api.city.CitySchematicData.Cell c : data.cells()) {
+    //$$         int wx = ox + c.x();
+    //$$         if (wx < minX || wx > maxX) continue;
+    //$$         int wy = oy + c.y();
+    //$$         int wz = oz + c.z();
+    //$$         BlockPos pos = new BlockPos(wx, wy, wz);
+    //$$         var st = world.getBlockState(pos);
+    //$$         if (!st.isAir() && !st.canBeReplaced()) continue;
+    //$$         // Require a real adjacent sturdy support block so vanilla placement succeeds on the first try
+    //$$         if (hasAdjacentSolid(mod, pos)) {
+    //$$             return c;
+    //$$         }
+    //$$     }
+    //$$     return null;
+    //$$ }
+    //$$
+    //$$ private static boolean hasAdjacentSolid(AltoClef mod, BlockPos pos) {
+    //$$     var world = mod.getWorld();
+    //$$     BlockPos[] neighbors = { pos.below(), pos.north(), pos.south(), pos.east(), pos.west() };
+    //$$     for (BlockPos nb : neighbors) {
+    //$$         var st = world.getBlockState(nb);
+    //$$         if (!st.isAir() && !st.canBeReplaced()) {
+    //$$             return true;
+    //$$         }
+    //$$     }
+    //$$     return false;
+    //$$ }
+    //#endif
 
     private static String currentBotId(AltoClef mod) {
         //#if MC >= 260000
@@ -323,10 +506,15 @@ public class CityCommand extends Command {
         //$$             }
         //$$         }
         //$$         if (dispatchToFleet) {
-        //$$             String liveCmd = executableHeadlessCommand(coord, a, idx);
-        //$$             String prev = lastDispatchedByBot.put(a.botId(), liveCmd);
-        //$$             if (!liveCmd.equals(prev)) {
-        //$$                 h.dispatchFleetCommand(a.botId(), liveCmd);
+        //$$             // Builders, Artisans, and Couriers run the live gather/craft/place schematic loop in tickWorkerBuildLoop
+        //$$             if (a.role() != adris.altoclef.city.CityRole.SURFACE_BUILDER
+        //$$                     && a.role() != adris.altoclef.city.CityRole.ARTISAN
+        //$$                     && a.role() != adris.altoclef.city.CityRole.COURIER) {
+        //$$                 String liveCmd = executableHeadlessCommand(coord, a, idx);
+        //$$                 String prev = lastDispatchedByBot.put(a.botId(), liveCmd);
+        //$$                 if (!liveCmd.equals(prev)) {
+        //$$                     h.dispatchFleetCommand(a.botId(), liveCmd);
+        //$$                 }
         //$$             }
         //$$         }
         //$$         idx++;

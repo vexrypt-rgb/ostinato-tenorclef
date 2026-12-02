@@ -87,14 +87,15 @@ public final class HeadlessCommands {
                 yield bad("usage: mine [count] <block>");
             }
             case "place" -> {
-                if (parts.length != 4) {
-                    yield bad("usage: place <x> <y> <z>");
+                if (parts.length != 4 && parts.length != 5) {
+                    yield bad("usage: place <x> <y> <z> [block]");
                 }
                 try {
+                    String want = parts.length == 5 ? parts[4].toLowerCase(Locale.ROOT) : "";
                     yield new Parsed(Kind.PLACE, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
-                            Integer.parseInt(parts[3]), "", null);
+                            Integer.parseInt(parts[3]), want, null);
                 } catch (NumberFormatException e) {
-                    yield bad("usage: place <x> <y> <z> (integers)");
+                    yield bad("usage: place <x> <y> <z> [block] (integers)");
                 }
             }
             case "probe" -> {

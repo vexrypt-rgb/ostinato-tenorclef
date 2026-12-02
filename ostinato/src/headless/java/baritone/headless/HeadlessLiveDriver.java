@@ -65,6 +65,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private volatile String placeStatus = "idle";
     /** When true, tickPlaceCommand keeps the already selected hotbar block instead of a throwaway. */
     private boolean placeHeldItem;
+    /** Optional target block name for schematic placement (enables auto-approach &amp; matching hotbar selection). */
+    private String placeWantBlock = "";
     // Ostinato: stay crouched across a partial-path A* wait and while hanging off a
     // placed 1-wide block. Clearing sneak on SUCCESS drops the bot into the gap.
     private boolean bridgeHold;
@@ -342,6 +344,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         placeAimed = false;
         placeAttempts = 0;
         placeHeldItem = false;
+        placeWantBlock = "";
         pendingPlaceLook = null;
         pendingPlaceWant = null;
         sentPlaceDest = null;
@@ -362,6 +365,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         placeAimed = false;
         placeAttempts = 0;
         placeHeldItem = false;
+        placeWantBlock = "";
         pendingPlaceLook = null;
         pendingPlaceWant = null;
         sentPlaceDest = null;
@@ -372,15 +376,23 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     }
 
     /**
-     * Ostinato: place one throwaway into {@code (x, y, z)} against an adjacent sturdy face.
-     * The first owned tick only aims, so the look packet is on the wire before UseItemOn.
+     * Ostinato: place one throwaway (or {@code wantBlock} with auto-approach) into {@code (x, y, z)} against an
+     * adjacent sturdy face. The first owned tick only aims, so the look packet is on the wire before UseItemOn.
      */
     void place(int x, int y, int z) {
+        place(x, y, z, "");
+    }
+
+    void place(int x, int y, int z, String wantBlock) {
+        if (placing != null && placing.getX() == x && placing.getY() == y && placing.getZ() == z) {
+            return; // Keep active approach/aim/click in flight rather than restarting every poll
+        }
         cancel();
         placing = new BlockPos(x, y, z);
         placeWait = 0;
         placeAttempts = 0;
         placeAimed = false;
+        placeWantBlock = wantBlock == null ? "" : wantBlock.trim();
         placeStatus = "placing " + placing;
     }
 
@@ -532,7 +544,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 desiredLook = new Rotation(player.getYRot(), player.getXRot());
                 look.updateTarget(pendingPlaceLook, true);
                 desiredLook = new Rotation(player.getYRot(), player.getXRot());
-            } else if (placing != null) {
+            } else if (placing != null && !host.getPathingBehavior().isPathing()) {
                 desiredLook = new Rotation(player.getYRot(), player.getXRot());
             } else if (restoredSentLook) {
                 look.restoreRawPose(desiredLook.getYaw(), desiredLook.getPitch());
@@ -659,7 +671,9 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             finishPlace("placed " + target.toShortString());
             return;
         }
-        if (++placeWait > 80 || (controller.placeRejected(target) && placeAttempts >= 4)) {
+        boolean schematicMode = placeWantBlock != null && !placeWantBlock.isEmpty();
+        int maxWait = schematicMode ? 220 : 80;
+        if (++placeWait > maxWait || (controller.placeRejected(target) && placeAttempts >= 4)) {
             finishPlace(controller.placeRejected(target) ? "rejected " + target.toShortString() : "timed out " + target.toShortString());
             return;
         }
@@ -680,13 +694,34 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         Direction face = faceToward(support, target);
         Vec3 hit = Vec3.atCenterOf(support).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
         double reach = controller.getBlockReachDistance();
-        if (player.getEyePosition().distanceToSqr(hit) > reach * reach) {
+        boolean insideTarget = player.getBoundingBox().intersects(
+                target.getX(), target.getY(), target.getZ(),
+                target.getX() + 1.0, target.getY() + 1.0, target.getZ() + 1.0);
+        if (player.getEyePosition().distanceToSqr(hit) > (reach - 0.25) * (reach - 0.25) || insideTarget) {
+            if (schematicMode) {
+                // Auto-approach with vanilla pathing until within placement reach & clear of target cell
+                if (!host.getPathingBehavior().isPathing() && !host.getPathingBehavior().planning()) {
+                    BlockPos stand = insideTarget ? target.offset(2, 0, 0) : target;
+                    host.getPathingBehavior().gotoGoal(new baritone.api.pathing.goals.GoalNear(stand, insideTarget ? 1 : 3));
+                }
+                placeStatus = "approaching " + target.toShortString();
+                return;
+            }
             finishPlace("out of reach " + target.toShortString());
             return;
+        }
+        if (schematicMode && host.getPathingBehavior().isPathing()) {
+            host.getPathingBehavior().cancelEverything();
+            input.clearAllKeys();
         }
         if (placeHeldItem) {
             if (!(player.getMainHandItem().getItem() instanceof BlockItem)) {
                 finishPlace("no held block " + target.toShortString());
+                return;
+            }
+        } else if (schematicMode) {
+            if (!selectHotbarBlockForSchematic(placeWantBlock)) {
+                finishPlace("no building block " + target.toShortString());
                 return;
             }
         } else if (!host.selectThrowawayForLocation(true, target.getX(), target.getY(), target.getZ())) {
@@ -730,6 +765,36 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         markSentPlace(target);
         placeAttempts++;
         placeStatus = "clicked " + target.toShortString();
+    }
+
+    private boolean selectHotbarBlockForSchematic(String wantBlock) {
+        String want = wantBlock.startsWith("minecraft:") ? wantBlock.substring("minecraft:".length()) : wantBlock;
+        var inv = player.getInventory();
+        int fallbackSlot = -1;
+        int woodFallback = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            var stack = inv.getItem(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem)) {
+                continue;
+            }
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+            if (id.equals(want)) {
+                inv.setSelectedSlot(slot);
+                return true;
+            }
+            if (woodFallback < 0 && (id.endsWith("_planks") || id.endsWith("_log") || id.equals("stone_bricks") || id.equals("cobblestone"))) {
+                woodFallback = slot;
+            }
+            if (fallbackSlot < 0 && (id.equals("dirt") || id.equals("sand") || id.equals("gravel") || id.equals("sandstone"))) {
+                fallbackSlot = slot;
+            }
+        }
+        int chosen = woodFallback >= 0 ? woodFallback : fallbackSlot;
+        if (chosen >= 0) {
+            inv.setSelectedSlot(chosen);
+            return true;
+        }
+        return false;
     }
 
     private BlockPos findSupport(BlockPos target) {
