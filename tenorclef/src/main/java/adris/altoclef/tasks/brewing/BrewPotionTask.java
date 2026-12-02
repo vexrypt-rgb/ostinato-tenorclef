@@ -213,6 +213,9 @@ public final class BrewPotionTask extends Task {
             behaviourPushed = true;
             List<Item> protectedItems = new ArrayList<>(List.of(
                     Items.POTION, Items.SPLASH_POTION, Items.LINGERING_POTION, Items.BLAZE_POWDER));
+            if (request.acquire()) {
+                protectedItems.add(Items.GLASS_BOTTLE);
+            }
             for (String reagent : request.job().reagentItems()) {
                 Item item = ItemComponentReader.itemById(reagent);
                 if (item != Items.AIR) protectedItems.add(item);

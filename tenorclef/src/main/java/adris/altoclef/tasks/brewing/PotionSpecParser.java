@@ -101,18 +101,31 @@ public final class PotionSpecParser {
                             + "strengthens it, but no 26.3 potion type has both");
         }
 
-        // Duration and level words are tier statements too; they must agree with each other and with explicit words.
+        // Duration and level words are tier constraints; intersect them with any explicit tier word so valid
+        // combinations like "extended fire resistance I" or "strong turtle master 0:20" resolve cleanly while
+        // genuine contradictions like "extended fire resistance 3:00" or "strong healing I" are rejected.
+        EnumSet<PotionCatalog.Tier> allowed = tiers.isEmpty()
+                ? EnumSet.copyOf(PotionCatalog.tiersOf(family))
+                : EnumSet.copyOf(tiers);
         if (durationTicks != null) {
-            tiers.add(tierByDuration(family, durationTicks, text));
+            EnumSet<PotionCatalog.Tier> byDur = tiersByDuration(family, durationTicks);
+            allowed.retainAll(byDur);
+            if (allowed.isEmpty()) {
+                throw new BrewValidationException(Code.CONTRADICTORY_TIER,
+                        "'" + text.trim() + "' names conflicting tiers for " + family);
+            }
         }
         if (numeral != null) {
-            tiers.add(tierByNumeral(family, numeral, text));
+            EnumSet<PotionCatalog.Tier> byNum = tiersByNumeral(family, numeral);
+            allowed.retainAll(byNum);
+            if (allowed.isEmpty()) {
+                throw new BrewValidationException(Code.CONTRADICTORY_TIER,
+                        "'" + text.trim() + "' names conflicting tiers for " + family);
+            }
         }
-        if (tiers.size() > 1) {
-            throw new BrewValidationException(Code.CONTRADICTORY_TIER,
-                    "'" + text.trim() + "' names conflicting tiers " + tiers + " for " + family);
-        }
-        PotionCatalog.Tier tier = tiers.isEmpty() ? PotionCatalog.Tier.BASE : tiers.iterator().next();
+        PotionCatalog.Tier tier = allowed.contains(PotionCatalog.Tier.BASE)
+                ? PotionCatalog.Tier.BASE
+                : allowed.iterator().next();
 
         Optional<String> id = PotionCatalog.idFor(family, tier);
         if (id.isEmpty()) {
@@ -147,14 +160,18 @@ public final class PotionSpecParser {
                         + String.join(", ", PotionCatalog.families()));
     }
 
-    private static PotionCatalog.Tier tierByDuration(String family, int ticks, String original) {
+    private static EnumSet<PotionCatalog.Tier> tiersByDuration(String family, int ticks) {
+        EnumSet<PotionCatalog.Tier> matched = EnumSet.noneOf(PotionCatalog.Tier.class);
         List<String> offered = new ArrayList<>();
         for (PotionCatalog.Tier t : PotionCatalog.tiersOf(family)) {
             PotionCatalog.Info info = PotionCatalog.info(PotionCatalog.idFor(family, t).orElseThrow()).orElseThrow();
             if (info.durationTicks() == ticks && info.durationTicks() > 0) {
-                return t;
+                matched.add(t);
             }
             if (info.durationTicks() > 0) offered.add(info.durationText() + " (" + t.word() + ")");
+        }
+        if (!matched.isEmpty()) {
+            return matched;
         }
         int sec = ticks / 20;
         String asked = (sec / 60) + ":" + String.format(Locale.ROOT, "%02d", sec % 60);
@@ -163,15 +180,18 @@ public final class PotionSpecParser {
                         ? " (it is an instant or effect-less potion)" : "; available durations: " + String.join(", ", offered)));
     }
 
-    private static PotionCatalog.Tier tierByNumeral(String family, String numeral, String original) {
+    private static EnumSet<PotionCatalog.Tier> tiersByNumeral(String family, String numeral) {
+        EnumSet<PotionCatalog.Tier> matched = EnumSet.noneOf(PotionCatalog.Tier.class);
         List<String> offered = new ArrayList<>();
         for (PotionCatalog.Tier t : PotionCatalog.tiersOf(family)) {
             PotionCatalog.Info info = PotionCatalog.info(PotionCatalog.idFor(family, t).orElseThrow()).orElseThrow();
-            // Base and extended share a level; the numeral then says nothing about duration, so only the first match counts.
             if (info.levelLabel().equals(numeral)) {
-                return t == PotionCatalog.Tier.EXTENDED ? PotionCatalog.Tier.BASE : t;
+                matched.add(t);
             }
             offered.add(info.levelLabel() + " (" + t.word() + ")");
+        }
+        if (!matched.isEmpty()) {
+            return matched;
         }
         throw new BrewValidationException(Code.BAD_LEVEL,
                 family + " has no level " + numeral + "; available levels: " + String.join(", ", offered));

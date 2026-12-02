@@ -32,6 +32,10 @@ public class PotionSpecParserTest {
         Assertions.assertEquals("potion:long_night_vision", key("long night vision"));
         Assertions.assertEquals("potion:long_water_breathing", key("prolonged water_breathing"));
         Assertions.assertEquals("potion:strong_turtle_master", key("strong turtle master"));
+        Assertions.assertEquals("potion:strong_turtle_master", key("strong turtle master 0:20"));
+        Assertions.assertEquals("potion:long_turtle_master", key("turtle master IV 0:40"));
+        Assertions.assertEquals("potion:long_fire_resistance", key("extended fire resistance I"));
+        Assertions.assertEquals("potion:long_slowness", key("extended slowness I"));
         Assertions.assertEquals("potion:strong_harming", key("harming II"));
         Assertions.assertEquals("potion:awkward", key("awkward potion"));
     }
