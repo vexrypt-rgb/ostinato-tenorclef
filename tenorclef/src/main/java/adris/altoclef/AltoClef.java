@@ -352,6 +352,10 @@ public class AltoClef implements ModInitializer {
 
     public void onHeadlessTick() {
         onClientTick();
+        try {
+            adris.altoclef.commands.CityCommand.tickCoordinator(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     // Client tick

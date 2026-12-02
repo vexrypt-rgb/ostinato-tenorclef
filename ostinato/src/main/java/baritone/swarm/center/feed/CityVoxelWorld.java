@@ -203,15 +203,21 @@ public final class CityVoxelWorld {
 
     public synchronized List<Voxel> visibleVoxels(int minYBound, int maxYBound, int maxVoxels,
                                                   int focusWorldX, int focusWorldZ) {
+        return visibleVoxels(minYBound, maxYBound, maxVoxels, focusWorldX, (minYBound + maxYBound) / 2, focusWorldZ);
+    }
+
+    public synchronized List<Voxel> visibleVoxels(int minYBound, int maxYBound, int maxVoxels,
+                                                  int focusWorldX, int focusWorldY, int focusWorldZ) {
         int cap = maxVoxels <= 0 ? 40_000 : maxVoxels;
         int focusSx = focusWorldX >> 4;
+        int focusSy = focusWorldY >> 4;
         int focusSz = focusWorldZ >> 4;
         List<Voxel> out = new ArrayList<>(Math.min(cap, 8192));
-        // Snapshot & prioritize sections closest to the camera target so central city/Backrooms always render first
+        // Snapshot & prioritize sections closest in 3D to the camera target so central city/Backrooms always render first
         List<Section> snap = new ArrayList<>(sections.values());
         snap.sort((a, b) -> {
-            int da = (a.sx - focusSx) * (a.sx - focusSx) + (a.sz - focusSz) * (a.sz - focusSz);
-            int db = (b.sx - focusSx) * (b.sx - focusSx) + (b.sz - focusSz) * (b.sz - focusSz);
+            int da = (a.sx - focusSx) * (a.sx - focusSx) + (a.sz - focusSz) * (a.sz - focusSz) + (a.sy - focusSy) * (a.sy - focusSy) * 3;
+            int db = (b.sx - focusSx) * (b.sx - focusSx) + (b.sz - focusSz) * (b.sz - focusSz) + (b.sy - focusSy) * (b.sy - focusSy) * 3;
             if (da != db) return Integer.compare(da, db);
             return Integer.compare(b.sy, a.sy);
         });

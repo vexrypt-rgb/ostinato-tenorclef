@@ -56,6 +56,32 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
     private final DiffEntry[] diffRing;
     private long seq;
     private long evictedSections;
+    private volatile boolean focusSet;
+    private volatile int focusSx;
+    private volatile int focusSy;
+    private volatile int focusSz;
+
+    /** Pins section retention &amp; snapshot ordering around the active city origin (Surface + Backrooms band). */
+    public synchronized void setFocus(int worldX, int worldY, int worldZ) {
+        this.focusSx = worldX >> 4;
+        this.focusSy = worldY >> 4;
+        this.focusSz = worldZ >> 4;
+        this.focusSet = true;
+    }
+
+    /** Pins focus on first bot spawn before {@code @city start} runs so outer underground chunks never evict spawn. */
+    public synchronized void setFocusIfUnset(int worldX, int worldY, int worldZ) {
+        if (!this.focusSet) {
+            setFocus(worldX, worldY, worldZ);
+        }
+    }
+
+    private int sectionDistSq(int sx, int sy, int sz) {
+        int dx = sx - focusSx;
+        int dy = sy - focusSy;
+        int dz = sz - focusSz;
+        return dx * dx + dz * dz + dy * dy * 4;
+    }
 
     public HeadlessWorldDiffTracker() {
         this(MAX_SECTIONS, MAX_DIFFS);
@@ -97,6 +123,14 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
             if (worldY0 + 15 < DEFAULT_MIN_Y || worldY0 > DEFAULT_MAX_Y) {
                 continue;
             }
+            if (focusSet) {
+                int dx = Math.abs(cx - focusSx);
+                int dz = Math.abs(cz - focusSz);
+                int dy = sy - focusSy;
+                if (dx > 6 || dz > 6 || dy < -2 || dy > 2) {
+                    continue;
+                }
+            }
             ingestSection(cx, sy, cz, pc);
         }
     }
@@ -127,6 +161,26 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
             long key = sectionKey(sx, sy, sz);
             Section existing = sections.get(key);
             if (existing == null) {
+                if (focusSet && sections.size() >= maxSections) {
+                    int incDist = sectionDistSq(sx, sy, sz);
+                    long farthestKey = -1L;
+                    int farthestDist = -1;
+                    for (Map.Entry<Long, Section> e : sections.entrySet()) {
+                        Section cand = e.getValue();
+                        int d = sectionDistSq(cand.sx, cand.sy, cand.sz);
+                        if (d > farthestDist) {
+                            farthestDist = d;
+                            farthestKey = e.getKey();
+                        }
+                    }
+                    if (incDist >= farthestDist) {
+                        return; // Keep closer city/Backrooms sections instead of churning outer chunks
+                    }
+                    if (farthestKey != -1L) {
+                        sections.remove(farthestKey);
+                        evictedSections++;
+                    }
+                }
                 existing = new Section(sx, sy, sz);
                 putSectionWithLru(key, existing);
             }
@@ -206,9 +260,18 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
         root.add("palette", pal);
 
         JsonArray secArr = new JsonArray();
-        // Emit most recently touched sections first up to cap
+        // Emit sections closest to focus (or most recently touched when focus is unset) up to cap
         List<Section> list = new ArrayList<>(sections.values());
-        list.sort((a, b) -> Long.compare(b.touchedSeq, a.touchedSeq));
+        if (focusSet) {
+            list.sort((a, b) -> {
+                int da = sectionDistSq(a.sx, a.sy, a.sz);
+                int db = sectionDistSq(b.sx, b.sy, b.sz);
+                if (da != db) return Integer.compare(da, db);
+                return Long.compare(b.touchedSeq, a.touchedSeq);
+            });
+        } else {
+            list.sort((a, b) -> Long.compare(b.touchedSeq, a.touchedSeq));
+        }
         int limit = Math.min(cap, list.size());
         for (int i = 0; i < limit; i++) {
             Section s = list.get(i);

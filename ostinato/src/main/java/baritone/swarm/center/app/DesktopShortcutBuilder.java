@@ -264,12 +264,11 @@ public final class DesktopShortcutBuilder {
         sb.append("set \"BOT_COUNT=").append(bots).append("\"\r\n");
         sb.append("set \"CTRL_PORT=").append(controlPort).append("\"\r\n");
         sb.append("set \"CITY_CMD=").append(safeCmd).append("\"\r\n");
-        sb.append("start \"Ostinato Headless Swarm\" /MIN cmd /c \"call \"%REPO_ROOT%\\scripts\\start-headless-multi.bat\" --bots %BOT_COUNT% --host %MC_HOST% --port %MC_PORT% --control-port %CTRL_PORT% --stagger-ms 150 --swarm-auto --no-stdin\"\r\n");
-        sb.append("timeout /t 4 /nobreak >NUL\r\n");
-        sb.append("powershell -NoProfile -Command \"try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:%CTRL_PORT%/bots/all/command' -ContentType 'text/plain' -Body $env:CITY_CMD | Out-Null } catch {}\"\r\n");
+        sb.append("start \"Ostinato Headless Swarm\" /MIN cmd /c \"call \"%REPO_ROOT%\\scripts\\start-headless-multi.bat\" --bots %BOT_COUNT% --prefix CityBot --host %MC_HOST% --port %MC_PORT% --control-port %CTRL_PORT% --stagger-ms 150 --seconds 0 --with-tenorclef --swarm-auto --no-stdin\"\r\n");
+        sb.append("powershell -NoProfile -Command \"for($i=0;$i -lt 45;$i++){ try { $b=Invoke-RestMethod -Uri 'http://127.0.0.1:%CTRL_PORT%/bots' -TimeoutSec 2; if($b.bots.Count -ge 1){ break } } catch {}; Start-Sleep -Seconds 1 }; Start-Sleep -Seconds 3; try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:%CTRL_PORT%/bots/CityBot1/command' -ContentType 'text/plain' -Body $env:CITY_CMD | Out-Null } catch {}\"\r\n");
         if (openIsoView) {
-            sb.append("pushd \"%REPO_ROOT%\\ostinato\\center-app\"\r\n");
-            sb.append("start \"Ostinato Command Center\" /B cmd /c \"..\\gradlew.bat --no-daemon run --args=--control-port %CTRL_PORT% --layout city\"\r\n");
+            sb.append("pushd \"%REPO_ROOT%\\ostinato\"\r\n");
+            sb.append("start \"Ostinato Command Center\" /B cmd /c \"gradlew.bat --no-daemon -p center-app run --args=\"--control-port %CTRL_PORT% --layout city --pos 80,60\"\"\r\n");
             sb.append("popd\r\n");
         }
         sb.append("del /q \"%LOCK_FILE%\" 2>NUL\r\n");
@@ -298,11 +297,12 @@ public final class DesktopShortcutBuilder {
         sb.append("trap 'rm -f \"$LOCK_FILE\"' EXIT\n");
         sb.append("REPO_ROOT='").append(repoRoot.toString().replace("'", "")).append("'\n");
         sb.append("\"$REPO_ROOT/scripts/start-headless-multi.sh\" --bots ").append(bots)
-                .append(" --host '").append(host).append("' --port ").append(port)
-                .append(" --control-port ").append(controlPort).append(" --stagger-ms 150 --swarm-auto --no-stdin &\n");
-        sb.append("sleep 4\n");
+                .append(" --prefix CityBot --host '").append(host).append("' --port ").append(port)
+                .append(" --control-port ").append(controlPort).append(" --stagger-ms 150 --seconds 0 --with-tenorclef --swarm-auto --no-stdin &\n");
+        sb.append("for _i in $(seq 1 45); do curl -sf \"http://127.0.0.1:").append(controlPort).append("/bots\" >/dev/null && break; sleep 1; done\n");
+        sb.append("sleep 3\n");
         sb.append("curl -sf -X POST -H 'Content-Type: text/plain' --data '").append(safeCmd)
-                .append("' \"http://127.0.0.1:").append(controlPort).append("/bots/all/command\" >/dev/null || true\n");
+                .append("' \"http://127.0.0.1:").append(controlPort).append("/bots/CityBot1/command\" >/dev/null || true\n");
         if (openIsoView) {
             sb.append("(cd \"$REPO_ROOT/ostinato\" && ./gradlew --no-daemon -p center-app run --args='--control-port ")
                     .append(controlPort).append(" --layout city') &\n");

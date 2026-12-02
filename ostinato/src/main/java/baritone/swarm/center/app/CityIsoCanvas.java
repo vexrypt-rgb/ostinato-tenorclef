@@ -215,14 +215,18 @@ public final class CityIsoCanvas extends JComponent {
         Arrays.fill(pix, style.theme.background());
         Arrays.fill(zbuf, Float.POSITIVE_INFINITY);
 
-        int minYBound = -64;
+        int minYBound = switch (mode) {
+            case SURFACE -> Math.max(-64, (int) Math.floor(camera.targetY) - 22);
+            case BACKROOMS_CUTAWAY, SPLIT_XRAY -> Math.max(-64, cutawayY - 12);
+        };
         int maxYBound = switch (mode) {
-            case SURFACE -> 256;
+            case SURFACE -> Math.min(256, (int) Math.floor(camera.targetY) + 36);
             case BACKROOMS_CUTAWAY, SPLIT_XRAY -> cutawayY;
         };
 
         List<CityVoxelWorld.Voxel> voxels = world.visibleVoxels(
-                minYBound, maxYBound, 36_000, (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetZ));
+                minYBound, maxYBound, 36_000,
+                (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetY), (int) Math.floor(camera.targetZ));
         rasterVoxels(pix, zbuf, w, h, voxels, maxYBound);
 
         Graphics2D g = backbuffer.createGraphics();

@@ -335,7 +335,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
         java.util.List<String> ids = new java.util.ArrayList<>();
         for (HeadlessFleetController.ManagedBot mb : fc.listBots()) {
-            ids.add(mb.id());
+            if (mb.bot().state() != State.DISCONNECTED) {
+                ids.add(mb.id());
+            }
         }
         return ids;
     }
@@ -823,6 +825,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         yRot = yaw;
         xRot = pitch;
         spawnKnown = true;
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.worldDiffs().setFocusIfUnset((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        }
         spawnTeleports++;
         // Do not send our own position in this tick; wait for the accepted pose.
         movementSuppressedUntilTick.set((int) ticks.get());

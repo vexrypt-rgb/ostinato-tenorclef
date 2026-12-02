@@ -308,6 +308,18 @@ public final class HeadlessFleetController {
 
     public void setCityTelemetryJson(String json) {
         this.cityTelemetryJson = json == null ? "" : json;
+        if (json != null && !json.isBlank()) {
+            try {
+                JsonObject obj = JsonParser.parseString(json).getAsJsonObject();
+                if (obj.has("origin") && obj.get("origin").isJsonArray()) {
+                    JsonArray arr = obj.getAsJsonArray("origin");
+                    if (arr.size() >= 3) {
+                        worldDiffs.setFocus(arr.get(0).getAsInt(), arr.get(1).getAsInt(), arr.get(2).getAsInt());
+                    }
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     public String cityTelemetryJson() {

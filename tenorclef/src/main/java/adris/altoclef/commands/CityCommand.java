@@ -34,6 +34,9 @@ import java.util.Locale;
 public class CityCommand extends Command {
 
     private static volatile CityCoordinator activeCoordinator;
+    private static volatile String coordinatorLeaderBot = "";
+    private static volatile long lastHeartbeatMs = 0L;
+    private static final java.util.Map<String, String> lastDispatchedByBot = new java.util.concurrent.ConcurrentHashMap<>();
 
     public CityCommand() {
         super("city",
@@ -68,6 +71,7 @@ public class CityCommand extends Command {
             case "roles" -> handleRoles();
             case "expand" -> handleExpand(mod);
             case "stop" -> handleStop(mod);
+            case "keeplight" -> handleKeepLight(extras);
             default -> Debug.logWarning("Usage: @city start [bots=N] [palette=survival|authentic] [origin=x,y,z] | scale <N> | status | roles | expand | stop");
         }
         finish();
@@ -114,15 +118,27 @@ public class CityCommand extends Command {
             }
         }
 
+        // Guard against duplicate start if @city start was broadcast to /bots/all/command
+        String selfId = currentBotId(mod);
+        CityCoordinator existing = activeCoordinator;
+        if (existing != null && existing.isRunning()
+                && !coordinatorLeaderBot.isEmpty() && !coordinatorLeaderBot.equals(selfId)) {
+            Debug.logMessage("CITY already coordinated by " + coordinatorLeaderBot + "; syncing.");
+            return;
+        }
+
         String dim = WorldHelper.getCurrentDimension().name().toLowerCase(Locale.ROOT);
         CityCoordinator coord = new CityCoordinator(
                 ox, oy, oz, bots, palette, dim, new CityBackpressure(), CityLayoutPlanner.HazardProbe.ALWAYS_SAFE);
         activeCoordinator = coord;
+        coordinatorLeaderBot = selfId;
+        lastDispatchedByBot.clear();
+        lastHeartbeatMs = System.currentTimeMillis();
 
         exportInitialBlueprints(coord);
         List<String> roster = currentFleetRoster(mod);
         List<CityCoordinator.BotAssignment> assigned = coord.syncBots(roster, System.currentTimeMillis());
-        applyKeepLightAndPublish(coord, assigned);
+        applyKeepLightAndPublish(coord, assigned, true);
 
         // Request real-time scale if requested bots differs from current fleet size
         if (bots != roster.size()) {
@@ -159,7 +175,7 @@ public class CityCommand extends Command {
         requestFleetScaleIfHeadless(target);
         if (coord != null) {
             List<CityCoordinator.BotAssignment> assigned = coord.syncBots(currentFleetRoster(mod), System.currentTimeMillis());
-            applyKeepLightAndPublish(coord, assigned);
+            applyKeepLightAndPublish(coord, assigned, true);
         }
         Debug.logMessage("CITY scaling fleet in real time to target=" + target + " bot(s)");
     }
@@ -171,7 +187,7 @@ public class CityCommand extends Command {
             return;
         }
         List<CityCoordinator.BotAssignment> assigned = coord.syncBots(currentFleetRoster(mod), System.currentTimeMillis());
-        applyKeepLightAndPublish(coord, assigned);
+        applyKeepLightAndPublish(coord, assigned, true);
         Debug.logMessage("CITY rebalanced: " + coord.statusSummary());
     }
 
@@ -203,7 +219,7 @@ public class CityCommand extends Command {
         }
         String res = coord.requestExpand(false);
         List<CityCoordinator.BotAssignment> assigned = coord.syncBots(currentFleetRoster(mod), System.currentTimeMillis());
-        applyKeepLightAndPublish(coord, assigned);
+        applyKeepLightAndPublish(coord, assigned, true);
         Debug.logMessage("CITY " + res);
     }
 
@@ -214,8 +230,47 @@ public class CityCommand extends Command {
             return;
         }
         coord.stop();
+        lastDispatchedByBot.clear();
+        coordinatorLeaderBot = "";
         publishTelemetryIfHeadless(coord.toTelemetryJson());
         Debug.logMessage("CITY stopped; all region/chest leases released.");
+    }
+
+    private void handleKeepLight(List<String> extras) {
+        boolean enable = extras.isEmpty() || !"off".equalsIgnoreCase(extras.get(0));
+        //#if MC >= 260000
+        //$$ baritone.api.headless.IHeadlessHost h = BotClientBridge.hostOrNull();
+        //$$ if (h != null) {
+        //$$     h.setKeepLight(enable);
+        //$$ }
+        //#endif
+    }
+
+    /** Called periodically from headless ticks to keep roles, dispatches, and Command Center telemetry live. */
+    public static void tickCoordinator(AltoClef mod) {
+        CityCoordinator coord = activeCoordinator;
+        if (coord == null || !coord.isRunning()) {
+            return;
+        }
+        String selfId = currentBotId(mod);
+        if (!coordinatorLeaderBot.isEmpty() && !coordinatorLeaderBot.equals(selfId)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastHeartbeatMs < 2000L) {
+            return;
+        }
+        lastHeartbeatMs = now;
+        List<CityCoordinator.BotAssignment> assigned = coord.syncBots(currentFleetRoster(mod), now);
+        applyKeepLightAndPublish(coord, assigned, true);
+    }
+
+    private static String currentBotId(AltoClef mod) {
+        //#if MC >= 260000
+        //$$ baritone.api.headless.IHeadlessHost h = BotClientBridge.hostOrNull();
+        //$$ if (h != null && h.botId() != null) return h.botId();
+        //#endif
+        return mod.getPlayer() != null ? mod.getPlayer().getName().getString() : "Player";
     }
 
     private static int currentFleetCount() {
@@ -249,19 +304,54 @@ public class CityCommand extends Command {
         //#endif
     }
 
-    private static void applyKeepLightAndPublish(CityCoordinator coord, List<CityCoordinator.BotAssignment> assigned) {
+    private static void applyKeepLightAndPublish(CityCoordinator coord, List<CityCoordinator.BotAssignment> assigned, boolean dispatchToFleet) {
         //#if MC >= 260000
         //$$ baritone.api.headless.IHeadlessHost h = BotClientBridge.hostOrNull();
         //$$ if (h != null) {
         //$$     String selfId = h.botId();
+        //$$     int idx = 0;
         //$$     for (CityCoordinator.BotAssignment a : assigned) {
         //$$         if (a.botId().equals(selfId)) {
         //$$             h.setKeepLight(a.keepLightRequired());
+        //$$         } else if (dispatchToFleet && a.keepLightRequired()) {
+        //$$             String klKey = "kl:" + a.botId();
+        //$$             if (!"on".equals(lastDispatchedByBot.get(klKey))) {
+        //$$                 lastDispatchedByBot.put(klKey, "on");
+        //$$                 h.dispatchFleetCommand(a.botId(), "@city keeplight on");
+        //$$             }
         //$$         }
+        //$$         if (dispatchToFleet) {
+        //$$             String liveCmd = executableHeadlessCommand(coord, a, idx);
+        //$$             String prev = lastDispatchedByBot.put(a.botId(), liveCmd);
+        //$$             if (!liveCmd.equals(prev)) {
+        //$$                 h.dispatchFleetCommand(a.botId(), liveCmd);
+        //$$             }
+        //$$         }
+        //$$         idx++;
         //$$     }
         //$$     h.publishCityTelemetry(coord.toTelemetryJson());
         //$$ }
         //#endif
+    }
+
+    /** Translates a city role assignment into a concrete vanilla controls-only command executable by HeadlessBot. */
+    private static String executableHeadlessCommand(CityCoordinator coord, CityCoordinator.BotAssignment a, int idx) {
+        int ox = coord.planner().originX();
+        int oy = coord.planner().originY();
+        int oz = coord.planner().originZ();
+        int ringOffset = 4 + (idx % 4) * 3;
+        return switch (a.role()) {
+            case SURFACE_BUILDER -> "goto " + (ox + 2 + (idx % 3) * 4) + " " + oy + " " + (oz + 2 + ((idx / 3) % 3) * 4);
+            case BACKROOMS_CREW -> "goto " + (ox + 6 + (idx % 3) * 2) + " " + oy + " " + (oz + 6 + ((idx / 2) % 3) * 2);
+            case SCOUT -> "goto " + (ox + 18) + " " + oy + " " + (oz + ringOffset);
+            case MINER -> "goto " + (ox + 16 + (idx % 3) * 4) + " " + oy + " " + (oz - 10);
+            case FARMER_RANCHER -> "goto " + (ox - 12) + " " + oy + " " + (oz + 4);
+            case COURIER -> "goto " + (ox + 3) + " " + oy + " " + (oz + 4);
+            case ALCHEMIST -> "goto " + (ox - 10) + " " + oy + " " + (oz - 10);
+            case ARTISAN -> "goto " + (ox + 12) + " " + oy + " " + (oz - 6);
+            case GUARD -> "goto " + (ox + 7) + " " + oy + " " + (oz - 4);
+            case SPAWNPROOF_UPKEEP -> "goto " + (ox + 7) + " " + oy + " " + (oz + 14);
+        };
     }
 
     private static void exportInitialBlueprints(CityCoordinator coord) {

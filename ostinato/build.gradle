@@ -221,10 +221,28 @@ tasks.register('runHeadlessMulti', JavaExec) {
         }
     }
     if (tcJarFile != null && tcJarFile.isFile()) {
-        def fabricLoaderJars = project(':fabric').configurations.compileClasspath.files.findAll {
-            it.name.startsWith('fabric-loader-') && it.name.endsWith('.jar') && !it.name.endsWith('-sources.jar')
+        classpath += files(tcJarFile)
+        doFirst {
+            def fabricJars = [] as LinkedHashSet<File>
+            ['runtimeClasspath', 'compileClasspath', 'fabric'].each { cfgName ->
+                def cfg = project(':fabric').configurations.findByName(cfgName)
+                if (cfg != null && cfg.canBeResolved) {
+                    cfg.files.findAll {
+                        (it.name.startsWith('fabric-loader-') || it.name.startsWith('fabric-api-')
+                                || it.name.startsWith('fabric-lifecycle-events-')
+                                || it.name.startsWith('fabric-key-binding-api-')
+                                || it.name.startsWith('fabric-networking-api-')
+                                || it.name.startsWith('fabric-resource-loader-')
+                                || it.name.startsWith('fabric-command-api-')
+                                || it.name.startsWith('fabric-rendering-')) &&
+                        it.name.endsWith('.jar') && !it.name.endsWith('-sources.jar')
+                    }.each { fabricJars.add(it) }
+                }
+            }
+            if (!fabricJars.isEmpty()) {
+                classpath += files(fabricJars)
+            }
         }
-        classpath += files(tcJarFile) + files(fabricLoaderJars)
     }
     maxHeapSize = project.findProperty('multiXmx') ?: '2g'
     jvmArgs '--enable-native-access=ALL-UNNAMED', '-Djava.awt.headless=true'

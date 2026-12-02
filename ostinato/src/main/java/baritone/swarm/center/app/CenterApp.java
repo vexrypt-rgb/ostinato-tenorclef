@@ -134,7 +134,7 @@ public final class CenterApp {
                 shell.setPrefsDir(prefs);
             }
             if (shell.cityView() != null) {
-                shell.cityView().configureShortcutPaths(Path.of(".").toAbsolutePath().normalize(), prefs, null, liveControlPort);
+                shell.cityView().configureShortcutPaths(resolveRepoRoot(), prefs, null, liveControlPort);
             }
             if (liveHeadless != null) {
                 shell.setOnScaleFleet(liveHeadless::scaleFleet);
@@ -163,6 +163,18 @@ public final class CenterApp {
             }
             logger.line("shown at " + frame.getX() + "," + frame.getY());
         });
+    }
+
+    private static Path resolveRepoRoot() {
+        Path cur = Path.of(".").toAbsolutePath().normalize();
+        for (int i = 0; i < 6 && cur != null; i++) {
+            if (Files.isRegularFile(cur.resolve("scripts").resolve("start-headless-multi.bat"))
+                    || Files.isRegularFile(cur.resolve("scripts").resolve("start-headless-multi.sh"))) {
+                return cur;
+            }
+            cur = cur.getParent();
+        }
+        return Path.of(".").toAbsolutePath().normalize();
     }
 
     /** The frame, shown at {@code pos} (second monitor) without taking focus. */
