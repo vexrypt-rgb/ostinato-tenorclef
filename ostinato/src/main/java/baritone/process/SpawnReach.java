@@ -67,9 +67,22 @@ public final class SpawnReach {
     }
 
     public static SpawnReach flood(Baritone baritone, SpawnBox box, int sx, int sy, int sz) {
+        return floodInternal(baritone, box, sx, sy, sz, false);
+    }
+
+    /**
+     * Same reach flood as {@link #flood}, but allows starting anywhere within {@link #MARGIN_XZ} / {@link #MARGIN_Y}
+     * of {@code box} (used by multi-bot sub-regions when a bot stands just across a sub-region seam). Still reports
+     * ONLY cells strictly inside {@code box}.
+     */
+    public static SpawnReach floodFromNear(Baritone baritone, SpawnBox box, int sx, int sy, int sz) {
+        return floodInternal(baritone, box, sx, sy, sz, true);
+    }
+
+    private static SpawnReach floodInternal(Baritone baritone, SpawnBox box, int sx, int sy, int sz, boolean allowNearStart) {
         BitSet reach = new BitSet();
         BitSet dig = new BitSet();
-        if (box.index(sx, sy, sz) < 0) {
+        if (allowNearStart ? !near(box, sx, sy, sz) : box.index(sx, sy, sz) < 0) {
             return new SpawnReach(reach, dig, false);
         }
         CalculationContext walkCtx = noPlacing(new CalculationContext(baritone, true));

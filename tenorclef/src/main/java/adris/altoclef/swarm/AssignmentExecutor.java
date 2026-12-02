@@ -52,5 +52,8 @@ public interface AssignmentExecutor {
 
     default boolean alive() { return true; }
 
+    /** Ordinary torches in this agent's inventory, or -1 when unknown/not applicable. */
+    default int torchCount() { return -1; }
+
     default String risk() { return ""; }
 }

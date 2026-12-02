@@ -25,14 +25,26 @@ import java.util.Locale;
 public class SpawnProofCommand extends Command {
 
     public SpawnProofCommand() {
-        super("spawnproof", "Torch-light the dark spawnable floor in the #sel region and report what was verified (Ostinato).",
-                new StringArg("action", "status"));
+        super("spawnproof", "Torch-light the dark spawnable floor in the #sel region and report what was verified (Ostinato / Swarm).",
+                new StringArg("action", "status"),
+                new StringArg("arg1", ""),
+                new StringArg("arg2", ""));
     }
 
     @Override
     protected void call(AltoClef mod, ArgParser parser) throws CommandException {
         String action = parser.get(String.class);
+        String arg1 = parser.get(String.class);
+        String arg2 = parser.get(String.class);
         String sub = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
+        if ("swarm".equals(sub)) {
+            StringBuilder cmd = new StringBuilder("@swarm spawnproof");
+            if (arg1 != null && !arg1.isBlank()) cmd.append(' ').append(arg1.trim());
+            if (arg2 != null && !arg2.isBlank()) cmd.append(' ').append(arg2.trim());
+            AltoClef.getCommandExecutor().execute(cmd.toString());
+            finish();
+            return;
+        }
         //#if MC < 260000
         Debug.logWarning("@spawnproof is only supported on Minecraft 26.3 with Ostinato ISpawnProofProcess.");
         finish();
@@ -50,7 +62,7 @@ public class SpawnProofCommand extends Command {
         //$$     case "report" -> out = proc.report();
         //$$     case "status" -> out = proc.status();
         //$$     case "cancel", "stop" -> out = proc.cancel();
-        //$$     default -> out = "Usage: @spawnproof survey|light|report|status|cancel";
+        //$$     default -> out = "Usage: @spawnproof survey|light|report|status|cancel|swarm [status|report|stop]";
         //$$ }
         //$$ if (out != null && !out.isEmpty()) {
         //$$     for (String line : out.split("\n")) {

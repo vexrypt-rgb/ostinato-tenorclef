@@ -196,6 +196,15 @@ public class Playground {
             case "swarm_exploration_v2_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.SwarmExplorationV2Fixture.start(mod, true));
                 break;
+            case "spawnproof_v2_duo_leader":
+                Debug.logMessage(adris.altoclef.benchmark.SpawnProofV2DuoFixture.startLeader(mod, false));
+                break;
+            case "spawnproof_v2_duo_leader_exit":
+                Debug.logMessage(adris.altoclef.benchmark.SpawnProofV2DuoFixture.startLeader(mod, true));
+                break;
+            case "spawnproof_v2_duo_worker":
+                Debug.logMessage(adris.altoclef.benchmark.SpawnProofV2DuoFixture.startWorker(mod));
+                break;
             case "":
                 // None specified
                 Debug.logWarning("Please specify a test (ex. stacked, bed, terminate)");

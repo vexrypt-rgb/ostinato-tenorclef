@@ -87,3 +87,16 @@ count, not placed.
 - Only moves that end within 16/8 blocks of the selection are followed, and the flood has a 4 s cap (if it is hit the report
   says so; it can only under-claim). The plain walk model in `SpawnSurvey` remains as the pure-test fallback.
 - Sky-lit cells with block light 0 are treated as eligible (they spawn at night), so open-sky areas get torches too.
+
+## Wave 2: Base-wide minimum-torch planning & multi-bot swarm division (`@swarm spawnproof`)
+
+- **Base-wide minimum-torch planning (`TorchPlanner` + `GridBaseline`)**: adds a 2-for-1 local consolidation pass after lazy greedy set cover + backward redundancy prune (reducing random-cave total torches from 67 to 55 vs 128 best-offset fixed grid and 256 corner-anchored grid), plus a naive one-by-one lighting baseline alongside both fixed-grid baselines.
+- **Public API (`baritone.api.process.ISpawnProofProcess`)**: exposes pure-data `Snapshot` / `PocketInfo`, `ruleScope()`, `surveyBox(...)`, `lightRegion(..., plannedTorchesXYZ, allowLocalFallback)`, `lastSnapshot()`, `isRunning()`, and `torchCount()` so TenorClef coordinates multi-bot spawn-proofing strictly through `baritone.api.*`.
+- **Multi-bot coordination (TenorClef `swarm/spawnproof/`)**:
+  - `@swarm spawnproof [x1 y1 z1 x2 y2 z2]` (default `#sel`), `@swarm spawnproof status [id]`, `@swarm spawnproof report [id]`, `@swarm spawnproof stop [id]` (and `@spawnproof swarm ...`).
+  - Partitions the base into strictly non-overlapping, jointly exhaustive 3D sub-regions (`SpawnProofPartitioner`) with leases (`SpawnProofBoard` + `SwarmCoordinator`, reusing Phase 9.1 assignment/heartbeat/failover primitives).
+  - Reassigns unfinished sub-regions on bot disconnect, lease stall, or `OUT_OF_TORCHES` depletion, handles cross-seam light re-verification (`AWAITING_PEER`), and produces one merged verification report (`SpawnProofMergedReport`) preserving the explicit MC 26.3 rule scope, zero out-of-selection placements, and merged unreachable pockets.
+- **Live 2-client 26.3 Fabric acceptance fixture (`@test spawnproof_v2_duo_leader_exit` + `@test spawnproof_v2_duo_worker`)**:
+  - Multi-room base + open-sky courtyard + connected cave with bottom slabs, glass, opaque walls/pillars, and 1 brick-walled sealed pocket (754 reachable dark cells + 9-cell pocket).
+  - Case 1 (2 live Fabric clients): 0 server-observed remaining dark cells outside pocket, 9-cell pocket unresolved, 0 torches outside selection, 8 torches placed vs 12 fixed-grid best / 24 anchored / 13 naive one-by-one, 0.0 duplicate travel, 25.6 s.
+  - Case 2 (worker killed mid-run at +4.4 s): remaining sub-region reassigned to surviving client (`reassignments=1`), 0 server-observed remaining dark cells outside pocket, 8 total torches (0 duplicates, 0 outside selection), 56.1 s.

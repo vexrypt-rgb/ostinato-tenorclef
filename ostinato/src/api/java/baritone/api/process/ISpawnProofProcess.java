@@ -17,6 +17,8 @@
 
 package baritone.api.process;
 
+import java.util.List;
+
 /**
  * Ostinato: finds the dark floor in the current selection where an ordinary hostile could spawn, lights it with
  * ordinary torches, and reports exactly what it could verify. Scope is ordinary darkness-based hostile ground spawns
@@ -24,6 +26,57 @@ package baritone.api.process;
  * Exposed through {@code baritone.api.*} so high-level drivers (e.g. TenorClef) can use it without Ostinato internals.
  */
 public interface ISpawnProofProcess extends IBaritoneProcess {
+
+    /** Pure-data summary of an unreachable dark pocket (no Minecraft classes). */
+    record PocketInfo(int cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+    }
+
+    /**
+     * Pure-data snapshot of a spawn-proof survey or completed lighting run, exposed through {@code baritone.api.*} so
+     * multi-bot coordinators (TenorClef) can partition base-wide plans and merge settled verification reports without
+     * depending on Ostinato internals or scraping formatted chat text.
+     */
+    record Snapshot(
+            boolean ok,
+            String error,
+            String scope,
+            int minX, int minY, int minZ,
+            int maxX, int maxY, int maxZ,
+            int verifiedSafe,
+            int remainingEligible,
+            int unresolvedUnreachable,
+            int unknown,
+            int notSpawnable,
+            int notSurface,
+            int torchesPlanned,
+            int torchesPlaced,
+            int torchesOutsideBox,
+            int rounds,
+            boolean settled,
+            boolean outOfTorches,
+            int baselineGridTorches,
+            int baselineGridPitch,
+            int baselineAnchoredTorches,
+            int baselineAnchoredPitch,
+            int baselineNaiveTorches,
+            int dugBlocks,
+            int digOnlyDarkCells,
+            int protectedBreakAttempts,
+            int[] plannedTorchesXYZ,
+            int[] darkReachableXYZ,
+            List<PocketInfo> pockets,
+            String note
+    ) {
+        public static Snapshot failed(String scope, String error) {
+            return new Snapshot(false, error == null ? "failed" : error, scope == null ? "" : scope,
+                    0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, false, false,
+                    -1, 0, -1, 0, -1,
+                    0, 0, 0,
+                    new int[0], new int[0], List.of(), error == null ? "" : error);
+        }
+    }
 
     /**
      * Read-only: surveys the selection and plans torch cells without editing the world.
@@ -48,6 +101,49 @@ public interface ISpawnProofProcess extends IBaritoneProcess {
 
     /** Stops placing, releases every guard and setting, and claims nothing verified. */
     String cancel();
+
+    /** Explicit verified MC 26.3 rule scope quoted in every report. */
+    default String ruleScope() {
+        return "";
+    }
+
+    /**
+     * Read-only structured survey and base-wide minimum-torch plan for an explicit 3D inclusive box, using only
+     * client-visible loaded chunks and block light. Makes zero world edits.
+     */
+    default Snapshot surveyBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        return Snapshot.failed(ruleScope(), "surveyBox not supported");
+    }
+
+    /**
+     * Places torches strictly inside the given 3D inclusive sub-region box, waits for client block light to settle,
+     * and rereads real client light before finishing.
+     *
+     * @param plannedTorchesXYZ  optional flat {@code [x0,y0,z0, ...]} base-wide planned torch cells inside this box;
+     *                           pass {@code null} to plan locally for this box, or empty array to verify settled light only
+     * @param allowLocalFallback when true, any reachable dark cells still remaining after placing {@code plannedTorchesXYZ}
+     *                           and settling light receive bounded local follow-up rounds inside the box
+     * @return start summary, or refusal message with zero world edits
+     */
+    default String lightRegion(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                               int[] plannedTorchesXYZ, boolean allowLocalFallback) {
+        return "lightRegion not supported";
+    }
+
+    /** Latest structured survey or finished-run snapshot, or {@code null} when none has completed yet. */
+    default Snapshot lastSnapshot() {
+        return null;
+    }
+
+    /** True while actively placing torches or waiting for client block light to settle. */
+    default boolean isRunning() {
+        return isActive();
+    }
+
+    /** Current ordinary torch count in the bot's client inventory. */
+    default int torchCount() {
+        return 0;
+    }
 
     @Override
     default ProcessOutcome outcome() {

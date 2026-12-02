@@ -131,13 +131,18 @@ public final class SpawnProofReport {
                 dugBlocks, digOnlyDarkCells, protectedBreakAttempts));
         if (baseline != null) {
             if (baseline.skipped()) {
-                sb.append("BASELINE: fixed grid not evaluated (").append(baseline.note()).append(")\n");
+                sb.append("BASELINE: fixed grid not evaluated (").append(baseline.note()).append(")");
+                if (baseline.naiveTorches() >= 0) {
+                    sb.append("; naive one-by-one needs ").append(baseline.naiveTorches()).append(" torch(es)");
+                }
+                sb.append('\n');
             } else {
                 sb.append(String.format(Locale.ROOT,
                         "BASELINE (model, not placed): to light the same cells a fixed grid needs %d torch(es) at its best offset (pitch %d)"
-                                + " and %s anchored at the selection corner; this run placed %d%n",
+                                + ", %s anchored at the selection corner%s; this run placed %d%n",
                         baseline.torches(), baseline.pitch(),
                         baseline.anchoredTorches() < 0 ? "no grid" : baseline.anchoredTorches() + " torch(es) (pitch " + baseline.anchoredPitch() + ")",
+                        baseline.naiveTorches() < 0 ? "" : ", and naive one-by-one lighting needs " + baseline.naiveTorches() + " torch(es)",
                         torchesPlaced));
             }
         }
