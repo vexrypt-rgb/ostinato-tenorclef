@@ -85,7 +85,7 @@ public final class RtsPanel {
 
         JPanel roles = row();
         roles.add(style.label("Role", style.muted(), Font.BOLD, 12f));
-        role = new JComboBox<>(new String[]{"farmer", "miner", "storage", "armorer", "idle"});
+        role = new JComboBox<>(new String[]{"farmer", "miner", "storage", "armorer", "rancher", "idle"});
         role.setName("rts:role");
         role.addActionListener(e -> refreshPreview());
         roles.add(role);

@@ -131,8 +131,13 @@ public final class PenBounds {
         return (minZ + maxZ + 1.0) * 0.5;
     }
 
+    /** Inner fence-post margin: fence posts sit at block center (+/-0.125), leaving 0.375 blocks of interior space. */
+    public static final double INNER_FENCE_MARGIN = 0.35;
+
     /**
-     * Returns true if the world point lies inside the designated pen's interior.
+     * Returns true if the world point lies inside the designated pen's interior
+     * (including the narrow 0.35-block space flush against the inside face of a perimeter fence
+     * where calves and chickens can stand while remaining strictly inside the fence centerline).
      */
     public boolean containsPoint(double x, double y, double z) {
         if (y < minY - 0.5 || y > maxY + 2.5) {
@@ -141,9 +146,31 @@ public final class PenBounds {
         int bx = (int) Math.floor(x);
         int bz = (int) Math.floor(z);
         if (!interiorColumns.isEmpty()) {
-            return interiorColumns.contains(packXZ(bx, bz));
+            if (interiorColumns.contains(packXZ(bx, bz))) {
+                return true;
+            }
+            // Check if the point is just inside the inner face of a perimeter fence (< 0.35 past an interior column edge).
+            int nearX = bx;
+            int nearZ = bz;
+            double fracX = x - bx;
+            double fracZ = z - bz;
+            if (fracX >= 1.0 - INNER_FENCE_MARGIN && interiorColumns.contains(packXZ(bx + 1, bz))) {
+                nearX = bx + 1;
+            } else if (fracX <= INNER_FENCE_MARGIN && interiorColumns.contains(packXZ(bx - 1, bz))) {
+                nearX = bx - 1;
+            }
+            if (fracZ >= 1.0 - INNER_FENCE_MARGIN && interiorColumns.contains(packXZ(nearX, bz + 1))) {
+                nearZ = bz + 1;
+            } else if (fracZ <= INNER_FENCE_MARGIN && interiorColumns.contains(packXZ(nearX, bz - 1))) {
+                nearZ = bz - 1;
+            }
+            if ((nearX != bx || nearZ != bz) && interiorColumns.contains(packXZ(nearX, nearZ))) {
+                return isProtectedPerimeter(bx, minY, bz) || isProtectedPerimeter(bx, maxY, bz);
+            }
+            return false;
         }
-        return x >= minX && x < maxX + 1.0 && z >= minZ && z < maxZ + 1.0;
+        return x >= minX - INNER_FENCE_MARGIN && x < maxX + 1.0 + INNER_FENCE_MARGIN
+                && z >= minZ - INNER_FENCE_MARGIN && z < maxZ + 1.0 + INNER_FENCE_MARGIN;
     }
 
     public boolean containsBlockColumn(int x, int z) {

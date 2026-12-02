@@ -12,6 +12,7 @@ public enum Role {
     MINER('M', "miner"),
     STORAGE('S', "storage"),
     ARMORER('A', "armorer"),
+    RANCHER('R', "rancher"),
     BUILDER('B', "builder");
 
     /** One letter for the map marker and the wall tile. */
@@ -44,6 +45,9 @@ public enum Role {
             }
             case "armorer", "armourer", "armor", "armor_maker", "armormaker" -> {
                 return ARMORER;
+            }
+            case "rancher", "ranch", "herder", "husbandry" -> {
+                return RANCHER;
             }
             case "builder", "build" -> {
                 return BUILDER;

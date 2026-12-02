@@ -178,6 +178,12 @@ public class Playground {
             case "animal_husbandry_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryFixture.start(mod, true));
                 break;
+            case "animal_husbandry_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryV2Fixture.start(mod, false));
+                break;
+            case "animal_husbandry_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryV2Fixture.start(mod, true));
+                break;
             case "":
                 // None specified
                 Debug.logWarning("Please specify a test (ex. stacked, bed, terminate)");

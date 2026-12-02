@@ -89,6 +89,7 @@ public class AltoClefCommands {
                 new PotionKitCommand(),
                 new TeachCommand(),
                 new BreedCommand(),
+                new RanchCommand(),
                 new RoadCommand(),
                 new SpawnProofCommand()
         );

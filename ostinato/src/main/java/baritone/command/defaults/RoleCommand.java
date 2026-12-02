@@ -75,7 +75,7 @@ public class RoleCommand extends Command {
     @Override
     public Stream<String> tabComplete(String label, IArgConsumer args) {
         if (args.hasExactlyOne()) {
-            return Stream.of("farmer", "miner", "storage", "armorer", "idle", "status");
+            return Stream.of("farmer", "miner", "storage", "armorer", "rancher", "idle", "status");
         }
         return Stream.empty();
     }
@@ -95,6 +95,7 @@ public class RoleCommand extends Command {
                 "> role miner ore=iron_ore,coal_ore [chest=x,y,z] [batch=64] [keep=32]",
                 "> role storage chests=x,y,z;x,y,z",
                 "> role armorer [chest=x,y,z] [set=copper|iron|leather]",
+                "> role rancher [interval=60] [chest=x,y,z] [at=x,y,z]",
                 "> role farmer|miner ... region=x1,y1,z1:x2,y2,z2 - work only inside that box (a region lease)",
                 "> role deposit - (sent by the lease coordinator) the chest lease for a waiting deposit",
                 "> role idle - stop the loop",
