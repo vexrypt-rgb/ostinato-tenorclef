@@ -25,6 +25,7 @@ import baritone.api.command.exception.CommandException;
 import baritone.api.command.exception.CommandInvalidStateException;
 import baritone.api.selection.ISelection;
 import baritone.behavior.RegionUpkeep;
+import baritone.swarm.rts.RegionBaseline;
 import baritone.swarm.rts.RoleOrder;
 
 import java.util.ArrayList;
@@ -34,15 +35,17 @@ import java.util.Locale;
 import java.util.stream.Stream;
 
 /**
- * Ostinato: region upkeep. {@code #baseline save <name> [region]}, {@code accept}, {@code exclude}, {@code policy},
- * {@code check}, {@code repair}, {@code stop}, {@code list}.
+ * Ostinato: region upkeep ({@code #baseline}).
+ * Supports player-approved baselines, deliberate-edit protection, standing repair policies with cycle safety caps,
+ * designated supply-chest withdrawal, scheduled background checks, and review-first diffs.
  * Owner-only: a baseline is what the player approved, so no roster member may change or apply one.
  */
 public class BaselineCommand extends Command {
 
     private static final String USAGE = "baseline save <name> [x1,y1,z1:x2,y2,z2] | accept <name> <cells=..|box=..> | "
-            + "exclude <name> <cells=..|box=..> | policy <name> [box=..|clear] | check <name> | "
-            + "repair <name> [cells=..|box=.. ...] | stop | list";
+            + "exclude <name> <cells=..|box=..> | policy <name> [mode] [cap=N] [families=..] [supply=x,y,z|clear] [auto=on|off] [interval=Ns|Nt] [box=..|clear] | "
+            + "supply <name> [x,y,z|clear] | watch <name> [on|off] | resume [name] | status [name] | check <name> | "
+            + "repair <name> [cells=..|box=..|confirm] | stop | list";
 
     public BaselineCommand(IBaritone baritone) {
         super(baritone, "baseline");
@@ -78,21 +81,52 @@ public class BaselineCommand extends Command {
                 }
                 case "policy" -> {
                     args.requireMin(1);
+                    String name = args.getString();
+                    RegionUpkeep.PolicyPatch patch = parsePolicyArgs(args);
+                    logDirect("baseline: " + up.configurePolicy(name, patch));
+                }
+                case "supply" -> {
+                    args.requireMin(1);
                     args.requireMax(2);
                     String name = args.getString();
-                    int[] zone = null;
+                    int[] chestPos = null;
                     boolean clear = false;
                     if (args.hasAny()) {
                         String tok = args.getString();
-                        if ("clear".equalsIgnoreCase(tok)) {
+                        if ("clear".equalsIgnoreCase(tok) || "none".equalsIgnoreCase(tok)) {
                             clear = true;
-                        } else if (tok.toLowerCase(Locale.ROOT).startsWith("box=")) {
-                            zone = RoleOrder.box(tok.substring(4));
                         } else {
-                            throw new CommandInvalidStateException("baseline policy <name> [box=x1,y1,z1:x2,y2,z2 | clear]");
+                            String raw = tok.toLowerCase(Locale.ROOT).startsWith("chest=") ? tok.substring(6)
+                                    : tok.toLowerCase(Locale.ROOT).startsWith("supply=") ? tok.substring(7) : tok;
+                            chestPos = cell(raw);
                         }
                     }
-                    logDirect("baseline: " + up.policy(name, zone, clear));
+                    logDirect("baseline: " + up.supply(name, chestPos, clear));
+                }
+                case "watch" -> {
+                    args.requireMin(1);
+                    args.requireMax(2);
+                    String name = args.getString();
+                    boolean enable = true;
+                    if (args.hasAny()) {
+                        String tok = args.getString().toLowerCase(Locale.ROOT);
+                        if ("off".equals(tok) || "false".equals(tok) || "stop".equals(tok)) {
+                            enable = false;
+                        } else if (!"on".equals(tok) && !"true".equals(tok)) {
+                            throw new CommandInvalidStateException("baseline watch <name> [on|off]");
+                        }
+                    }
+                    logDirect("baseline: " + up.watch(name, enable));
+                }
+                case "resume" -> {
+                    args.requireMax(1);
+                    String name = args.hasAny() ? args.getString() : null;
+                    logDirect("baseline: " + up.resume(name));
+                }
+                case "status" -> {
+                    args.requireMax(1);
+                    String name = args.hasAny() ? args.getString() : null;
+                    logDirect("baseline: " + up.status(name));
                 }
                 case "check", "verify", "diff" -> {
                     args.requireExactly(1);
@@ -101,11 +135,14 @@ public class BaselineCommand extends Command {
                 case "repair" -> {
                     args.requireMin(1);
                     String name = args.getString();
-                    RegionUpkeep.Picks picks = picks(args, false);
-                    logDirect("baseline: " + up.repair(name, picks));
+                    RepairArgs ra = parseRepairArgs(args);
+                    logDirect("baseline: " + up.repair(name, ra.picks(), ra.confirm()));
                 }
                 case "stop" -> {
                     args.requireMax(0);
+                    if (b.getRegionUpkeepBehavior() != null) {
+                        b.getRegionUpkeepBehavior().stop();
+                    }
                     b.getBlueprintBehavior().stop();
                     logDirect("baseline: stopping");
                 }
@@ -117,6 +154,112 @@ public class BaselineCommand extends Command {
             }
         } catch (IllegalArgumentException e) {
             throw new CommandInvalidStateException(e.getMessage());
+        }
+    }
+
+    private record RepairArgs(RegionUpkeep.Picks picks, boolean confirm) {}
+
+    private static RepairArgs parseRepairArgs(IArgConsumer args) throws CommandException {
+        List<int[]> cells = new ArrayList<>();
+        List<int[]> boxes = new ArrayList<>();
+        boolean confirm = false;
+        while (args.hasAny()) {
+            String tok = args.getString();
+            String low = tok.toLowerCase(Locale.ROOT);
+            if (low.startsWith("cells=")) {
+                for (String item : tok.substring(6).split(";")) {
+                    if (!item.isBlank()) {
+                        cells.add(cell(item));
+                    }
+                }
+            } else if (low.startsWith("box=")) {
+                boxes.add(RoleOrder.box(tok.substring(4)));
+            } else if ("confirm".equals(low) || "force".equals(low)) {
+                confirm = true;
+            } else if (!"policy".equals(low)) {
+                throw new CommandInvalidStateException("expected cells=x,y,z;..., box=x1,y1,z1:x2,y2,z2, policy, or confirm; got " + tok);
+            }
+        }
+        return new RepairArgs(new RegionUpkeep.Picks(cells, boxes), confirm);
+    }
+
+    private static RegionUpkeep.PolicyPatch parsePolicyArgs(IArgConsumer args) throws CommandException {
+        RegionBaseline.PolicyMode mode = null;
+        Integer cap = null;
+        List<String> families = null;
+        int[] supplyChest = null;
+        boolean clearSupply = false;
+        Boolean autoUpkeep = null;
+        Integer intervalTicks = null;
+        List<int[]> zones = new ArrayList<>();
+        boolean clear = false;
+
+        while (args.hasAny()) {
+            String tok = args.getString();
+            String low = tok.toLowerCase(Locale.ROOT);
+            if ("clear".equals(low)) {
+                clear = true;
+            } else if (low.startsWith("box=")) {
+                zones.add(RoleOrder.box(tok.substring(4)));
+            } else if (low.startsWith("mode=")) {
+                mode = RegionBaseline.PolicyMode.parse(tok.substring(5));
+            } else if (low.startsWith("cap=") || low.startsWith("max=")) {
+                String val = tok.substring(tok.indexOf('=') + 1).trim();
+                try {
+                    cap = Integer.parseInt(val);
+                } catch (NumberFormatException e) {
+                    throw new CommandInvalidStateException("bad policy cap: " + val);
+                }
+            } else if (low.startsWith("families=") || low.startsWith("family=")) {
+                String val = tok.substring(tok.indexOf('=') + 1).trim();
+                families = new ArrayList<>();
+                if (!"none".equalsIgnoreCase(val) && !"clear".equalsIgnoreCase(val)) {
+                    for (String f : val.split(",")) {
+                        if (!f.isBlank()) {
+                            families.add(f.trim());
+                        }
+                    }
+                }
+            } else if (low.startsWith("supply=") || low.startsWith("chest=")) {
+                String val = tok.substring(tok.indexOf('=') + 1).trim();
+                if ("none".equalsIgnoreCase(val) || "clear".equalsIgnoreCase(val)) {
+                    clearSupply = true;
+                    supplyChest = null;
+                } else {
+                    supplyChest = cell(val);
+                    clearSupply = false;
+                }
+            } else if (low.startsWith("auto=")) {
+                String val = tok.substring(5).trim().toLowerCase(Locale.ROOT);
+                if ("on".equals(val) || "true".equals(val)) {
+                    autoUpkeep = Boolean.TRUE;
+                } else if ("off".equals(val) || "false".equals(val)) {
+                    autoUpkeep = Boolean.FALSE;
+                } else {
+                    throw new CommandInvalidStateException("expected auto=on or auto=off, got " + tok);
+                }
+            } else if (low.startsWith("interval=")) {
+                intervalTicks = parseIntervalTicks(tok.substring(9).trim());
+            } else {
+                // Positional policy mode name (e.g. restore-missing-masonry)
+                mode = RegionBaseline.PolicyMode.parse(tok);
+            }
+        }
+        return new RegionUpkeep.PolicyPatch(mode, cap, families, supplyChest, clearSupply, autoUpkeep, intervalTicks, zones, clear);
+    }
+
+    private static int parseIntervalTicks(String raw) throws CommandInvalidStateException {
+        String s = raw.toLowerCase(Locale.ROOT);
+        try {
+            if (s.endsWith("s")) {
+                return Integer.parseInt(s.substring(0, s.length() - 1)) * 20;
+            }
+            if (s.endsWith("t")) {
+                return Integer.parseInt(s.substring(0, s.length() - 1));
+            }
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            throw new CommandInvalidStateException("bad interval: " + raw + " (use e.g. interval=5s or interval=100t)");
         }
     }
 
@@ -174,31 +317,35 @@ public class BaselineCommand extends Command {
     @Override
     public Stream<String> tabComplete(String label, IArgConsumer args) {
         return args.hasExactlyOne()
-                ? Stream.of("save", "accept", "exclude", "policy", "check", "repair", "stop", "list")
+                ? Stream.of("save", "accept", "exclude", "policy", "supply", "watch", "resume", "status", "check", "repair", "stop", "list")
                 : Stream.empty();
     }
 
     @Override
     public String getShortDesc() {
-        return "Keep a saved wall in its player-approved state: accept edits, review surprises, restore damage";
+        return "Keep a saved wall in its player-approved state: policies, supply chest restock, review surprises, restore damage";
     }
 
     @Override
     public List<String> getLongDesc() {
         return Arrays.asList(
-                "Saves a bounded region of static masonry as a baseline tagged with this world and dimension, and later",
-                "restores only the damage you authorize. Uses only what the client can see; unloaded cells stay unknown.",
+                "Saves a bounded region of static masonry as a baseline tagged with this world and dimension, and keeps",
+                "it repaired under explicit standing policies using client-visible state and an optional supply chest.",
                 "",
                 "Usage:",
                 "> baseline save <name> [x1,y1,z1:x2,y2,z2] - snapshot the region (defaults to your #sel selection)",
                 "> baseline accept <name> cells=x,y,z;... | box=... - approve the current state (a doorway) as intended",
                 "> baseline exclude <name> cells=... | box=... - mark cells unmanaged: never compared or restored",
-                "> baseline policy <name> [box=... | clear] - standing zones where damage is restored without a selection",
-                "> baseline check <name> - what matches, needs review, would restore, or is unknown",
-                "> baseline repair <name> [cells=... | box=...] - restore authorized damage, verify it in the world",
+                "> baseline policy <name> [manual-review-only|restore-missing-masonry|restore-approved-families] [cap=16] [families=..] [supply=x,y,z|clear] [auto=on|off] [interval=5s] [box=..|clear]",
+                "> baseline supply <name> [x,y,z | clear] - designate the supply chest for automatic material withdrawal",
+                "> baseline watch <name> [on|off] - toggle scheduled background checks for this saved region",
+                "> baseline resume [name] - clear cap/shortage pause and resume upkeep",
+                "> baseline status [name] - inspect active upkeep phase, policy, and last deficit/pause state",
+                "> baseline check <name> - what matches, needs review, would restore, materials needed, or is unknown",
+                "> baseline repair <name> [cells=... | box=... | confirm] - restore authorized damage, withdrawing from supply chest if needed",
                 "> baseline stop | list",
                 "",
-                "Containers are never overwritten, refilled or cleared. Unclassified differences are only reported."
+                "Containers, registered doorways, and out-of-policy edits are never silently overwritten."
         );
     }
 }

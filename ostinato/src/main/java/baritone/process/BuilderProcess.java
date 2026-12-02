@@ -907,8 +907,10 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         Rotation look = ctx.playerRotations();
         Placement best = null;
         double bestTurn = Double.POSITIVE_INFINITY;
+        // Ostinato: scoped blueprint/upkeep repairs with no throwaway scaffolding can reach dy=+2..+3 directly from ground.
+        int maxDy = (blueprintSchematic() != null && !bcc.hasThrowaway) ? 3 : 1;
         for (int dx = -5; dx <= 5; dx++) {
-            for (int dy = -5; dy <= 1; dy++) {
+            for (int dy = -5; dy <= maxDy; dy++) {
                 for (int dz = -5; dz <= 5; dz++) {
                     int x = center.x + dx;
                     int y = center.y + dy;
@@ -1839,16 +1841,96 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         // forbidden stand, and allowSameLevel was false whenever the cell had air above. After mid-erase removed the
         // in-lease same-Y stand, every remaining in-goal cell was mid-air; the path 'All done' at a jump and never
         // placed. Prefer the support below as the forbidden stand and allow standing at y-1 so a vanilla click on the support works.
+        Goal baseGoal = null;
         if (plausible && MovementHelper.canPlaceAgainst(ctx, pos.below())) {
-            return new GoalAdjacent(pos, pos.below(), true);
-        }
-        boolean allowSameLevel = !(ctx.world().getBlockState(pos.above()).getBlock() instanceof AirBlock);
-        for (Direction facing : Direction.Plane.HORIZONTAL) {
-            if (MovementHelper.canPlaceAgainst(ctx, pos.relative(facing)) && plausible) {
-                return new GoalAdjacent(pos, pos.relative(facing), allowSameLevel);
+            baseGoal = new GoalAdjacent(pos, pos.below(), true);
+        } else {
+            boolean allowSameLevel = !(ctx.world().getBlockState(pos.above()).getBlock() instanceof AirBlock);
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                if (MovementHelper.canPlaceAgainst(ctx, pos.relative(facing)) && plausible) {
+                    baseGoal = new GoalAdjacent(pos, pos.relative(facing), allowSameLevel);
+                    break;
+                }
             }
         }
-        return new GoalPlace(pos);
+        if (baseGoal == null) {
+            baseGoal = new GoalPlace(pos);
+        }
+        // Ostinato: for scoped blueprint/upkeep repairs with no throwaway scaffolding (exact BOM from supply chest),
+        // add verified raytraced ground stands 2..3 blocks below so elevated wall cells place without pillaring.
+        if (liveBp != null && !bcc.hasThrowaway && plausible) {
+            List<BlockPos> groundStands = feasibleGroundStands(pos, bcc);
+            if (!groundStands.isEmpty()) {
+                Goal[] all = new Goal[groundStands.size() + 1];
+                all[0] = baseGoal;
+                for (int i = 0; i < groundStands.size(); i++) {
+                    all[i + 1] = new GoalBlock(groundStands.get(i));
+                }
+                return new GoalComposite(all);
+            }
+        }
+        return baseGoal;
+    }
+
+    private List<BlockPos> feasibleGroundStands(BlockPos pos, BuilderCalculationContext bcc) {
+        List<BlockPos> out = new ArrayList<>();
+        double reach = ctx.playerController().getBlockReachDistance();
+        double reachSq = reach * reach;
+        for (int dy = 2; dy <= 3; dy++) {
+            int py = pos.getY() - dy;
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    int px = pos.getX() + dx;
+                    int pz = pos.getZ() + dz;
+                    if (MovementHelper.isReplaceable(px, py - 1, pz, bcc.bsi.get0(px, py - 1, pz), bcc.bsi)) {
+                        continue;
+                    }
+                    if (!MovementHelper.isReplaceable(px, py, pz, bcc.bsi.get0(px, py, pz), bcc.bsi)) {
+                        continue;
+                    }
+                    if (!MovementHelper.isReplaceable(px, py + 1, pz, bcc.bsi.get0(px, py + 1, pz), bcc.bsi)) {
+                        continue;
+                    }
+                    Vec3 eye = new Vec3(px + 0.5, py + 1.27, pz + 0.5);
+                    if (hasUnobstructedClickFace(eye, pos, bcc.bsi, reachSq)) {
+                        out.add(new BlockPos(px, py, pz));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private boolean hasUnobstructedClickFace(Vec3 eye, BlockPos target, BlockStateInterface bsi, double reachSq) {
+        for (Direction against : Direction.values()) {
+            BlockPos support = target.relative(against);
+            if (MovementHelper.isReplaceable(support.getX(), support.getY(), support.getZ(), bsi.get0(support), bsi)) {
+                continue;
+            }
+            Direction face = against.getOpposite();
+            Vec3 fc = new Vec3(
+                    target.getX() + 0.5 + 0.5 * against.getStepX(),
+                    target.getY() + 0.5 + 0.5 * against.getStepY(),
+                    target.getZ() + 0.5 + 0.5 * against.getStepZ());
+            double dot = (eye.x - fc.x) * face.getStepX()
+                    + (eye.y - fc.y) * face.getStepY()
+                    + (eye.z - fc.z) * face.getStepZ();
+            if (dot <= 0.05 || eye.distanceToSqr(fc) > reachSq) {
+                continue;
+            }
+            HitResult hit = ctx.world().clip(new net.minecraft.world.level.ClipContext(
+                    eye, fc, net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, ctx.entity()));
+            if (hit.getType() == HitResult.Type.BLOCK
+                    && ((BlockHitResult) hit).getBlockPos().equals(support)
+                    && ((BlockHitResult) hit).getDirection() == face) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Goal breakGoal(BlockPos pos, BuilderCalculationContext bcc) {

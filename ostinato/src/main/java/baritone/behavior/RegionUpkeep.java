@@ -26,13 +26,18 @@ import baritone.swarm.rts.BlueprintRepairSession;
 import baritone.swarm.rts.RegionBaseline;
 import baritone.swarm.rts.RegionBaseline.Entry;
 import baritone.swarm.rts.RegionBaseline.Origin;
+import baritone.swarm.rts.RegionBaseline.PolicyMode;
 import baritone.swarm.rts.RegionBaseline.Report;
 import baritone.swarm.rts.RegionBaseline.Selection;
 import baritone.swarm.rts.RegionBaseline.Verdict;
+import baritone.swarm.rts.RegionSupplyPlan;
 import baritone.swarm.rts.RoleOrder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.LevelResource;
@@ -44,6 +49,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /**
@@ -81,6 +87,28 @@ public final class RegionUpkeep {
                 keys.add(Blueprint.cellKey(c[0], c[1], c[2]));
             }
             return new Selection(keys, boxes);
+        }
+    }
+
+    /** Policy configuration patch parsed from {@code #baseline policy <name> ...}. */
+    public record PolicyPatch(PolicyMode mode,
+                              Integer cap,
+                              List<String> families,
+                              int[] supplyChest,
+                              boolean clearSupply,
+                              Boolean autoUpkeep,
+                              Integer intervalTicks,
+                              List<int[]> addZones,
+                              boolean clear) {
+        public PolicyPatch {
+            families = families == null ? null : List.copyOf(families);
+            supplyChest = supplyChest == null ? null : supplyChest.clone();
+            addZones = addZones == null ? List.of() : List.copyOf(addZones);
+        }
+
+        public boolean isQueryOnly() {
+            return mode == null && cap == null && families == null && supplyChest == null && !clearSupply
+                    && autoUpkeep == null && intervalTicks == null && addZones.isEmpty() && !clear;
         }
     }
 
@@ -146,6 +174,10 @@ public final class RegionUpkeep {
         return b;
     }
 
+    RegionBaseline loadHerePublic(String name) {
+        return loadHere(name);
+    }
+
     private void store(RegionBaseline b) {
         try {
             CenterFeed.writeAtomic(dir().resolve(RegionBaseline.fileName(b.name())), b.write());
@@ -164,8 +196,8 @@ public final class RegionUpkeep {
             s.filter(p -> p.getFileName().toString().endsWith(".baseline")).sorted().forEach(p -> {
                 try {
                     RegionBaseline b = RegionBaseline.read(Files.readString(p));
-                    out.add(b.name() + " " + RoleOrder.boxText(b.box()) + " " + b.size() + " cells, " + b.world() + " "
-                            + b.dimension());
+                    out.add(b.name() + " " + RoleOrder.boxText(b.box()) + " " + b.size() + " cells, " + b.policySummary()
+                            + ", " + b.world() + " " + b.dimension());
                 } catch (IOException | RuntimeException e) {
                     out.add(p.getFileName() + " (unreadable: " + e.getMessage() + ")");
                 }
@@ -180,6 +212,25 @@ public final class RegionUpkeep {
 
     private BlueprintRepairSession.WorldReader reader() {
         return (x, y, z) -> BlueprintStateHelper.observe(ctx.world(), new BlockPos(x, y, z));
+    }
+
+    BlueprintRepairSession.WorldReader readerPublic() {
+        return reader();
+    }
+
+    /** Counts every non-equipment item in the player's inventory by normalized item id. */
+    static Map<String, Integer> playerInventoryCounts(LocalPlayer player) {
+        Map<String, Integer> out = new TreeMap<>();
+        if (player == null) {
+            return out;
+        }
+        for (ItemStack s : player.getInventory().getNonEquipmentItems()) {
+            if (!s.isEmpty()) {
+                String id = BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
+                out.merge(RegionSupplyPlan.normalizeId(id), s.getCount(), Integer::sum);
+            }
+        }
+        return out;
     }
 
     /** Contents that must never be overwritten or cleared: anything with a block entity (chests, barrels, furnaces...). */
@@ -248,6 +299,7 @@ public final class RegionUpkeep {
             throw new IllegalArgumentException("no static masonry found in " + RoleOrder.boxText(r));
         }
         store(b);
+        notifyConfigChanged(b.name());
         return b.name() + ": saved " + b.size() + " cells in " + RoleOrder.boxText(r) + " (" + b.world() + " "
                 + b.dimension() + ")" + (containers > 0 ? ", " + containers + " containers left unmanaged" : "")
                 + (skipped > 0 ? ", " + skipped + " non-masonry cells ignored" : "");
@@ -271,6 +323,7 @@ public final class RegionUpkeep {
             }
         }
         store(b);
+        notifyConfigChanged(b.name());
         return b.name() + ": accepted " + accepted + " cells as the approved state"
                 + (unchanged > 0 ? ", " + unchanged + " already approved" : "")
                 + (unloaded > 0 ? ", " + unloaded + " not loaded (skipped)" : "")
@@ -287,28 +340,156 @@ public final class RegionUpkeep {
             }
         }
         store(b);
+        notifyConfigChanged(b.name());
         return b.name() + ": " + n + " cells are now unmanaged (" + b.exclusions().size() + " in all)";
     }
 
     public String policy(String name, int[] zone, boolean clear) {
-        RegionBaseline b = loadHere(name);
-        if (clear) {
-            b.clearZones();
-        } else if (zone != null) {
-            b.addZone(zone);
-        }
-        store(b);
-        StringBuilder sb = new StringBuilder(b.name()).append(": standing restore zones ");
-        if (b.zones().isEmpty()) {
-            return sb.append("none (every difference needs an explicit repair selection)").toString();
-        }
-        for (int[] z : b.zones()) {
-            sb.append(RoleOrder.boxText(z)).append(' ');
-        }
-        return sb.toString().trim();
+        return configurePolicy(name, new PolicyPatch(null, null, null, null, false, null, null,
+                zone == null ? List.of() : List.of(zone), clear));
     }
 
-    /** The diff of the saved region against what is loaded now; authorizes only the baseline's standing zones. */
+    /** Configures per-region standing repair policy, safety cap, approved families, supply chest, zones, and auto-upkeep. */
+    public String configurePolicy(String name, PolicyPatch patch) {
+        RegionBaseline b = loadHere(name);
+        if (patch != null && !patch.isQueryOnly()) {
+            if (patch.clear()) {
+                b.clearZones();
+                b.setPolicyMode(PolicyMode.MANUAL_REVIEW_ONLY);
+                b.setMaxBlocksPerCycle(0);
+                b.setApprovedFamilies(List.of());
+                b.setAutoUpkeep(false);
+            }
+            for (int[] z : patch.addZones()) {
+                b.addZone(z);
+            }
+            if (patch.mode() != null) {
+                b.setPolicyMode(patch.mode());
+            }
+            if (patch.cap() != null) {
+                b.setMaxBlocksPerCycle(patch.cap());
+            }
+            if (patch.families() != null) {
+                b.setApprovedFamilies(patch.families());
+            }
+            if (patch.clearSupply()) {
+                b.setSupplyChest(null);
+            } else if (patch.supplyChest() != null) {
+                validateSupplyChestIfLoaded(patch.supplyChest());
+                b.setSupplyChest(patch.supplyChest());
+            }
+            if (patch.intervalTicks() != null) {
+                b.setCheckIntervalTicks(patch.intervalTicks());
+            }
+            if (patch.autoUpkeep() != null) {
+                b.setAutoUpkeep(patch.autoUpkeep());
+            } else if (patch.mode() != null && patch.mode() != PolicyMode.MANUAL_REVIEW_ONLY) {
+                b.setAutoUpkeep(true);
+            }
+            store(b);
+            notifyConfigChanged(b.name());
+            if (b.autoUpkeep() && baritone.getRegionUpkeepBehavior() != null) {
+                baritone.getRegionUpkeepBehavior().resume(b.name());
+            }
+        }
+        return b.name() + ": policy " + b.policySummary();
+    }
+
+    /** Designates, queries, or clears the supply chest for baseline {@code name}. */
+    public String supply(String name, int[] chestPos, boolean clear) {
+        RegionBaseline b = loadHere(name);
+        if (clear) {
+            b.setSupplyChest(null);
+            store(b);
+            notifyConfigChanged(b.name());
+            return b.name() + ": supply chest cleared";
+        }
+        if (chestPos != null) {
+            validateSupplyChestIfLoaded(chestPos);
+            b.setSupplyChest(chestPos);
+            store(b);
+            notifyConfigChanged(b.name());
+        }
+        int[] cur = b.supplyChest();
+        if (cur == null) {
+            return b.name() + ": no supply chest configured";
+        }
+        return b.name() + ": supply chest at " + cur[0] + "," + cur[1] + "," + cur[2];
+    }
+
+    /** Enables or disables scheduled background upkeep for baseline {@code name}. */
+    public String watch(String name, boolean enable) {
+        RegionBaseline b = loadHere(name);
+        b.setAutoUpkeep(enable);
+        store(b);
+        notifyConfigChanged(b.name());
+        if (enable && baritone.getRegionUpkeepBehavior() != null) {
+            baritone.getRegionUpkeepBehavior().resume(b.name());
+        }
+        return b.name() + ": auto-upkeep " + (enable ? "on (every " + b.checkIntervalTicks() + " ticks)" : "off");
+    }
+
+    /** Clears cap-exceeded / shortage / retry pause on {@code name} (or all baselines if {@code name} is null). */
+    public String resume(String name) {
+        if (name != null && !name.isBlank()) {
+            RegionBaseline b = loadHere(name);
+            if (baritone.getRegionUpkeepBehavior() != null) {
+                baritone.getRegionUpkeepBehavior().resume(b.name());
+            }
+            return b.name() + ": resumed (" + b.policySummary() + ")";
+        }
+        if (baritone.getRegionUpkeepBehavior() != null) {
+            baritone.getRegionUpkeepBehavior().resume(null);
+        }
+        return "resumed scheduled upkeep";
+    }
+
+    /** Human-readable status of upkeep policy, active cycle, pause state, and last deficit for {@code name}. */
+    public String status(String name) {
+        RegionUpkeepBehavior beh = baritone.getRegionUpkeepBehavior();
+        if (name == null || name.isBlank()) {
+            if (beh == null) {
+                return "idle";
+            }
+            return "phase=" + beh.phase()
+                    + (beh.activeBaseline() != null ? " active=" + beh.activeBaseline() : "")
+                    + (beh.isGloballyPaused() ? " (paused)" : "");
+        }
+        RegionBaseline b = loadHere(name);
+        StringBuilder sb = new StringBuilder(b.name()).append(": ").append(b.policySummary());
+        if (beh != null) {
+            if (b.name().equals(beh.activeBaseline()) && beh.isBusy()) {
+                sb.append(" | active=").append(beh.phase());
+            }
+            if (beh.isPausedForReview(b.name())) {
+                sb.append(" | PAUSED_FOR_REVIEW");
+            }
+            String st = beh.lastStatus(b.name());
+            if (!st.isEmpty()) {
+                sb.append(" | ").append(st);
+            }
+        }
+        return sb.toString();
+    }
+
+    private void validateSupplyChestIfLoaded(int[] pos) {
+        BlockPos bp = new BlockPos(pos[0], pos[1], pos[2]);
+        if (ctx.world().getChunkSource().hasChunk(bp.getX() >> 4, bp.getZ() >> 4)) {
+            BlockState s = ctx.world().getBlockState(bp);
+            if (!s.hasBlockEntity()) {
+                throw new IllegalArgumentException("no supply container at " + bp.toShortString()
+                        + " (found " + BlueprintStateHelper.observeState(s).block() + ")");
+            }
+        }
+    }
+
+    private void notifyConfigChanged(String baselineName) {
+        if (baritone.getRegionUpkeepBehavior() != null) {
+            baritone.getRegionUpkeepBehavior().clearBaselinePause(baselineName);
+        }
+    }
+
+    /** The diff of the saved region against what is loaded now; authorizes only the baseline's standing policy/zones. */
     public Report check(String name) {
         return loadHere(name).diff(reader(), RegionUpkeep::isProtected, Selection.NONE);
     }
@@ -317,8 +498,19 @@ public final class RegionUpkeep {
         RegionBaseline b = loadHere(name);
         Report r = b.diff(reader(), RegionUpkeep::isProtected, Selection.NONE);
         StringBuilder sb = new StringBuilder(b.name()).append(": ").append(r.summary());
+        if (r.capExceeded()) {
+            sb.append("\n  paused: ").append(r.capCandidateCount())
+                    .append(" missing blocks exceed policy cap (").append(r.capLimit())
+                    .append("); review diffs, accept deliberate edits, or run #baseline repair ")
+                    .append(b.name()).append(" confirm");
+        }
         append(sb, "review", r.of(Verdict.REVIEW), 8);
         append(sb, "restore (standing policy)", r.of(Verdict.RESTORE), 4);
+        if (r.restore() > 0) {
+            Blueprint bp = b.restoreBlueprint(r, RegionBaseline.repairBlueprintName(b.name()));
+            Map<String, Integer> bom = RegionSupplyPlan.billOfMaterials(bp);
+            sb.append("\n  materials needed: ").append(RegionSupplyPlan.formatBom(bom));
+        }
         if (r.unknown() > 0) {
             sb.append("\n  unknown: ").append(r.unknown()).append(" cells in unloaded chunks stay unknown until revisited");
         }
@@ -326,61 +518,56 @@ public final class RegionUpkeep {
     }
 
     /**
-     * Restores the differences authorized by {@code picks} or by the baseline's standing zones, then hands exactly those
-     * cells to the settle-verified repair session. Everything else (accepted edits, unmanaged cells, unloaded cells,
-     * unclassified differences, containers) is left alone and reported.
+     * Restores the differences authorized by {@code picks} or by the baseline's standing policy/zones, withdrawing
+     * exact missing blocks from the designated supply chest when configured, then hands those cells to the
+     * settle-verified repair session. Everything else (accepted edits, unmanaged cells, unloaded cells,
+     * out-of-policy/unclassified differences, containers) is left alone and reported.
      */
     public String repair(String name, Picks picks) {
+        return repair(name, picks, false);
+    }
+
+    public String repair(String name, Picks picks, boolean confirm) {
         RegionBaseline b = loadHere(name);
-        Report r = b.diff(reader(), RegionUpkeep::isProtected, picks.selection());
+        Selection sel = picks == null ? Selection.NONE : picks.selection();
+        Report r = b.diff(reader(), RegionUpkeep::isProtected, sel, confirm);
         StringBuilder sb = new StringBuilder(b.name()).append(": ").append(r.summary());
         append(sb, "review", r.of(Verdict.REVIEW), 8);
         if (r.unknown() > 0) {
             sb.append("\n  unknown: ").append(r.unknown()).append(" cells in unloaded chunks were left alone");
         }
+        if (r.capExceeded() && !confirm) {
+            return sb.append("\n  repair paused for player review: ").append(r.capCandidateCount())
+                    .append(" missing blocks exceed policy cap (").append(r.capLimit())
+                    .append("); accept deliberate edits or run #baseline repair ").append(b.name()).append(" confirm")
+                    .toString();
+        }
         if (r.restore() == 0) {
             return sb.append("\n  nothing authorized to restore").toString();
         }
         Blueprint bp = b.restoreBlueprint(r, RegionBaseline.repairBlueprintName(b.name()));
-        String shortage = shortage(bp);
-        if (shortage != null) {
-            // Materials are pre-stocked in this slice; replenishing them is a later one. Say exactly what is missing.
-            return sb.append("\n  repair not started, short of materials: ").append(shortage).toString();
+        Map<String, Integer> bom = RegionSupplyPlan.billOfMaterials(bp);
+        RegionSupplyPlan.Shortfall invShort = ctx.player().getAbilities().instabuild
+                ? new RegionSupplyPlan.Shortfall(Map.of(), bom, Map.of(), Map.of(), false)
+                : RegionSupplyPlan.inventoryShortfall(bom, playerInventoryCounts(ctx.player()));
+        if (!invShort.isEmpty()) {
+            if (b.hasSupplyChest() && baritone.getRegionUpkeepBehavior() != null) {
+                notifyConfigChanged(b.name());
+                String supplyMsg = baritone.getRegionUpkeepBehavior().startSupplyAndRepair(b, bp, bom, sel, confirm);
+                return sb.append("\n  ").append(supplyMsg).toString();
+            }
+            return sb.append("\n  repair not started, short of materials: ").append(invShort.describe()).toString();
         }
         // Everything in the saved region except the authorized cells is off limits to the builder and pathfinder:
         // approved masonry, accepted openings and unclassified differences must survive the repair untouched.
         int[] region = b.box();
+        if (baritone.getRegionUpkeepBehavior() != null) {
+            baritone.getRegionUpkeepBehavior().trackDirectRepair(b, bom);
+        }
         String started = baritone.getBlueprintBehavior().repairCells(bp, (x, y, z) ->
                 x >= region[0] && x <= region[3] && y >= region[1] && y <= region[4] && z >= region[2] && z <= region[5]
                         && bp.at(x, y, z) == null, region);
         return sb.append("\n  ").append(started).toString();
-    }
-
-    /** Blocks the repair needs that the player does not carry, as {@code stone_bricks 4 short (has 2)}; null when covered. */
-    private String shortage(Blueprint bp) {
-        if (ctx.player().getAbilities().instabuild) {
-            return null;
-        }
-        Map<String, Integer> need = new java.util.TreeMap<>();
-        for (Blueprint.Cell c : bp.cells()) {
-            need.merge(c.block(), 1, Integer::sum);
-        }
-        List<String> missing = new ArrayList<>();
-        for (Map.Entry<String, Integer> e : need.entrySet()) {
-            Block block = BlueprintStateHelper.lookupBlock(e.getKey());
-            int have = 0;
-            if (block != null) {
-                for (net.minecraft.world.item.ItemStack s : ctx.player().getInventory().getNonEquipmentItems()) {
-                    if (s.getItem() == block.asItem()) {
-                        have += s.getCount();
-                    }
-                }
-            }
-            if (have < e.getValue()) {
-                missing.add(e.getKey() + " " + (e.getValue() - have) + " short (has " + have + ", needs " + e.getValue() + ")");
-            }
-        }
-        return missing.isEmpty() ? null : String.join(", ", missing);
     }
 
     // ---- selection helpers ---------------------------------------------------------------------------------------

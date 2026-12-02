@@ -118,11 +118,11 @@ public final class RegionUpkeepLiveTest implements AbstractGameEventListener {
 
     public static void install(Baritone b) {
         String mode = System.getProperty("ostinato.upkeeptest");
-        if (mode == null || mode.isEmpty()) {
+        if (mode == null || mode.isEmpty() || "v2".equals(mode)) {
             return;
         }
         if (!"setup".equals(mode) && !"verify".equals(mode)) {
-            System.out.println("[upkeeptest] unknown mode " + mode + " (setup|verify)");
+            System.out.println("[upkeeptest] unknown mode " + mode + " (setup|verify|v2)");
             return;
         }
         System.out.println("[upkeeptest] installed mode=" + mode);

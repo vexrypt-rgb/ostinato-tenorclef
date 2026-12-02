@@ -75,6 +75,7 @@ public final class TestHarness {
         RoadLiveTest.install(b); // Ostinato: terrain road 5-corridor acceptance fixture
         SpawnProofLiveTest.install(b); // Ostinato: #spawnproof room + cave fixture with a server-side vanilla oracle
         RegionUpkeepLiveTest.install(b); // Ostinato: region upkeep (#baseline) setup / restart / verify fixture
+        RegionUpkeepV2LiveTest.install(b); // Ostinato: region upkeep v2 standing policy / supply / cap live fixture
         BlueprintStateLiveTest.install(b); // Ostinato: live blueprints wave 2, contraption room verify / repair fixture
     }
 }
