@@ -154,6 +154,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile IHeadlessAgent agent;
     private volatile boolean agentAttached;
     private volatile HeadlessSwarmLink swarmLink;
+    private volatile HeadlessFleetController fleetController;
     private volatile Consumer<String> chatReceiveListener;
     private volatile Consumer<net.minecraft.network.protocol.Packet<?>> outboundObserver;
     private volatile boolean stopRequested;
@@ -276,6 +277,90 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         HeadlessLiveDriver current = live;
         if (current != null) {
             current.baritone().setSwarm(swarmLink);
+        }
+    }
+
+    public void attachFleetController(HeadlessFleetController fleetController) {
+        this.fleetController = fleetController;
+    }
+
+    @Override
+    public void setKeepLight(boolean keepLight) {
+        chunks.setKeepLight(keepLight);
+    }
+
+    @Override
+    public boolean isKeepLight() {
+        return chunks.isKeepLight();
+    }
+
+    @Override
+    public long lightUpdateVersion() {
+        return chunks.lightUpdates();
+    }
+
+    @Override
+    public void publishCityTelemetry(String json) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.setCityTelemetryJson(json);
+        }
+    }
+
+    @Override
+    public void requestFleetScale(int targetCount) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.scaleToAsync(targetCount, 150, null);
+        }
+    }
+
+    @Override
+    public int fleetBotCount() {
+        HeadlessFleetController fc = this.fleetController;
+        return fc != null ? fc.botCount() : 1;
+    }
+
+    @Override
+    public int fleetTargetBotCount() {
+        HeadlessFleetController fc = this.fleetController;
+        return fc != null ? fc.targetBotCount() : 1;
+    }
+
+    @Override
+    public java.util.List<String> fleetBotIds() {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc == null) {
+            return java.util.List.of(username);
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (HeadlessFleetController.ManagedBot mb : fc.listBots()) {
+            ids.add(mb.id());
+        }
+        return ids;
+    }
+
+    @Override
+    public void dispatchFleetCommand(String targetBot, String command) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null && targetBot != null && !targetBot.isBlank() && command != null && !command.isBlank()) {
+            try {
+                fc.dispatchCommand(targetBot, command, "city", null);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void queuePlaceBlock(int x, int y, int z, String blockId) {
+        pathingLines.add("place " + x + " " + y + " " + z);
+    }
+
+    @Override
+    public void queueBreakBlock(int x, int y, int z) {
+        HeadlessLiveDriver current = live;
+        if (current != null) {
+            pathingLines.add("goto " + x + " " + y + " " + z);
         }
     }
 
@@ -489,6 +574,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
         if (p instanceof ClientboundLevelChunkWithLightPacket) {
             chunks.loadChunk((ClientboundLevelChunkWithLightPacket) p);
+            return;
+        }
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundLightUpdatePacket) {
+            chunks.applyLightUpdate((net.minecraft.network.protocol.game.ClientboundLightUpdatePacket) p);
             return;
         }
         if (p instanceof ClientboundSectionBlocksUpdatePacket) {

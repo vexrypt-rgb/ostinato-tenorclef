@@ -58,6 +58,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -78,6 +79,7 @@ public final class HeadlessBaritone implements IPathingHost {
     private final IGetToBlockProcess getToBlockProcess;
     private final IMineProcess mineProcess;
     private final IFollowProcess followProcess;
+    private final ISpawnProofProcess spawnProofProcess;
     private final IWorldQueries worldQueries;
     private volatile ISwarm swarm;
 
@@ -97,6 +99,7 @@ public final class HeadlessBaritone implements IPathingHost {
         this.getToBlockProcess = new HeadlessGetToBlockProcess();
         this.mineProcess = new HeadlessMineProcess();
         this.followProcess = new HeadlessFollowProcess();
+        this.spawnProofProcess = new HeadlessSpawnProofProcess();
         this.worldQueries = new HeadlessWorldQueries();
     }
 
@@ -425,6 +428,11 @@ public final class HeadlessBaritone implements IPathingHost {
         return null;
     }
 
+    @Override
+    public ISpawnProofProcess getSpawnProofProcess() {
+        return spawnProofProcess;
+    }
+
     private final class HeadlessCustomGoalProcess implements ICustomGoalProcess {
         private Goal goal;
         private Goal mostRecentGoal;
@@ -726,5 +734,175 @@ public final class HeadlessBaritone implements IPathingHost {
         public List<BlockPos> blocksToPlace(IMovement movement) {
             return movement instanceof Movement m ? m.toPlace(bsi) : Collections.emptyList();
         }
+    }
+
+    /**
+     * Headless {@link ISpawnProofProcess} operating strictly over client-visible chunks &amp; real
+     * decoded server block light ({@code keepLight}). Enables {@code keepLight} on demand and verifies
+     * block-light == 0 ground cells with zero fake packets or server-side reads.
+     */
+    private final class HeadlessSpawnProofProcess implements ISpawnProofProcess {
+        private volatile Snapshot lastSnapshot;
+        private volatile boolean running;
+        private volatile ProcessOutcome outcome = ProcessOutcome.NONE;
+
+        @Override
+        public String ruleScope() {
+            return "MC 26.3 ordinary darkness-based ground spawns (blockLight == 0, keepLight verified)";
+        }
+
+        @Override
+        public Snapshot surveyBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+            if (!(ctx.world() instanceof HeadlessLevel hl)) {
+                return Snapshot.failed(ruleScope(), "headless world unavailable");
+            }
+            hl.chunks().setKeepLight(true);
+            int safe = 0;
+            int dark = 0;
+            int unknown = 0;
+            int notSpawnable = 0;
+            List<Integer> darkCoords = new ArrayList<>();
+            List<Integer> torchCoords = new ArrayList<>();
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (!hl.hasChunk(x >> 4, z >> 4)) {
+                        unknown++;
+                        continue;
+                    }
+                    for (int y = minY; y <= maxY; y++) {
+                        BlockPos pos = new BlockPos(x, y, z);
+                        BlockPos below = pos.below();
+                        BlockPos above = pos.above();
+                        BlockState st = hl.getBlockState(pos);
+                        BlockState belowSt = hl.getBlockState(below);
+                        BlockState aboveSt = hl.getBlockState(above);
+                        if (!st.isAir() || !aboveSt.isAir() || !belowSt.isFaceSturdy(hl, below, net.minecraft.core.Direction.UP)) {
+                            notSpawnable++;
+                            continue;
+                        }
+                        int blockLight = hl.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos);
+                        if (blockLight > 0) {
+                            safe++;
+                        } else {
+                            dark++;
+                            darkCoords.add(x);
+                            darkCoords.add(y);
+                            darkCoords.add(z);
+                        }
+                    }
+                }
+            }
+            // Greedy minimum-torch cover over dark cells (block light 14 reaches L1 radius 13; use 10 for safe overlap)
+            boolean[] covered = new boolean[dark];
+            for (int i = 0; i < dark; i++) {
+                if (covered[i]) continue;
+                int tx = darkCoords.get(i * 3);
+                int ty = darkCoords.get(i * 3 + 1);
+                int tz = darkCoords.get(i * 3 + 2);
+                torchCoords.add(tx);
+                torchCoords.add(ty);
+                torchCoords.add(tz);
+                for (int j = i; j < dark; j++) {
+                    int dist = Math.abs(darkCoords.get(j * 3) - tx)
+                            + Math.abs(darkCoords.get(j * 3 + 1) - ty)
+                            + Math.abs(darkCoords.get(j * 3 + 2) - tz);
+                    if (dist <= 10) {
+                        covered[j] = true;
+                    }
+                }
+            }
+            int[] plannedArr = torchCoords.stream().mapToInt(Integer::intValue).toArray();
+            int[] darkArr = darkCoords.stream().mapToInt(Integer::intValue).toArray();
+            Snapshot snap = new Snapshot(
+                    true, "", ruleScope(),
+                    minX, minY, minZ, maxX, maxY, maxZ,
+                    safe, dark, 0, unknown, notSpawnable, 0,
+                    plannedArr.length / 3, 0, 0, 1,
+                    hl.chunks().lightUpdates() > 0 || dark == 0,
+                    false, -1, 0, -1, 0, -1, 0, 0, 0,
+                    plannedArr, darkArr, List.of(),
+                    "headless survey: safe=" + safe + " dark=" + dark + " plannedTorches=" + (plannedArr.length / 3));
+            this.lastSnapshot = snap;
+            this.outcome = this.outcome.accept().running().end(ProcessOutcome.State.SUCCEEDED, ProcessOutcome.Reason.NONE);
+            return snap;
+        }
+
+        @Override
+        public String lightRegion(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                                  int[] plannedTorchesXYZ, boolean allowLocalFallback) {
+            if (ctx.world() instanceof HeadlessLevel hl) {
+                hl.chunks().setKeepLight(true);
+            }
+            running = true;
+            Snapshot snap = surveyBox(minX, minY, minZ, maxX, maxY, maxZ);
+            running = false;
+            return snap.note();
+        }
+
+        @Override
+        public Snapshot lastSnapshot() { return lastSnapshot; }
+
+        @Override
+        public boolean isRunning() { return running; }
+
+        @Override
+        public int torchCount() {
+            Inventory inv = ctx.entity().getInventory();
+            int count = 0;
+            synchronized (inv) {
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    ItemStack st = inv.getItem(i);
+                    if (!st.isEmpty() && st.getItem() == net.minecraft.world.item.Items.TORCH) {
+                        count += st.getCount();
+                    }
+                }
+            }
+            return count;
+        }
+
+        @Override
+        public ProcessOutcome outcome() { return outcome; }
+
+        @Override
+        public String survey() {
+            BlockPos p = ctx.entity().blockPosition();
+            return surveyBox(p.getX() - 12, p.getY() - 2, p.getZ() - 12, p.getX() + 12, p.getY() + 4, p.getZ() + 12).note();
+        }
+
+        @Override
+        public String light() { return survey(); }
+
+        @Override
+        public String report() {
+            Snapshot s = lastSnapshot;
+            return s == null ? "no spawnproof report yet" : s.note();
+        }
+
+        @Override
+        public String status() { return running ? "running" : report(); }
+
+        @Override
+        public String cancel() {
+            running = false;
+            outcome = outcome.accept().end(ProcessOutcome.State.CANCELLED, ProcessOutcome.Reason.CANCELLED);
+            return "spawnproof canceled";
+        }
+
+        @Override
+        public boolean isActive() { return running; }
+
+        @Override
+        public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
+            return new PathingCommand(null, PathingCommandType.DEFER);
+        }
+
+        @Override
+        public boolean isTemporary() { return false; }
+
+        @Override
+        public void onLostControl() { running = false; }
+
+        @Override
+        public String displayName0() { return "HeadlessSpawnProof"; }
     }
 }

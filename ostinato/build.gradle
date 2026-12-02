@@ -332,10 +332,18 @@ test {
     if (project.hasProperty("ostinato_truth_debugconf")) systemProperty "ostinato.truth.debugConf", "true"
     if (project.hasProperty("ostinato_truth_modes")) systemProperty "ostinato.truth.modes", project.property("ostinato_truth_modes")
     if (project.hasProperty("ostinato_continuous")) systemProperty "ostinato.spectate.continuous", "true" // Ostinato: decoder A/B
+    if (project.hasProperty("ostinato_liveShowcase")) {
+        systemProperty "ostinato.liveShowcase", "true"
+        if (project.hasProperty("ostinato_liveHost")) systemProperty "ostinato.liveHost", project.property("ostinato_liveHost")
+        if (project.hasProperty("ostinato_livePort")) systemProperty "ostinato.livePort", project.property("ostinato_livePort")
+        if (project.hasProperty("ostinato_liveInitialBots")) systemProperty "ostinato.liveInitialBots", project.property("ostinato_liveInitialBots")
+        if (project.hasProperty("ostinato_liveScaledBots")) systemProperty "ostinato.liveScaledBots", project.property("ostinato_liveScaledBots")
+        if (project.hasProperty("ostinato_liveOutDir")) systemProperty "ostinato.liveOutDir", project.property("ostinato_liveOutDir")
+    }
     // Ostinato: -PbenchXmx=256m caps the test heap (Pi-style Phase 1 profile)
     if (project.hasProperty("benchXmx")) maxHeapSize = project.property("benchXmx")
     jvmArgs "--enable-native-access=ALL-UNNAMED" // the game prints the one-line FFM warning; tests need not
-    testLogging { showStandardStreams = project.hasProperty("ostinato_bench") }
+    testLogging { showStandardStreams = project.hasProperty("ostinato_bench") || project.hasProperty("ostinato_liveShowcase") }
 }
 
 // Ostinato: regression suite tasks (regress, regressBaseline); see docs/REGRESSION.md

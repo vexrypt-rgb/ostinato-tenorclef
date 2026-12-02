@@ -68,6 +68,7 @@ public final class CommandPalette {
     private final List<String> history = new ArrayList<>();
     private final LinkedHashSet<String> favorites = new LinkedHashSet<>();
     private final Map<String, String> presets = new LinkedHashMap<>();
+    private java.util.function.BiConsumer<String, String> onCreateDesktopIcon;
     private SwarmView view = SwarmView.EMPTY;
     private Path storeFile;
 
@@ -133,6 +134,18 @@ public final class CommandPalette {
         savePreset.addActionListener(e -> saveCurrentAsPreset());
         row1.add(savePreset);
 
+        JButton desktopIcon = style.button("Desktop Icon");
+        desktopIcon.setName("palette:desktopIcon");
+        desktopIcon.setToolTipText("Create a clickable Desktop shortcut for the current command or preset");
+        desktopIcon.addActionListener(e -> {
+            if (onCreateDesktopIcon != null) {
+                String cmd = input.getText() == null ? "" : input.getText().trim();
+                String label = cmd.isEmpty() ? "Ostinato Swarm Launcher" : "Ostinato - " + cmd;
+                onCreateDesktopIcon.accept(label, cmd.isEmpty() ? "@city start bots=12 palette=survival" : cmd);
+            }
+        });
+        row1.add(desktopIcon);
+
         JButton close = style.button("Close");
         close.setName("palette:close");
         close.addActionListener(e -> {
@@ -164,6 +177,10 @@ public final class CommandPalette {
 
     public JComponent component() {
         return root;
+    }
+
+    public void setOnCreateDesktopIcon(java.util.function.BiConsumer<String, String> handler) {
+        this.onCreateDesktopIcon = handler;
     }
 
     public boolean visible() {

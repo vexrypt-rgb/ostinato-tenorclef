@@ -22,6 +22,8 @@ import net.minecraft.core.IdMap;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -31,6 +33,7 @@ import net.minecraft.world.level.chunk.Strategy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
@@ -38,7 +41,14 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public final class HeadlessChunkStore {
 
+    /** Listener notified strictly on client-visible decoded chunk loads and block updates. */
+    public interface WorldDiffListener {
+        void onChunkLoaded(int cx, int cz, int minSection, PalettedContainer<BlockState>[] sections);
+        void onBlockChanged(int x, int y, int z, BlockState state);
+    }
+
     public static final String CHUNK_RADIUS_PROPERTY = "ostinato.headless.chunkRadius";
+    public static final String KEEP_LIGHT_PROPERTY = "ostinato.headless.keepLight";
     public static final int DEFAULT_MAX_CHUNK_RADIUS = 6;
     public static final int MIN_CHUNK_RADIUS = 2;
 
@@ -48,6 +58,8 @@ public final class HeadlessChunkStore {
 
     /** Shared immutable sentinel for all-air sections. Never mutated directly; copy-on-write on non-air set. */
     static final PalettedContainer<BlockState> EMPTY_AIR_SECTION = new PalettedContainer<>(AIR, BLOCK_STATES);
+    /** Shared immutable sentinel for all-dark 2048-byte nibble light sections (zero overhead when dark). */
+    static final byte[] EMPTY_LIGHT_SECTION = new byte[2048];
 
     private static final ThreadLocal<PalettedContainer<BlockState>> SCRATCH_STATES =
             ThreadLocal.withInitial(() -> new PalettedContainer<>(AIR, BLOCK_STATES));
@@ -86,13 +98,37 @@ public final class HeadlessChunkStore {
     private volatile int minSection = -4; // overworld minY -64 >> 4
     private volatile int expectedSections = 24; // 384 / 16
     private volatile int maxChunkRadius = configuredMaxChunkRadius();
+    private volatile boolean keepLight = Boolean.getBoolean(KEEP_LIGHT_PROPERTY);
+    private volatile WorldDiffListener diffListener;
     private volatile int layoutVersion;
     private volatile long loadedChunks;
     private volatile long decodedSections;
     private volatile long blockUpdates;
     private volatile long forgottenChunks;
+    private volatile long lightUpdates;
+    private volatile long lastLightUpdateMs;
 
     public HeadlessChunkStore() {
+    }
+
+    public boolean isKeepLight() {
+        return keepLight;
+    }
+
+    public void setKeepLight(boolean keepLight) {
+        this.keepLight = keepLight;
+    }
+
+    public void setDiffListener(WorldDiffListener listener) {
+        this.diffListener = listener;
+    }
+
+    public long lightUpdates() {
+        return lightUpdates;
+    }
+
+    public long lastLightUpdateMs() {
+        return lastLightUpdateMs;
     }
 
     private static int configuredMaxChunkRadius() {
@@ -190,14 +226,162 @@ public final class HeadlessChunkStore {
             this.expectedSections = decoded.size();
         }
         PalettedContainer<BlockState>[] sections = decoded.toArray(new PalettedContainer[0]);
+        Chunk chunk = new Chunk(sections);
+        if (keepLight && packet.lightData() != null) {
+            applyLightDataToChunk(chunk, packet.lightData());
+        }
         lock.writeLock().lock();
         try {
-            chunks.put(key(packet.x(), packet.z()), new Chunk(sections));
+            chunks.put(key(packet.x(), packet.z()), chunk);
             layoutVersion++;
             loadedChunks++;
             decodedSections += sections.length;
         } finally {
             lock.writeLock().unlock();
+        }
+        WorldDiffListener listener = this.diffListener;
+        if (listener != null) {
+            listener.onChunkLoaded(packet.x(), packet.z(), minSection, sections);
+        }
+    }
+
+    /** Applies a server {@link ClientboundLightUpdatePacket} when {@link #isKeepLight()} is enabled. */
+    public void applyLightUpdate(ClientboundLightUpdatePacket packet) {
+        if (!keepLight || packet == null || packet.lightData() == null) {
+            return;
+        }
+        applyLightUpdate(packet.x(), packet.z(), packet.lightData());
+    }
+
+    public void applyLightUpdate(int cx, int cz, ClientboundLightUpdatePacketData lightData) {
+        if (!keepLight || lightData == null) {
+            return;
+        }
+        lock.writeLock().lock();
+        try {
+            Chunk chunk = chunks.get(key(cx, cz));
+            if (chunk == null) {
+                return;
+            }
+            applyLightDataToChunk(chunk, lightData);
+            lightUpdates++;
+            lastLightUpdateMs = System.currentTimeMillis();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    private void applyLightDataToChunk(Chunk chunk, ClientboundLightUpdatePacketData data) {
+        int count = chunk.sections.length;
+        if (chunk.blockLight == null || chunk.blockLight.length != count) {
+            chunk.blockLight = new byte[count][];
+            Arrays.fill(chunk.blockLight, EMPTY_LIGHT_SECTION);
+        }
+        if (chunk.skyLight == null || chunk.skyLight.length != count) {
+            chunk.skyLight = new byte[count][];
+            Arrays.fill(chunk.skyLight, EMPTY_LIGHT_SECTION);
+        }
+        applyLightMask(chunk.blockLight, data.blockYMask(), data.emptyBlockYMask(), data.blockUpdates());
+        applyLightMask(chunk.skyLight, data.skyYMask(), data.emptySkyYMask(), data.skyUpdates());
+    }
+
+    private static void applyLightMask(byte[][] target, BitSet presentMask, BitSet emptyMask, List<byte[]> updates) {
+        if (emptyMask != null) {
+            for (int bit = emptyMask.nextSetBit(0); bit >= 0; bit = emptyMask.nextSetBit(bit + 1)) {
+                int sy = bit - 1; // vanilla light bitsets have 1 padding section below minSection
+                if (sy >= 0 && sy < target.length) {
+                    target[sy] = EMPTY_LIGHT_SECTION;
+                }
+            }
+        }
+        if (presentMask != null && updates != null) {
+            Iterator<byte[]> it = updates.iterator();
+            for (int bit = presentMask.nextSetBit(0); bit >= 0; bit = presentMask.nextSetBit(bit + 1)) {
+                if (!it.hasNext()) {
+                    break;
+                }
+                byte[] nibbles = it.next();
+                int sy = bit - 1;
+                if (sy >= 0 && sy < target.length && nibbles != null && nibbles.length == 2048) {
+                    target[sy] = nibbles.clone();
+                }
+            }
+        }
+    }
+
+    /** Synthetic/test helper to set a block light nibble (0..15) directly inside a loaded chunk. */
+    public void setBlockLight(int x, int y, int z, int level) {
+        int clamped = Math.max(0, Math.min(15, level));
+        lock.writeLock().lock();
+        try {
+            Chunk chunk = chunks.get(key(x >> 4, z >> 4));
+            if (chunk == null) {
+                return;
+            }
+            int sy = (y >> 4) - minSection;
+            if (sy < 0 || sy >= chunk.sections.length) {
+                return;
+            }
+            if (chunk.blockLight == null) {
+                chunk.blockLight = new byte[chunk.sections.length][];
+                Arrays.fill(chunk.blockLight, EMPTY_LIGHT_SECTION);
+            }
+            byte[] arr = chunk.blockLight[sy];
+            if (arr == EMPTY_LIGHT_SECTION) {
+                if (clamped == 0) {
+                    return;
+                }
+                arr = new byte[2048];
+                chunk.blockLight[sy] = arr;
+            }
+            int idx = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+            int byteIdx = idx >> 1;
+            if ((idx & 1) == 0) {
+                arr[byteIdx] = (byte) ((arr[byteIdx] & 0xF0) | clamped);
+            } else {
+                arr[byteIdx] = (byte) ((arr[byteIdx] & 0x0F) | (clamped << 4));
+            }
+            lightUpdates++;
+            lastLightUpdateMs = System.currentTimeMillis();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /** Real client block light level (0..15) decoded from server light packets when {@code keepLight} is active. */
+    public int getBlockLight(int x, int y, int z) {
+        return readLightNibble(x, y, z, true);
+    }
+
+    /** Real client sky light level (0..15) decoded from server light packets when {@code keepLight} is active. */
+    public int getSkyLight(int x, int y, int z) {
+        return readLightNibble(x, y, z, false);
+    }
+
+    private int readLightNibble(int x, int y, int z, boolean block) {
+        lock.readLock().lock();
+        try {
+            Chunk chunk = chunks.get(key(x >> 4, z >> 4));
+            if (chunk == null) {
+                return 0;
+            }
+            byte[][] table = block ? chunk.blockLight : chunk.skyLight;
+            if (table == null) {
+                return 0;
+            }
+            int sy = (y >> 4) - minSection;
+            if (sy < 0 || sy >= table.length) {
+                return 0;
+            }
+            byte[] arr = table[sy];
+            if (arr == null || arr == EMPTY_LIGHT_SECTION) {
+                return 0;
+            }
+            int idx = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+            int b = arr[idx >> 1] & 0xFF;
+            return (idx & 1) == 0 ? (b & 0x0F) : ((b >> 4) & 0x0F);
+        } finally {
+            lock.readLock().unlock();
         }
     }
 
@@ -228,10 +412,14 @@ public final class HeadlessChunkStore {
                 layoutVersion++;
             }
             section.getAndSet(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, state);
-            return true;
         } finally {
             lock.writeLock().unlock();
         }
+        WorldDiffListener listener = this.diffListener;
+        if (listener != null) {
+            listener.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), state);
+        }
+        return true;
     }
 
     /** AIR is used for known-empty space; VOID_AIR marks an unknown/unloaded cell. */
@@ -373,6 +561,8 @@ public final class HeadlessChunkStore {
 
     static final class Chunk {
         final PalettedContainer<BlockState>[] sections;
+        byte[][] blockLight;
+        byte[][] skyLight;
 
         Chunk(PalettedContainer<BlockState>[] sections) {
             this.sections = sections;

@@ -43,18 +43,127 @@ public final class OstSchematic {
     private final int sy;
     private final int sz;
     private final List<Cell> cells;
+    private final Map<String, int[]> anchors;
+    private final Map<String, String> sockets;
+    private final Map<String, String> meta;
 
     private OstSchematic(int sx, int sy, int sz, List<Cell> cells) {
+        this(sx, sy, sz, cells, Map.of(), Map.of(), Map.of());
+    }
+
+    private OstSchematic(int sx, int sy, int sz, List<Cell> cells,
+                         Map<String, int[]> anchors,
+                         Map<String, String> sockets,
+                         Map<String, String> meta) {
         this.sx = sx;
         this.sy = sy;
         this.sz = sz;
         this.cells = List.copyOf(cells);
+        Map<String, int[]> aCopy = new LinkedHashMap<>();
+        if (anchors != null) {
+            for (Map.Entry<String, int[]> e : anchors.entrySet()) {
+                if (e.getKey() != null && !e.getKey().isBlank() && e.getValue() != null && e.getValue().length == 3) {
+                    aCopy.put(e.getKey().trim(), e.getValue().clone());
+                }
+            }
+        }
+        this.anchors = java.util.Collections.unmodifiableMap(aCopy);
+        this.sockets = sockets == null || sockets.isEmpty() ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sockets));
+        this.meta = meta == null || meta.isEmpty() ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(meta));
     }
 
     public int width() { return sx; }
     public int height() { return sy; }
     public int length() { return sz; }
     public List<Cell> cells() { return cells; }
+    public Map<String, int[]> anchors() { return anchors; }
+    public Map<String, String> sockets() { return sockets; }
+    public Map<String, String> meta() { return meta; }
+
+    public int[] anchor(String role) {
+        int[] a = anchors.get(role);
+        return a == null ? null : a.clone();
+    }
+
+    public OstSchematic withMetadata(Map<String, int[]> newAnchors,
+                                     Map<String, String> newSockets,
+                                     Map<String, String> newMeta) {
+        return new OstSchematic(sx, sy, sz, cells, newAnchors, newSockets, newMeta);
+    }
+
+    public OstSchematic withSize(int width, int height, int length) {
+        if (width < sx || height < sy || length < sz || width > MAX_EDGE || height > MAX_EDGE || length > MAX_EDGE) {
+            throw new IllegalArgumentException("target size out of range");
+        }
+        return new OstSchematic(width, height, length, cells, anchors, sockets, meta);
+    }
+
+    /**
+     * Rotates the schematic clockwise around the Y axis by {@code quarterTurns} (each 90 degrees:
+     * {@code (x, y, z) -> (sz - 1 - z, y, x)}), updating facing/axis properties, anchor coordinates,
+     * and cardinal sockets ({@code north -> east -> south -> west}).
+     */
+    public OstSchematic rotateCW(int quarterTurns) {
+        int turns = ((quarterTurns % 4) + 4) % 4;
+        if (turns == 0) {
+            return this;
+        }
+        OstSchematic cur = this;
+        for (int t = 0; t < turns; t++) {
+            int newSx = cur.sz;
+            int newSy = cur.sy;
+            int newSz = cur.sx;
+            List<Cell> rotCells = new ArrayList<>(cur.cells.size());
+            for (Cell c : cur.cells) {
+                int rx = cur.sz - 1 - c.z();
+                int rz = c.x();
+                Map<String, String> rotProps = rotatePropsCW(c.properties());
+                rotCells.add(new Cell(rx, c.y(), rz, c.block(), rotProps));
+            }
+            Map<String, int[]> rotAnchors = new LinkedHashMap<>();
+            for (Map.Entry<String, int[]> e : cur.anchors.entrySet()) {
+                int[] v = e.getValue();
+                rotAnchors.put(e.getKey(), new int[]{cur.sz - 1 - v[2], v[1], v[0]});
+            }
+            Map<String, String> rotSockets = new LinkedHashMap<>();
+            for (Map.Entry<String, String> e : cur.sockets.entrySet()) {
+                rotSockets.put(rotateDirCW(e.getKey()), e.getValue());
+            }
+            cur = new OstSchematic(newSx, newSy, newSz, rotCells, rotAnchors, rotSockets, cur.meta);
+        }
+        return cur;
+    }
+
+    private static Map<String, String> rotatePropsCW(Map<String, String> props) {
+        if (props == null || props.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> out = new TreeMap<>();
+        for (Map.Entry<String, String> e : props.entrySet()) {
+            String k = e.getKey();
+            String v = e.getValue();
+            if ("facing".equals(k)) {
+                out.put(k, rotateDirCW(v));
+            } else if ("axis".equals(k)) {
+                out.put(k, "x".equals(v) ? "z" : ("z".equals(v) ? "x" : v));
+            } else if ("north".equals(k) || "south".equals(k) || "east".equals(k) || "west".equals(k)) {
+                out.put(rotateDirCW(k), v);
+            } else {
+                out.put(k, v);
+            }
+        }
+        return out;
+    }
+
+    private static String rotateDirCW(String dir) {
+        return switch (dir) {
+            case "north" -> "east";
+            case "east" -> "south";
+            case "south" -> "west";
+            case "west" -> "north";
+            default -> dir;
+        };
+    }
 
     public Map<String, Integer> materials() {
         Map<String, Integer> out = new TreeMap<>();
@@ -86,6 +195,17 @@ public final class OstSchematic {
     public String write() {
         StringBuilder sb = new StringBuilder();
         sb.append("ost1\n").append(sx).append(' ').append(sy).append(' ').append(sz).append('\n');
+        for (Map.Entry<String, String> e : meta.entrySet()) {
+            sb.append("# meta ").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        }
+        for (Map.Entry<String, String> e : sockets.entrySet()) {
+            sb.append("# socket ").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        }
+        for (Map.Entry<String, int[]> e : anchors.entrySet()) {
+            int[] v = e.getValue();
+            sb.append("# anchor ").append(e.getKey()).append('=')
+                    .append(v[0]).append(',').append(v[1]).append(',').append(v[2]).append('\n');
+        }
         for (Cell c : cells) {
             sb.append(c.x).append(' ').append(c.y).append(' ').append(c.z).append(' ').append(c.spec()).append('\n');
         }
@@ -152,9 +272,16 @@ public final class OstSchematic {
             throw new IllegalArgumentException("schematic size out of range");
         }
         Map<Long, Cell> at = new LinkedHashMap<>();
+        Map<String, int[]> anchors = new LinkedHashMap<>();
+        Map<String, String> sockets = new LinkedHashMap<>();
+        Map<String, String> meta = new LinkedHashMap<>();
         for (; i < lines.length; i++) {
             String line = lines[i].trim();
-            if (line.isEmpty() || line.startsWith("#")) {
+            if (line.isEmpty()) {
+                continue;
+            }
+            if (line.startsWith("#")) {
+                parseHeaderComment(line, sx, sy, sz, anchors, sockets, meta);
                 continue;
             }
             String[] p = line.split(" ");
@@ -173,7 +300,44 @@ public final class OstSchematic {
                 throw new IllegalArgumentException("schematic has more than " + MAX_CELLS + " blocks");
             }
         }
-        return new OstSchematic(sx, sy, sz, new ArrayList<>(at.values()));
+        return new OstSchematic(sx, sy, sz, new ArrayList<>(at.values()), anchors, sockets, meta);
+    }
+
+    private static void parseHeaderComment(String line, int sx, int sy, int sz,
+                                           Map<String, int[]> anchors,
+                                           Map<String, String> sockets,
+                                           Map<String, String> meta) {
+        if (line.startsWith("# anchor ")) {
+            String rest = line.substring("# anchor ".length()).trim();
+            int eq = rest.indexOf('=');
+            if (eq > 0 && eq < rest.length() - 1) {
+                String role = rest.substring(0, eq).trim();
+                String[] c = rest.substring(eq + 1).trim().split(",");
+                if (c.length == 3) {
+                    int ax = Integer.parseInt(c[0].trim());
+                    int ay = Integer.parseInt(c[1].trim());
+                    int az = Integer.parseInt(c[2].trim());
+                    if (ax < 0 || ay < 0 || az < 0 || ax >= sx || ay >= sy || az >= sz) {
+                        throw new IllegalArgumentException("anchor outside volume: " + line);
+                    }
+                    anchors.put(role, new int[]{ax, ay, az});
+                }
+            }
+        } else if (line.startsWith("# socket ")) {
+            String rest = line.substring("# socket ".length()).trim();
+            int eq = rest.indexOf('=');
+            if (eq > 0 && eq < rest.length() - 1) {
+                sockets.put(rest.substring(0, eq).trim().toLowerCase(java.util.Locale.ROOT),
+                        rest.substring(eq + 1).trim().toLowerCase(java.util.Locale.ROOT));
+            }
+        } else if (line.startsWith("# meta ")) {
+            String rest = line.substring("# meta ".length()).trim();
+            int eq = rest.indexOf('=');
+            if (eq > 0 && eq < rest.length() - 1) {
+                meta.put(rest.substring(0, eq).trim().toLowerCase(java.util.Locale.ROOT),
+                        rest.substring(eq + 1).trim());
+            }
+        }
     }
 
     static String blockName(String raw) {

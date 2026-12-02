@@ -63,6 +63,8 @@ public final class CenterShell {
     private MapView map;
     private EditorView editor;
     private FightWatchView fights;
+    private CityView city;
+    private java.util.function.IntConsumer cityScaleHandler;
     private CommandPalette palette;
     private ThemeEditorPanel themeEditor;
     private final PovSwitcher pov = new PovSwitcher(); // Ostinato: P4 Bot POV switching
@@ -279,10 +281,21 @@ public final class CenterShell {
         map = new MapView(style, commands);
         editor = new EditorView(style, commands, map::selected, () -> (int) map.dimension());
         fights = new FightWatchView(style);
+        city = new CityView(style, commands);
+        city.setOnFooterStatus(msg -> {
+            if (reply != null && msg != null && !msg.isBlank()) {
+                reply.setText(msg);
+                reply.setForeground(msg.toLowerCase(java.util.Locale.ROOT).contains("error") ? style.danger() : style.ok());
+            }
+        });
+        if (cityScaleHandler != null) {
+            city.setOnScaleFleet(cityScaleHandler);
+        }
         palette = new CommandPalette(style, commands, this::activeSelection, () -> {
             if (paletteToggle != null) paletteToggle.setSelected(false);
             root.revalidate();
         });
+        palette.setOnCreateDesktopIcon(this::openShortcutForCommand);
         themeEditor = new ThemeEditorPanel(style, style.theme,
                 preview -> applyLiveTheme(preview, themeName),
                 (savedName, savedTheme) -> {
@@ -357,6 +370,7 @@ public final class CenterShell {
         add(map);
         add(editor);
         add(fights);
+        add(city);
         shopPanel = new ShopPanel(style, commands, shoppingCart, this::activeSelection, () -> setShopVisible(false));
         body.add(shopPanel, "shop");
         wall.onOpenOnMap(name -> {
@@ -536,6 +550,34 @@ public final class CenterShell {
 
     public CommandPalette palette() {
         return palette;
+    }
+
+    public CityView cityView() {
+        return city;
+    }
+
+    public void setOnScaleFleet(java.util.function.IntConsumer handler) {
+        this.cityScaleHandler = handler;
+        if (city != null) {
+            city.setOnScaleFleet(handler);
+        }
+    }
+
+    public void updateCity(baritone.swarm.center.feed.CityVoxelWorld world,
+                           baritone.swarm.center.feed.CityTelemetryFeed telemetry,
+                           SwarmView view) {
+        if (city != null) {
+            city.updateCity(world, telemetry, view);
+        }
+    }
+
+    public void openShortcutForCommand(String label, String command) {
+        if (city == null) return;
+        pick(CenterLayout.CITY);
+        int bots = Math.max(1, last.bots().size());
+        city.shortcutPanel().populate(label, command, last.server(), bots, true);
+        city.shortcutPanel().open();
+        root.revalidate();
     }
 
     public ThemeEditorPanel themeEditor() {

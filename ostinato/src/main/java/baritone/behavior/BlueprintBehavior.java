@@ -19,6 +19,8 @@ package baritone.behavior;
 
 import baritone.Baritone;
 import baritone.altoclef.AltoClefSettings;
+import baritone.api.context.BotContext;
+import baritone.api.context.BotContextScope;
 import baritone.api.event.events.TickEvent;
 import baritone.api.schematic.ISchematic;
 import baritone.api.utils.Helper;
@@ -95,7 +97,12 @@ public final class BlueprintBehavior extends Behavior implements Helper {
     }
 
     public static Path dir() {
-        Path game = net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath();
+        BotContext ctx = BotContextScope.currentOrNull();
+        if (ctx != null && ctx.configDir() != null) {
+            return CenterFeedService.dir(ctx.settings(), ctx.configDir()).resolve("blueprints");
+        }
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        Path game = mc != null ? mc.gameDirectory.toPath() : Path.of(".");
         return CenterFeedService.dir(Baritone.settings(), game).resolve("blueprints");
     }
 
