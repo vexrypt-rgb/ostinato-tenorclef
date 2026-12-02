@@ -36,6 +36,7 @@ public class CityCommand extends Command {
     private static volatile CityCoordinator activeCoordinator;
     private static volatile String coordinatorLeaderBot = "";
     private static volatile long lastHeartbeatMs = 0L;
+    private static volatile long dispatchCycle = 0L;
     private static final java.util.Map<String, String> lastDispatchedByBot = new java.util.concurrent.ConcurrentHashMap<>();
 
     public CityCommand() {
@@ -257,10 +258,11 @@ public class CityCommand extends Command {
             return;
         }
         long now = System.currentTimeMillis();
-        if (now - lastHeartbeatMs < 2000L) {
+        if (now - lastHeartbeatMs < 5000L) {
             return;
         }
         lastHeartbeatMs = now;
+        dispatchCycle++;
         List<CityCoordinator.BotAssignment> assigned = coord.syncBots(currentFleetRoster(mod), now);
         applyKeepLightAndPublish(coord, assigned, true);
     }
@@ -334,23 +336,90 @@ public class CityCommand extends Command {
         //#endif
     }
 
-    /** Translates a city role assignment into a concrete vanilla controls-only command executable by HeadlessBot. */
+    /**
+     * Translates a city role assignment into continuous vanilla controls-only movement &amp; work commands
+     * ({@code goto x z} surface navigation and {@code mine} harvesting/excavation) so every role actively
+     * patrols, scouts, clears plots, hauls between sites, and digs instead of idling after a single waypoint.
+     */
     private static String executableHeadlessCommand(CityCoordinator coord, CityCoordinator.BotAssignment a, int idx) {
         int ox = coord.planner().originX();
-        int oy = coord.planner().originY();
         int oz = coord.planner().originZ();
-        int ringOffset = 4 + (idx % 4) * 3;
+        // Advance each bot's waypoint/work phase every ~15s (staggered per bot index so bots move continuously)
+        int phase = (int) (((dispatchCycle + idx) / 3L) % 6L);
         return switch (a.role()) {
-            case SURFACE_BUILDER -> "goto " + (ox + 2 + (idx % 3) * 4) + " " + oy + " " + (oz + 2 + ((idx / 3) % 3) * 4);
-            case BACKROOMS_CREW -> "goto " + (ox + 6 + (idx % 3) * 2) + " " + oy + " " + (oz + 6 + ((idx / 2) % 3) * 2);
-            case SCOUT -> "goto " + (ox + 18) + " " + oy + " " + (oz + ringOffset);
-            case MINER -> "goto " + (ox + 16 + (idx % 3) * 4) + " " + oy + " " + (oz - 10);
-            case FARMER_RANCHER -> "goto " + (ox - 12) + " " + oy + " " + (oz + 4);
-            case COURIER -> "goto " + (ox + 3) + " " + oy + " " + (oz + 4);
-            case ALCHEMIST -> "goto " + (ox - 10) + " " + oy + " " + (oz - 10);
-            case ARTISAN -> "goto " + (ox + 12) + " " + oy + " " + (oz - 6);
-            case GUARD -> "goto " + (ox + 7) + " " + oy + " " + (oz - 4);
-            case SPAWNPROOF_UPKEEP -> "goto " + (ox + 7) + " " + oy + " " + (oz + 14);
+            case SURFACE_BUILDER -> switch (phase) {
+                case 0 -> "goto " + (ox + 1) + " " + (oz + 1);
+                case 1 -> "mine 3 oak_log";
+                case 2 -> "goto " + (ox + 14) + " " + (oz + 1);
+                case 3 -> "goto " + (ox + 14) + " " + (oz + 14);
+                case 4 -> "mine 3 birch_log";
+                default -> "goto " + (ox + 1) + " " + (oz + 14);
+            };
+            case BACKROOMS_CREW -> switch (phase) {
+                case 0 -> "goto " + (ox + 7) + " " + (oz + 7);
+                case 1 -> "mine 4 dirt";
+                case 2 -> "goto " + (ox + 10) + " " + (oz + 10);
+                case 3 -> "mine 4 stone";
+                case 4 -> "goto " + (ox + 5) + " " + (oz + 11);
+                default -> "mine 4 cobblestone";
+            };
+            case SCOUT -> switch (phase) {
+                case 0 -> "goto " + (ox + 26) + " " + (oz + 4);
+                case 1 -> "goto " + (ox + 20) + " " + (oz + 26);
+                case 2 -> "goto " + (ox - 16) + " " + (oz + 24);
+                case 3 -> "goto " + (ox - 24) + " " + (oz - 12);
+                case 4 -> "goto " + (ox + 6) + " " + (oz - 24);
+                default -> "goto " + (ox + 24) + " " + (oz - 16);
+            };
+            case MINER -> switch (phase) {
+                case 0 -> "goto " + (ox + 22 + (idx % 3) * 4) + " " + (oz - 10);
+                case 1, 2 -> "mine 6 stone";
+                case 3 -> "goto " + (ox + 18) + " " + (oz - 16);
+                case 4 -> "mine 4 coal_ore";
+                default -> "goto " + (ox + 5) + " " + (oz + 4);
+            };
+            case FARMER_RANCHER -> switch (phase) {
+                case 0 -> "goto " + (ox - 14) + " " + (oz + 2);
+                case 1 -> "goto " + (ox - 18) + " " + (oz + 12);
+                case 2 -> "goto " + (ox - 8) + " " + (oz + 14);
+                case 3 -> "mine 3 oak_log";
+                case 4 -> "goto " + (ox - 10) + " " + (oz + 4);
+                default -> "goto " + (ox + 3) + " " + (oz + 6);
+            };
+            case COURIER -> switch (phase % 4) {
+                case 0 -> "goto " + (ox + 4) + " " + (oz + 4);
+                case 1 -> "goto " + (ox + 18) + " " + (oz - 8);
+                case 2 -> "goto " + (ox + 8) + " " + (oz + 9);
+                default -> "goto " + (ox - 12) + " " + (oz + 8);
+            };
+            case ALCHEMIST -> switch (phase % 4) {
+                case 0 -> "goto " + (ox - 12) + " " + (oz - 10);
+                case 1 -> "goto " + (ox - 4) + " " + (oz - 14);
+                case 2 -> "goto " + (ox + 4) + " " + (oz + 2);
+                default -> "goto " + (ox - 10) + " " + (oz - 2);
+            };
+            case ARTISAN -> switch (phase % 4) {
+                case 0 -> "goto " + (ox + 14) + " " + (oz - 8);
+                case 1 -> "goto " + (ox + 18) + " " + (oz + 4);
+                case 2 -> "goto " + (ox + 8) + " " + (oz - 2);
+                default -> "goto " + (ox + 12) + " " + (oz + 12);
+            };
+            case GUARD -> switch (phase) {
+                case 0 -> "goto " + (ox + 7) + " " + (oz - 6);
+                case 1 -> "goto " + (ox + 20) + " " + (oz - 4);
+                case 2 -> "goto " + (ox + 20) + " " + (oz + 18);
+                case 3 -> "goto " + (ox - 6) + " " + (oz + 18);
+                case 4 -> "goto " + (ox - 6) + " " + (oz - 6);
+                default -> "goto " + (ox + 7) + " " + (oz + 7);
+            };
+            case SPAWNPROOF_UPKEEP -> switch (phase) {
+                case 0 -> "goto " + (ox + 2) + " " + (oz + 18);
+                case 1 -> "goto " + (ox + 14) + " " + (oz + 18);
+                case 2 -> "goto " + (ox + 16) + " " + (oz + 6);
+                case 3 -> "goto " + (ox + 12) + " " + (oz - 4);
+                case 4 -> "goto " + (ox - 2) + " " + (oz - 2);
+                default -> "goto " + (ox - 2) + " " + (oz + 12);
+            };
         };
     }
 

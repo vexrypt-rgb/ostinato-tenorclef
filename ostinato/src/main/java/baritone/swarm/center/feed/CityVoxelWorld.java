@@ -22,7 +22,11 @@ public final class CityVoxelWorld {
     public static final int DEFAULT_MAX_SECTIONS = 512;
     private static final short AIR_ID = 0;
 
-    public record Voxel(int x, int y, int z, int rgb, String block) {}
+    public record Voxel(int x, int y, int z, int rgb, String block, byte faceMask, byte topAo) {
+        public Voxel(int x, int y, int z, int rgb, String block) {
+            this(x, y, z, rgb, block, (byte) 0x3F, (byte) 0);
+        }
+    }
 
     private static final class Section {
         final int sx;
@@ -237,10 +241,12 @@ public final class CityVoxelWorld {
                         short id = s.blocks[idx];
                         if (id == AIR_ID) continue;
                         int wx = wx0 + lx;
-                        if (isFullyOccluded(wx, wy, wz, maxYBound)) {
+                        int mask = exposedFaceMask(wx, wy, wz, maxYBound);
+                        if (mask == 0) {
                             continue;
                         }
-                        out.add(new Voxel(wx, wy, wz, idToRgb.get(id), idToName.get(id)));
+                        byte ao = (mask & 1) != 0 ? topAmbientOcclusion(wx, wy, wz) : 0;
+                        out.add(new Voxel(wx, wy, wz, idToRgb.get(id), idToName.get(id), (byte) mask, ao));
                         if (out.size() >= cap) {
                             return out;
                         }
@@ -251,13 +257,25 @@ public final class CityVoxelWorld {
         return out;
     }
 
-    private boolean isFullyOccluded(int x, int y, int z, int maxYClip) {
-        if (y == maxYClip) return false; // Cutaway top slice is always exposed!
-        return isOpaqueSolid(x, y + 1, z)
-                && isOpaqueSolid(x + 1, y, z)
-                && isOpaqueSolid(x - 1, y, z)
-                && isOpaqueSolid(x, y, z + 1)
-                && isOpaqueSolid(x, y, z - 1);
+    /** Bitmask of exposed faces: bit0=+Y, bit1=-Y, bit2=+X, bit3=-X, bit4=+Z, bit5=-Z. */
+    private int exposedFaceMask(int x, int y, int z, int maxYBound) {
+        int mask = 0;
+        if (y == maxYBound || !isOpaqueSolid(x, y + 1, z)) mask |= 1;
+        if (!isOpaqueSolid(x, y - 1, z)) mask |= 2;
+        if (!isOpaqueSolid(x + 1, y, z)) mask |= 4;
+        if (!isOpaqueSolid(x - 1, y, z)) mask |= 8;
+        if (!isOpaqueSolid(x, y, z + 1)) mask |= 16;
+        if (!isOpaqueSolid(x, y, z - 1)) mask |= 32;
+        return mask;
+    }
+
+    private byte topAmbientOcclusion(int x, int y, int z) {
+        int occ = 0;
+        if (isOpaqueSolid(x + 1, y + 1, z)) occ++;
+        if (isOpaqueSolid(x - 1, y + 1, z)) occ++;
+        if (isOpaqueSolid(x, y + 1, z + 1)) occ++;
+        if (isOpaqueSolid(x, y + 1, z - 1)) occ++;
+        return (byte) occ;
     }
 
     private boolean isOpaqueSolid(int x, int y, int z) {
@@ -295,12 +313,15 @@ public final class CityVoxelWorld {
     }
 
     private short internBlock(String rawName) {
-        if (rawName == null || rawName.isBlank() || "air".equals(rawName) || "cave_air".equals(rawName) || "void_air".equals(rawName)) {
+        if (rawName == null || rawName.isBlank()) {
             return AIR_ID;
         }
         String norm = rawName.startsWith("minecraft:") ? rawName.substring("minecraft:".length()) : rawName;
         int br = norm.indexOf('[');
         if (br > 0) norm = norm.substring(0, br);
+        if (isIgnoredFoliageOrAir(norm)) {
+            return AIR_ID;
+        }
         Short existing = nameToId.get(norm);
         if (existing != null) {
             return existing;
@@ -311,6 +332,22 @@ public final class CityVoxelWorld {
         idToRgb.add(rgb == 0 ? BlockColors.OTHER : rgb);
         nameToId.put(norm, id);
         return id;
+    }
+
+    /** Filters air and tiny non-solid ground clutter so grass/flowers don't render as solid opaque cubes. */
+    private static boolean isIgnoredFoliageOrAir(String norm) {
+        return switch (norm) {
+            case "air", "cave_air", "void_air", "light", "barrier",
+                 "short_grass", "tall_grass", "fern", "large_fern", "leaf_litter",
+                 "wildflowers", "dandelion", "poppy", "blue_orchid", "allium",
+                 "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip",
+                 "oxeye_daisy", "cornflower", "lily_of_the_valley", "pink_petals",
+                 "dead_bush", "bush", "firefly_bush", "vine", "glow_lichen",
+                 "seagrass", "tall_seagrass", "kelp", "kelp_plant", "sugar_cane",
+                 "sweet_berry_bush", "rose_bush", "lilac", "peony", "sunflower",
+                 "hanging_roots", "moss_carpet", "snow" -> true;
+            default -> false;
+        };
     }
 
     @SuppressWarnings("unchecked")

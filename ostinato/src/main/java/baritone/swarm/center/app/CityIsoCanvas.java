@@ -63,9 +63,10 @@ public final class CityIsoCanvas extends JComponent {
     private String selectedId;
     private Consumer<Inspection> onInspect = i -> {};
 
-    // Projected hit targets refreshed each paint
+    // Projected hit targets & rolling motion trails refreshed each paint
     private final List<BotMarker> lastBots = new ArrayList<>();
     private final List<StructureMarker> lastStructures = new ArrayList<>();
+    private final java.util.Map<String, java.util.ArrayDeque<double[]>> botTrails = new java.util.HashMap<>();
 
     private record BotMarker(String id, String role, String badge, int colorRgb, String task, int hp, int maxHp,
                              int ramMb, int sx, int sy, double depth) {}
@@ -253,84 +254,128 @@ public final class CityIsoCanvas extends JComponent {
         return Double.isFinite(out[0]) && Double.isFinite(out[1]) && out[2] > 0.1;
     }
 
+    private static final int[][] CUBE_FACES = {
+            {0, 1, 2, 3,  0,  1,  0, 1},  // +Y top
+            {4, 5, 6, 7,  0, -1,  0, 2},  // -Y bottom
+            {1, 5, 6, 2,  1,  0,  0, 4},  // +X east
+            {0, 3, 7, 4, -1,  0,  0, 8},  // -X west
+            {3, 2, 6, 7,  0,  0,  1, 16}, // +Z south
+            {0, 1, 5, 4,  0,  0, -1, 32}  // -Z north
+    };
+    private static final int[] CX = {0, 1, 1, 0, 0, 1, 1, 0};
+    private static final int[] CY = {1, 1, 1, 1, 0, 0, 0, 0};
+    private static final int[] CZ = {0, 0, 1, 1, 0, 0, 1, 1};
+
     private void rasterVoxels(int[] pix, float[] zb, int w, int h, List<CityVoxelWorld.Voxel> voxels, int maxYBound) {
         if (voxels.isEmpty()) return;
-        // Back-to-front depth sort using camera depth for crisp software isometric cubes
-        record Projected(CityVoxelWorld.Voxel v, double sx, double sy, double depth, int halfPx) {}
-        List<Projected> proj = new ArrayList<>(voxels.size());
-        double[] p = new double[3];
-        for (CityVoxelWorld.Voxel v : voxels) {
-            if (!project(v.x() + 0.5, v.y() + 0.5, v.z() + 0.5, w, h, p)) continue;
-            if (p[0] < -20 || p[0] > w + 20 || p[1] < -20 || p[1] > h + 20) continue;
-            int half = Math.max(2, Math.min(18, (int) Math.round((w * 0.42) / Math.max(4.0, p[2]))));
-            proj.add(new Projected(v, p[0], p[1], p[2], half));
-        }
-        proj.sort(Comparator.comparingDouble((Projected a) -> a.depth).reversed());
+        double[] eye = new double[3];
+        camera.eye(eye);
+        double[] centerP = new double[3];
+        double[][] corners = new double[8][3];
+        int baseY = (int) Math.floor(camera.targetY);
 
-        for (Projected item : proj) {
-            int cx = (int) Math.round(item.sx);
-            int cy = (int) Math.round(item.sy);
-            int r = item.halfPx;
-            int hh = Math.max(1, r / 2);
-            int base = item.v.rgb();
-            boolean isCutTop = (mode != Mode.SURFACE && item.v.y() == maxYBound);
-            int topCol = isCutTop ? shade(base, 1.18f) : shade(base, 1.05f);
-            int leftCol = shade(base, 0.78f);
-            int rightCol = shade(base, 0.58f);
-            float z = (float) item.depth;
-            fillIsoCube(pix, zb, w, h, cx, cy, r, hh, topCol, leftCol, rightCol, z);
+        for (CityVoxelWorld.Voxel v : voxels) {
+            int vx = v.x(), vy = v.y(), vz = v.z();
+            // Quick frustum reject on voxel center before projecting all 8 corners
+            if (!project(vx + 0.5, vy + 0.5, vz + 0.5, w, h, centerP)) continue;
+            if (centerP[0] < -48 || centerP[0] > w + 48 || centerP[1] < -48 || centerP[1] > h + 48) continue;
+
+            int mask = v.faceMask() & 0x3F;
+            if (mask == 0) continue;
+
+            // Project all 8 corners of unit cube [vx..vx+1, vy..vy+1, vz..vz+1]
+            boolean behind = false;
+            for (int i = 0; i < 8; i++) {
+                camera.project(vx + CX[i], vy + CY[i], vz + CZ[i], 0f, 0f, (float) w, (float) h, corners[i]);
+                if (!Double.isFinite(corners[i][0]) || !Double.isFinite(corners[i][1]) || corners[i][2] <= 0.25) {
+                    behind = true;
+                    break;
+                }
+            }
+            if (behind) continue;
+
+            int baseRgb = v.rgb();
+            String blk = v.block();
+            boolean isGrass = "grass_block".equals(blk) || "grass".equals(blk);
+            boolean isLeaves = blk.endsWith("_leaves");
+            boolean isWater = "water".equals(blk);
+            boolean isCutTop = (mode != Mode.SURFACE && vy == maxYBound);
+
+            // Subtle altitude lighting boost so hills & taller buildings read cleanly in 3D
+            float elevFactor = 1.0f + Math.max(-0.14f, Math.min(0.14f, (vy - baseY) * 0.008f));
+            // Gentle deterministic per-block variation on organic terrain/leaves to break up flat slabs
+            int hash = ((vx * 73856093) ^ (vy * 19349663) ^ (vz * 83492791)) & 15;
+            float organicJitter = (isGrass || isLeaves || "stone".equals(blk) || "dirt".equals(blk))
+                    ? (0.96f + (hash / 15.0f) * 0.08f)
+                    : 1.0f;
+
+            for (int[] f : CUBE_FACES) {
+                if ((mask & f[7]) == 0) continue;
+                int fnx = f[4], fny = f[5], fnz = f[6];
+                double fx = vx + 0.5 + fnx * 0.5;
+                double fy = vy + 0.5 + fny * 0.5;
+                double fz = vz + 0.5 + fnz * 0.5;
+                if ((eye[0] - fx) * fnx + (eye[1] - fy) * fny + (eye[2] - fz) * fnz <= 0.0) {
+                    continue; // back-face culled
+                }
+                int faceRgb = (isGrass && fny == 0) ? 0x7C5B3C : baseRgb;
+                float dirShade;
+                if (fny > 0) {
+                    dirShade = isCutTop ? 1.18f : 1.04f;
+                    dirShade *= (1.0f - (v.topAo() & 7) * 0.075f);
+                } else if (fny < 0) {
+                    dirShade = 0.52f;
+                } else if (fnx > 0) {
+                    dirShade = 0.84f;
+                } else if (fnx < 0) {
+                    dirShade = 0.68f;
+                } else if (fnz > 0) {
+                    dirShade = 0.76f;
+                } else {
+                    dirShade = 0.62f;
+                }
+                if (isWater) {
+                    dirShade = fny > 0 ? 1.02f : 0.78f;
+                }
+                int col = shade(faceRgb, dirShade * elevFactor * organicJitter);
+                double[] c0 = corners[f[0]];
+                double[] c1 = corners[f[1]];
+                double[] c2 = corners[f[2]];
+                double[] c3 = corners[f[3]];
+                fillTri(c0, c1, c2, col, w, h, pix, zb);
+                fillTri(c0, c2, c3, col, w, h, pix, zb);
+            }
         }
     }
 
-    private static void fillIsoCube(int[] pix, float[] zb, int w, int h, int cx, int cy, int hw, int hh,
-                                    int topCol, int leftCol, int rightCol, float depth) {
-        // Top diamond: y in [cy - 2*hh .. cy]
-        int topCy = cy - hh;
-        int ty0 = Math.max(0, topCy - hh);
-        int ty1 = Math.min(h - 1, topCy + hh);
-        for (int py = ty0; py <= ty1; py++) {
-            int dy = Math.abs(py - topCy);
-            int span = hh <= 0 ? hw : Math.max(0, (int) Math.round(hw * (1.0 - dy / (double) hh)));
-            int x0 = Math.max(0, cx - span);
-            int x1 = Math.min(w - 1, cx + span);
-            int row = py * w;
-            for (int px = x0; px <= x1; px++) {
-                int idx = row + px;
-                if (depth <= zb[idx]) {
-                    zb[idx] = depth;
-                    pix[idx] = topCol;
-                }
-            }
-        }
-        // Left & right vertical faces: height = 2*hh below diamond equator
-        int faceH = Math.max(2, hh * 2);
-        int lx0 = Math.max(0, cx - hw);
-        int lx1 = Math.min(w - 1, cx);
-        for (int px = lx0; px < lx1; px++) {
-            double t = (px - (cx - hw)) / (double) Math.max(1, hw);
-            int yStart = topCy + (int) Math.floor(t * hh);
-            int y0 = Math.max(0, yStart);
-            int y1 = Math.min(h - 1, yStart + faceH);
-            for (int py = y0; py <= y1; py++) {
-                int idx = py * w + px;
-                if (depth <= zb[idx]) {
-                    zb[idx] = depth;
-                    pix[idx] = leftCol;
-                }
-            }
-        }
-        int rx0 = Math.max(0, cx);
-        int rx1 = Math.min(w - 1, cx + hw);
-        for (int px = rx0; px <= rx1; px++) {
-            double t = ((cx + hw) - px) / (double) Math.max(1, hw);
-            int yStart = topCy + (int) Math.floor(t * hh);
-            int y0 = Math.max(0, yStart);
-            int y1 = Math.min(h - 1, yStart + faceH);
-            for (int py = y0; py <= y1; py++) {
-                int idx = py * w + px;
-                if (depth <= zb[idx]) {
-                    zb[idx] = depth;
-                    pix[idx] = rightCol;
+    private static void fillTri(double[] a, double[] b, double[] c, int rgb, int w, int h, int[] pix, float[] zb) {
+        double area = (c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0]);
+        if (Math.abs(area) < 0.05) return;
+        int minx = Math.max(0, (int) Math.floor(Math.min(a[0], Math.min(b[0], c[0]))));
+        int maxx = Math.min(w - 1, (int) Math.ceil(Math.max(a[0], Math.max(b[0], c[0]))));
+        int miny = Math.max(0, (int) Math.floor(Math.min(a[1], Math.min(b[1], c[1]))));
+        int maxy = Math.min(h - 1, (int) Math.ceil(Math.max(a[1], Math.max(b[1], c[1]))));
+        if (minx > maxx || miny > maxy) return;
+        double inv = 1.0 / area;
+        double ax = a[0], ay = a[1], az = a[2];
+        double bx = b[0], by = b[1], bz = b[2];
+        double cx = c[0], cy = c[1], cz = c[2];
+        for (int y = miny; y <= maxy; y++) {
+            double py = y + 0.5;
+            int row = y * w;
+            for (int x = minx; x <= maxx; x++) {
+                double px = x + 0.5;
+                double w0 = ((px - bx) * (cy - by) - (py - by) * (cx - bx)) * inv;
+                if (w0 < -1e-4) continue;
+                double w1 = ((px - cx) * (ay - cy) - (py - cy) * (ax - cx)) * inv;
+                if (w1 < -1e-4) continue;
+                double w2 = ((px - ax) * (by - ay) - (py - ay) * (bx - ax)) * inv;
+                if (w2 < -1e-4) continue;
+                float z = (float) (w0 * az + w1 * bz + w2 * cz);
+                int idx = row + x;
+                if (z > 0.25f && z <= zb[idx]) {
+                    zb[idx] = z;
+                    pix[idx] = rgb;
                 }
             }
         }
@@ -408,8 +453,18 @@ public final class CityIsoCanvas extends JComponent {
             BotFeed bf = bs.feed();
             BotFeed.Pos pos = bf.pos();
             if (pos == null) continue;
+            // Record rolling world-space motion trail so moving bots are immediately visible
+            java.util.ArrayDeque<double[]> trail = botTrails.computeIfAbsent(bf.name(), k -> new java.util.ArrayDeque<>());
+            double[] lastPt = trail.peekLast();
+            if (lastPt == null || Math.hypot(pos.x() - lastPt[0], pos.z() - lastPt[2]) > 0.35
+                    || Math.abs(pos.y() - lastPt[1]) > 0.5) {
+                trail.addLast(new double[]{pos.x(), pos.y() + 0.25, pos.z()});
+                while (trail.size() > 14) {
+                    trail.removeFirst();
+                }
+            }
             if (mode == Mode.BACKROOMS_CUTAWAY && pos.y() > cutawayY + 2) continue;
-            if (!project(pos.x(), pos.y() + 1.2, pos.z(), w, h, p)) continue;
+            if (!project(pos.x(), pos.y() + 1.4, pos.z(), w, h, p)) continue;
 
             CityTelemetryFeed.BotRoleInfo info = telemetry.botInfo(bf.name());
             String role = info != null ? info.role() : "WORKER";
@@ -417,6 +472,29 @@ public final class CityIsoCanvas extends JComponent {
             int rgb = info != null ? info.colorRgb() : 0x4EA1F3;
             String task = info != null && !info.task().isBlank() ? info.task() : bf.process();
             int ramMb = bf.perf() != null ? bf.perf().ramUsedMb() : 0;
+
+            // Draw translucent breadcrumb trail on ground behind moving bot
+            if (trail.size() >= 2) {
+                double[] tp = new double[3];
+                int prevX = Integer.MIN_VALUE, prevY = Integer.MIN_VALUE;
+                int step = 0;
+                int total = trail.size();
+                for (double[] pt : trail) {
+                    if (project(pt[0], pt[1], pt[2], w, h, tp)) {
+                        int tx = (int) Math.round(tp[0]);
+                        int ty = (int) Math.round(tp[1]);
+                        if (prevX != Integer.MIN_VALUE) {
+                            int alpha = 50 + (step * 150) / Math.max(1, total);
+                            g.setColor(new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, Math.min(220, alpha)));
+                            g.setStroke(new BasicStroke(2.0f));
+                            g.drawLine(prevX, prevY, tx, ty);
+                        }
+                        prevX = tx;
+                        prevY = ty;
+                    }
+                    step++;
+                }
+            }
             lastBots.add(new BotMarker(bf.name(), role, badge, rgb, task, bf.health(), bf.maxHealth(),
                     ramMb, (int) Math.round(p[0]), (int) Math.round(p[1]), p[2]));
         }
