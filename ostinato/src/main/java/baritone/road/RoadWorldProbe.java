@@ -18,12 +18,17 @@
 package baritone.road;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.FireBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
@@ -48,6 +53,18 @@ public final class RoadWorldProbe implements RoadProbe {
             return CellKind.UNKNOWN;
         }
         return classify(world, pos, world.getBlockState(pos));
+    }
+
+    @Override
+    public SurfaceKind surfaceAt(int x, int y, int z) {
+        if (world == null || y < world.getMinY() || y > world.getMaxY()) {
+            return SurfaceKind.NONE;
+        }
+        BlockPos pos = new BlockPos(x, y, z);
+        if (!world.isLoaded(pos)) {
+            return SurfaceKind.NONE;
+        }
+        return classifySurface(world, pos, world.getBlockState(pos));
     }
 
     public static CellKind classify(Level world, BlockPos pos, BlockState state) {
@@ -77,5 +94,46 @@ public final class RoadWorldProbe implements RoadProbe {
             return CellKind.SOLID_FULL;
         }
         return CellKind.SOLID_NON_FULL_CLEARABLE;
+    }
+
+    /** Classifies the exact walkable surface geometry and stair/slab orientation from a live client {@link BlockState}. */
+    public static SurfaceKind classifySurface(Level world, BlockPos pos, BlockState state) {
+        if (state == null || state.isAir()) {
+            return SurfaceKind.NONE;
+        }
+        Block block = state.getBlock();
+        if (block instanceof StairBlock) {
+            if (state.hasProperty(StairBlock.WATERLOGGED) && state.getValue(StairBlock.WATERLOGGED)) {
+                return SurfaceKind.OTHER_NON_FULL;
+            }
+            if (state.hasProperty(StairBlock.HALF) && state.getValue(StairBlock.HALF) == Half.BOTTOM
+                    && state.hasProperty(StairBlock.FACING)) {
+                Direction facing = state.getValue(StairBlock.FACING);
+                return switch (facing) {
+                    case EAST -> SurfaceKind.STAIR_EAST;
+                    case WEST -> SurfaceKind.STAIR_WEST;
+                    case SOUTH -> SurfaceKind.STAIR_SOUTH;
+                    case NORTH -> SurfaceKind.STAIR_NORTH;
+                    default -> SurfaceKind.OTHER_NON_FULL;
+                };
+            }
+            return SurfaceKind.OTHER_NON_FULL;
+        }
+        if (block instanceof SlabBlock) {
+            if (state.hasProperty(SlabBlock.WATERLOGGED) && state.getValue(SlabBlock.WATERLOGGED)) {
+                return SurfaceKind.OTHER_NON_FULL;
+            }
+            if (state.hasProperty(SlabBlock.TYPE)) {
+                SlabType type = state.getValue(SlabBlock.TYPE);
+                if (type == SlabType.BOTTOM) {
+                    return SurfaceKind.SLAB_BOTTOM;
+                }
+                if (type == SlabType.DOUBLE) {
+                    return SurfaceKind.FULL;
+                }
+            }
+            return SurfaceKind.OTHER_NON_FULL;
+        }
+        return SurfaceKind.fromCellKind(classify(world, pos, state));
     }
 }

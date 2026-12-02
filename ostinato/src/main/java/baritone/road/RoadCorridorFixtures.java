@@ -18,14 +18,20 @@
 package baritone.road;
 
 import baritone.road.RoadProbe.CellKind;
+import baritone.road.RoadProbe.SurfaceKind;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Five held-out 40–80-block terrain road fixtures (4 feasible, 1 infeasible), each containing a stream and a protected
- * plot. Shared by pure unit/acceptance tests and the live Minecraft Java 26.3 Fabric test harness.
+ * Held-out terrain road fixtures:
+ * <ul>
+ *     <li>Phase 7.1: five 40–80-block level corridors (4 feasible, 1 infeasible).</li>
+ *     <li>Wave 2: 3-waypoint graded road network (hall, hilltop +8 blocks higher, village across a stream,
+ *         protected farm plot) + over-budget infeasible 3-waypoint fixture + gentle slab/stair slope fixture.</li>
+ * </ul>
+ * Shared by pure unit/acceptance tests and the live Minecraft Java 26.3 Fabric test harnesses.
  */
 public final class RoadCorridorFixtures {
 
@@ -38,6 +44,7 @@ public final class RoadCorridorFixtures {
     /** Mutable voxel world used for deterministic offline fixtures and to mirror terrain into live Fabric worlds. */
     public static final class SyntheticWorld implements RoadProbe {
         private final Map<Long, CellKind> cells = new HashMap<>();
+        private final Map<Long, SurfaceKind> surfaces = new HashMap<>();
         private final int defaultDeckY;
 
         public SyntheticWorld(int defaultDeckY) {
@@ -51,8 +58,31 @@ public final class RoadCorridorFixtures {
             return y <= defaultDeckY ? CellKind.SOLID_FULL : CellKind.AIR;
         }
 
+        @Override
+        public SurfaceKind surfaceAt(int x, int y, int z) {
+            SurfaceKind override = surfaces.get(ProtectedZone.key(x, y, z));
+            if (override != null) return override;
+            return SurfaceKind.fromCellKind(get(x, y, z));
+        }
+
         public void set(int x, int y, int z, CellKind kind) {
-            cells.put(ProtectedZone.key(x, y, z), kind);
+            long k = ProtectedZone.key(x, y, z);
+            cells.put(k, kind);
+            surfaces.remove(k);
+        }
+
+        public void setSurface(int x, int y, int z, SurfaceKind surface) {
+            long k = ProtectedZone.key(x, y, z);
+            if (surface == SurfaceKind.NONE) {
+                cells.put(k, CellKind.AIR);
+                surfaces.remove(k);
+            } else if (surface == SurfaceKind.FULL) {
+                cells.put(k, CellKind.SOLID_FULL);
+                surfaces.put(k, SurfaceKind.FULL);
+            } else {
+                cells.put(k, CellKind.SOLID_NON_FULL_CLEARABLE);
+                surfaces.put(k, surface);
+            }
         }
 
         public Map<Long, CellKind> overrides() {
@@ -70,7 +100,7 @@ public final class RoadCorridorFixtures {
             }
         }
 
-        /** Places a 2-block-high mound/ridge (natural solid blocks at deckY+1 and optionally deckY+2). */
+        /** Places a solid mound/plateau extending up to {@code defaultDeckY + heightAboveDeck}. */
         public void fillHill(int x0, int x1, int z0, int z1, int heightAboveDeck) {
             for (int x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
                 for (int z = Math.min(z0, z1); z <= Math.max(z0, z1); z++) {
@@ -81,12 +111,16 @@ public final class RoadCorridorFixtures {
             }
         }
 
-        /** Places a small tree/bush obstacle (trunk at deckY+1, canopy at deckY+2). */
+        /** Places a small tree/bush obstacle at {@code baseDeckY + 1 .. +2}. */
         public void placeTree(int x, int z) {
-            set(x, defaultDeckY + 1, z, CellKind.SOLID_FULL);
-            set(x, defaultDeckY + 2, z, CellKind.SOLID_NON_FULL_CLEARABLE);
-            set(x + 1, defaultDeckY + 2, z, CellKind.SOLID_NON_FULL_CLEARABLE);
-            set(x - 1, defaultDeckY + 2, z, CellKind.SOLID_NON_FULL_CLEARABLE);
+            placeTreeAt(x, defaultDeckY, z);
+        }
+
+        public void placeTreeAt(int x, int baseDeckY, int z) {
+            set(x, baseDeckY + 1, z, CellKind.SOLID_FULL);
+            set(x, baseDeckY + 2, z, CellKind.SOLID_NON_FULL_CLEARABLE);
+            set(x + 1, baseDeckY + 2, z, CellKind.SOLID_NON_FULL_CLEARABLE);
+            set(x - 1, baseDeckY + 2, z, CellKind.SOLID_NON_FULL_CLEARABLE);
         }
 
         /** Marks a farm plot with farmland (non-full) at deckY and crops at deckY+1 so edits are immediately detectable. */
@@ -109,7 +143,7 @@ public final class RoadCorridorFixtures {
             List<ConstraintFailure.Kind> expectedFailureKinds
     ) {}
 
-    /** Returns all 5 held-out 40–80-block corridors (4 feasible + 1 infeasible). */
+    /** Returns all 5 Phase 7.1 held-out 40–80-block level corridors (4 feasible + 1 infeasible). */
     public static List<Fixture> heldOutFive() {
         return List.of(
                 fixture1HallToVillageNarrowFord(),
@@ -120,29 +154,130 @@ public final class RoadCorridorFixtures {
         );
     }
 
+    /** Returns the Wave 2 acceptance fixtures (3-waypoint graded network + over-budget infeasible fixture). */
+    public static List<Fixture> wave2NetworkSuite() {
+        return List.of(
+                fixtureWave2ThreeWaypointNetwork(),
+                fixtureWave2InfeasibleOverBudget()
+        );
+    }
+
     /**
-     * F1 (52 blocks, feasible): Hall to village with a central protected crop field blocking the straight line and a
-     * stream that widens near the direct axis but narrows to a 4-block ford to the south.
+     * Wave 2 primary acceptance fixture:
+     * 3-waypoint terrain connecting:
+     * <ul>
+     *     <li>{@code hall} at (0, 64, 0)</li>
+     *     <li>{@code hilltop} at (35, 72, 20) (+8 blocks higher atop a sloped hill)</li>
+     *     <li>{@code village} at (48, 64, 4) (across a stream with a narrow 4-block southern ford)</li>
+     * </ul>
+     * A protected crop plot {@code farm_plot} blocks the direct hall-to-village line, encouraging a shared southern
+     * trunk that crosses the narrow ford once and splits at a flat 2x2 junction on the east bank: one branch stays
+     * flat to {@code village}, while the other climbs +8 blocks via properly oriented 2-wide stairs/slabs to {@code hilltop}.
      */
+    public static Fixture fixtureWave2ThreeWaypointNetwork() {
+        return buildWave2ThreeWaypointFixture(
+                "W2_hall_hilltop_village_network",
+                "3-waypoint graded network (hall, hilltop +8, village across stream) with protected farm plot and shared trunk",
+                48, true, List.of());
+    }
+
+    /**
+     * Wave 2 over-budget infeasible fixture: same 3-waypoint terrain with a tight 14-block budget that cannot cover
+     * both the narrow stream ford and the +8-block hilltop stairs, failing before any world edits with BUDGET_EXCEEDED.
+     */
+    public static Fixture fixtureWave2InfeasibleOverBudget() {
+        return buildWave2ThreeWaypointFixture(
+                "W2_infeasible_over_budget_network",
+                "3-waypoint graded network with tight 18-block budget -> must fail before building with BUDGET_EXCEEDED",
+                18, false, List.of(ConstraintFailure.Kind.BUDGET_EXCEEDED));
+    }
+
+    private static Fixture buildWave2ThreeWaypointFixture(
+            String id,
+            String description,
+            int budget,
+            boolean expectedFeasible,
+            List<ConstraintFailure.Kind> expectedFailures) {
+        SyntheticWorld w = new SyntheticWorld(DECK_Y);
+        ProtectedZone farmPlot = ProtectedZone.columns("farm_plot", 10, -4, 20, 4);
+        w.populateProtectedField(farmPlot);
+
+        // N-S stream spanning the entire corridor separating hall (west) from village & hilltop (east):
+        // Wide (11 blocks, x=21..31) everywhere except the narrow 4-block ford at z=7..10 (x=25..28).
+        for (int z = -34; z <= 54; z++) {
+            int x0, x1;
+            if (z >= 7 && z <= 10) {
+                x0 = 25; x1 = 28; // 4-block narrow ford -> 8 placed cobblestone
+            } else {
+                x0 = 21; x1 = 31; // 11-block wide channel -> 22 placed blocks if crossed separately!
+            }
+            w.fillStream(x0, x1, z, z);
+        }
+
+        // Sloped hill on the east bank (x=32..44) rising +8 blocks smoothly from z=11 (deckY=64) to z=18 (deckY=71),
+        // with a flat hilltop outpost plateau across x=32..44, z=18..25 at deckY=71 (feet Y=72).
+        for (int step = 1; step <= 8; step++) {
+            int z = 10 + step;
+            w.fillHill(32, 44, z, z, step);
+        }
+        w.fillHill(32, 44, 19, 25, 8);
+
+        // A small natural 1-block rise on the east bank near village with a tree to clear.
+        w.placeTreeAt(39, DECK_Y, 6);
+        w.placeTreeAt(36, DECK_Y + 8, 22);
+
+        List<RoadSpec.Waypoint> wps = List.of(
+                new RoadSpec.Waypoint("hall", 0, FEET_Y, 0),
+                new RoadSpec.Waypoint("hilltop", 35, FEET_Y + 8, 20),
+                new RoadSpec.Waypoint("village", 48, FEET_Y, 4)
+        );
+        RoadSpec spec = RoadSpec.gradedNetwork(wps, budget, List.of(farmPlot));
+        return new Fixture(id, description, spec, w, expectedFeasible, expectedFailures);
+    }
+
+    /**
+     * Gentle 1:2 terraced slope fixture (+4 blocks over 16 blocks, 2 blocks per rise step) that exercises bottom
+     * half-slabs smoothly ascending and descending without jumping.
+     */
+    public static Fixture fixtureWave2GentleSlopeSlabs() {
+        SyntheticWorld w = new SyntheticWorld(DECK_Y);
+        // Gentle 1:2 terrace rising +1 every 2 X columns: x=10..11 (+1), 12..13 (+2), 14..15 (+3), 16..34 (+4).
+        w.fillHill(10, 11, -8, 8, 1);
+        w.fillHill(12, 13, -8, 8, 2);
+        w.fillHill(14, 15, -8, 8, 3);
+        w.fillHill(16, 36, -8, 8, 4);
+
+        RoadSpec spec = new RoadSpec(
+                List.of(
+                        new RoadSpec.Waypoint("base", 0, FEET_Y, 0),
+                        new RoadSpec.Waypoint("terrace", 26, FEET_Y + 4, 0)
+                ),
+                2, 2, 32, 16,
+                "cobblestone", "none", "cobblestone_slab", true, List.of());
+        return new Fixture("W2_gentle_slab_terrace",
+                "Gentle 1:2 terrace rising +4 blocks using bottom half-slabs only",
+                spec, w, true, List.of());
+    }
+
+    // ---- Phase 7.1 Held-Out 5 Corridors (Preserved Unchanged) ----
+
     public static Fixture fixture1HallToVillageNarrowFord() {
         SyntheticWorld w = new SyntheticWorld(DECK_Y);
         ProtectedZone field = ProtectedZone.columns("field", 10, -4, 20, 4);
         w.populateProtectedField(field);
 
-        // Stream runs N-S across the whole corridor; wide (10 blocks) in the north/center, narrows to 4 blocks at z=7..12.
         for (int z = -26; z <= 26; z++) {
             int x0, x1;
             if (z >= 7 && z <= 12) {
-                x0 = 26; x1 = 29; // 4-block narrow ford -> 8 placed blocks
+                x0 = 26; x1 = 29;
             } else {
-                x0 = 23; x1 = 33; // 11-block wide channel -> 22 placed blocks
+                x0 = 23; x1 = 33;
             }
             w.fillStream(x0, x1, z, z);
         }
-        // Scattered bank trees on the far bank that need ordinary headroom clearing.
         w.placeTree(36, 8);
         w.placeTree(42, 4);
-        w.set(34, DECK_Y, 9, CellKind.SOLID_NON_FULL_CLEARABLE); // stray slab/path block to clear & replace
+        w.set(34, DECK_Y, 9, CellKind.SOLID_NON_FULL_CLEARABLE);
 
         RoadSpec spec = RoadSpec.levelTwoWide("hall", 0, FEET_Y, 0, "village", 52, FEET_Y, 0, BUDGET, List.of(field));
         return new Fixture("F1_hall_to_village_narrow_ford",
@@ -150,26 +285,20 @@ public final class RoadCorridorFixtures {
                 spec, w, true, List.of());
     }
 
-    /**
-     * F2 (64 blocks, feasible): Direct route crosses a 26-block-wide marsh (52 placed blocks > 48 budget) and a 1-block
-     * rocky ridge, while a northern protected vineyard forces the feasible 6-block crossing to the south.
-     */
     public static Fixture fixture2WideMarshVsNarrowCrossing() {
         SyntheticWorld w = new SyntheticWorld(DECK_Y);
         ProtectedZone vineyard = ProtectedZone.columns("vineyard", 14, -18, 30, -5);
         w.populateProtectedField(vineyard);
 
-        // Huge marsh across z=-6..7 (26 blocks wide -> 52 blocks > 48 budget!), narrowing to 6 blocks at z=10..16.
         for (int z = -26; z <= 26; z++) {
             int x0, x1;
             if (z >= 10 && z <= 16) {
-                x0 = 30; x1 = 35; // 6 blocks wide -> 12 placed blocks
+                x0 = 30; x1 = 35;
             } else {
-                x0 = 18; x1 = 43; // 26 blocks wide -> 52 placed blocks (over budget!)
+                x0 = 18; x1 = 43;
             }
             w.fillStream(x0, x1, z, z);
         }
-        // Grassy 1-block ridge on direct axis so ordinary walker jumps over it.
         w.fillHill(8, 15, -3, 4, 1);
         w.placeTree(46, 11);
 
@@ -179,22 +308,16 @@ public final class RoadCorridorFixtures {
                 spec, w, true, List.of());
     }
 
-    /**
-     * F3 (60-block Euclidean diagonal, feasible): Diagonal corridor (0,64,0)->(48,64,36) with a central protected
-     * pasture, a 1-block grassy hill along the direct walking route, and a diagonal creek with a narrow straight crossing.
-     */
     public static Fixture fixture3DiagonalHillAndCreek() {
         SyntheticWorld w = new SyntheticWorld(DECK_Y);
         ProtectedZone pasture = ProtectedZone.columns("pasture", 16, 10, 26, 20);
         w.populateProtectedField(pasture);
 
-        // Diagonal creek crossing the corridor; widens near center, narrows to 5 blocks in the southern corridor.
         for (int z = -24; z <= 60; z++) {
             int centerX = 36 - (z / 3);
             int halfW = (z >= 24 && z <= 34) ? 2 : 5;
             w.fillStream(centerX - halfW, centerX + halfW, z, z);
         }
-        // Natural hill right along the straight walking path (z=1..9, x=8..14).
         w.fillHill(8, 14, 1, 9, 1);
         w.placeTree(36, 28);
 
@@ -204,24 +327,18 @@ public final class RoadCorridorFixtures {
                 spec, w, true, List.of());
     }
 
-    /**
-     * F4 (76 blocks, feasible tight budget): Two braided stream channels separated by a protected wheat field.
-     * Wide bends require 56+ blocks (> 48), while routing via both narrowings uses ~36–40 placed blocks (<= 48).
-     */
     public static Fixture fixture4TightBudgetDoubleChannel() {
         SyntheticWorld w = new SyntheticWorld(DECK_Y);
         ProtectedZone wheatField = ProtectedZone.columns("wheat_field", 32, -4, 46, 8);
         w.populateProtectedField(wheatField);
 
-        // Channel A around x=16..28 (9 blocks at narrow northern pass z=-12..-7, 14 blocks elsewhere).
-        // Channel B around x=50..64 (10 blocks at narrow northern pass z=-12..-7, 15 blocks elsewhere).
         for (int z = -26; z <= 26; z++) {
             if (z >= -12 && z <= -7) {
-                w.fillStream(18, 26, z, z); // 9 wide -> 18 blocks
-                w.fillStream(52, 61, z, z); // 10 wide -> 20 blocks (total 38 <= 48!)
+                w.fillStream(18, 26, z, z);
+                w.fillStream(52, 61, z, z);
             } else {
-                w.fillStream(14, 27, z, z); // 14 wide -> 28 blocks
-                w.fillStream(49, 63, z, z); // 15 wide -> 30 blocks (total 58 > 48!)
+                w.fillStream(14, 27, z, z);
+                w.fillStream(49, 63, z, z);
             }
         }
         w.placeTree(38, -9);
@@ -233,26 +350,19 @@ public final class RoadCorridorFixtures {
                 spec, w, true, List.of());
     }
 
-    /**
-     * F5 (56 blocks, INFEASIBLE): Wide 27-block river across the entire corridor except an 8-block narrow crossing
-     * whose banks lie inside the protected meadow sanctuary. Avoiding the protected sanctuary forces >= 54 placed
-     * blocks (> 48 budget), whereas without the sanctuary constraint the narrow crossing needs only 16 blocks.
-     */
     public static Fixture fixture5InfeasibleBudgetProtectedWall() {
         SyntheticWorld w = new SyntheticWorld(DECK_Y);
         ProtectedZone sanctuary = ProtectedZone.columns("sanctuary_meadow", 15, -13, 41, -4);
 
         for (int z = -26; z <= 26; z++) {
             if (z >= -11 && z <= -6) {
-                // Only narrow crossing (8 wide -> 16 blocks) with grass meadow banks, all inside sanctuary_meadow!
                 w.fillStream(24, 31, z, z);
                 for (int x = 15; x <= 41; x++) {
                     if (x < 24 || x > 31) {
-                        w.set(x, DECK_Y + 1, z, CellKind.PASSABLE_PLANT); // protected meadow flowers
+                        w.set(x, DECK_Y + 1, z, CellKind.PASSABLE_PLANT);
                     }
                 }
             } else {
-                // 27 blocks wide -> 54 placed blocks > 48 budget!
                 w.fillStream(15, 41, z, z);
             }
         }

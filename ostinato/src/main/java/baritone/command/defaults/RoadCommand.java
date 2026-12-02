@@ -94,22 +94,23 @@ public class RoadCommand extends Command {
 
     @Override
     public String getShortDesc() {
-        return "Plan, preview, build, and verify a level 2-block-wide terrain road";
+        return "Plan, preview, build, and verify a graded 2-wide terrain road or network";
     }
 
     @Override
     public List<String> getLongDesc() {
         return Arrays.asList(
-                "Surveys a bounded corridor, compares candidate 2-wide level alignments respecting protected plots and",
-                "a placed-block budget (default 48), previews the footprint and bill of materials, builds safely in",
-                "wavefront stages, and verifies bidirectional no-jump walkability.",
+                "Surveys a bounded 3D corridor, plans graded 2-wide no-jump roads (full blocks, oriented stairs, bottom",
+                "slabs) and multi-waypoint shared-trunk networks respecting protected plots and placed-block budgets,",
+                "previews the combined footprint and itemized bill of materials, builds safely in wavefront stages, and",
+                "verifies bidirectional no-jump walkability across all waypoint pairs.",
                 "",
                 "Usage:",
-                "> road plan <from> <to> [protect=x1,z1:x2,z2 | protect=sel | protect=wp:r] [budget=48] [block=cobblestone]",
-                "> road preview - show staged preview and bill of materials",
+                "> road plan <wp1> <wp2> [wp3 ...] [protect=x1,z1:x2,z2 | protect=sel | protect=wp:r] [budget=48] [block=cobblestone] [stairs=...] [slab=...] [level=false]",
+                "> road preview - show staged preview and itemized bill of materials",
                 "> road accept - build the accepted feasible plan",
-                "> road build <from> <to> [options...] - plan, preview, and build immediately if feasible",
-                "> road verify - verify physical deck, headroom clearance, protected plots, and bidirectional no-jump walk",
+                "> road build <wp1> <wp2> [wp3 ...] [options...] - plan, preview, and build immediately if feasible",
+                "> road verify - verify physical deck, stair/slab orientation, clearance, protected plots, and no-jump walk",
                 "> road status - progress and metrics",
                 "> road cancel - cancel construction and release guards"
         );
