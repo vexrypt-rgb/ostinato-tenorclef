@@ -68,4 +68,55 @@ public interface IHeadlessHost {
     void requestStop();
 
     HitResult rayTrace(double reach, boolean includeFluids);
+
+    // ---- Opt-in light updates, city telemetry, and real-time fleet scaling (default no-ops for legacy mocks) ----
+
+    /** Enables or disables real client light packet decoding ({@code keepLight}) on this bot's chunk store. */
+    default void setKeepLight(boolean keepLight) {
+    }
+
+    /** True when this bot's chunk store decodes real client block/sky light updates. */
+    default boolean isKeepLight() {
+        return false;
+    }
+
+    /** Monotonic counter incremented each time a server light update packet is applied to this bot. */
+    default long lightUpdateVersion() {
+        return 0L;
+    }
+
+    /** Publishes a pure JSON snapshot of the live Living City & Backrooms coordinator state for Command Center. */
+    default void publishCityTelemetry(String json) {
+    }
+
+    /** Requests the multi-instance fleet controller to adjust the active bot count to {@code targetCount} in real time. */
+    default void requestFleetScale(int targetCount) {
+    }
+
+    /** Current number of managed bots in this JVM fleet (or 1 when standalone). */
+    default int fleetBotCount() {
+        return 1;
+    }
+
+    /** Current target bot count configured on this JVM fleet (or {@link #fleetBotCount()} when standalone). */
+    default int fleetTargetBotCount() {
+        return fleetBotCount();
+    }
+
+    /** Ordered list of managed bot IDs in this JVM fleet. */
+    default java.util.List<String> fleetBotIds() {
+        return java.util.List.of(botId());
+    }
+
+    /** Dispatches a command line to another bot in the same JVM fleet (used by the city leader to coordinate roles). */
+    default void dispatchFleetCommand(String targetBot, String command) {
+    }
+
+    /** Queues a vanilla controls-only block placement at {@code (x, y, z)} using the bot's held/inventory block. */
+    default void queuePlaceBlock(int x, int y, int z, String blockId) {
+    }
+
+    /** Queues a vanilla controls-only block break at {@code (x, y, z)}. */
+    default void queueBreakBlock(int x, int y, int z) {
+    }
 }

@@ -93,9 +93,15 @@ public final class HeadlessFleetController {
     private final Map<String, ManagedBot> bots = new ConcurrentHashMap<>();
     private final Map<String, Deque<ExecutionEntry>> executions = new ConcurrentHashMap<>();
     private final HeadlessSwarmBus swarmBus = new HeadlessSwarmBus();
+    private final HeadlessWorldDiffTracker worldDiffs = new HeadlessWorldDiffTracker();
     private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
     private final AtomicLong centerSeq = new AtomicLong();
     private final long startedAtMs = System.currentTimeMillis();
+    private volatile String cityTelemetryJson = "";
+    private volatile int targetBotCount = 0;
+    private volatile String scalePrefix = "CityBot";
+    private final java.util.concurrent.atomic.AtomicInteger scaleNameCounter = new java.util.concurrent.atomic.AtomicInteger(1);
+    private final Object scaleLock = new Object();
 
     private static final class ExecutionEntry {
         final String id;
@@ -181,6 +187,8 @@ public final class HeadlessFleetController {
                 new AltoClefSettings());
         SpawnedBot spawned = spawner.create(account, context, host, port);
         HeadlessBot bot = spawned.bot();
+        bot.attachFleetController(this);
+        bot.chunks().setDiffListener(worldDiffs);
         HeadlessSwarmLink swarmLink = swarmBus.register(id, this);
         bot.attachSwarmLink(swarmLink);
         if (agentFactory != null) {
@@ -281,6 +289,161 @@ public final class HeadlessFleetController {
 
     public HeadlessSwarmBus swarmBus() {
         return swarmBus;
+    }
+
+    public HeadlessWorldDiffTracker worldDiffs() {
+        return worldDiffs;
+    }
+
+    public int targetBotCount() {
+        int t = targetBotCount;
+        return t > 0 ? t : bots.size();
+    }
+
+    public void setScalePrefix(String prefix) {
+        if (prefix != null && !prefix.isBlank()) {
+            this.scalePrefix = prefix.trim();
+        }
+    }
+
+    public void setCityTelemetryJson(String json) {
+        this.cityTelemetryJson = json == null ? "" : json;
+    }
+
+    public String cityTelemetryJson() {
+        return cityTelemetryJson;
+    }
+
+    /**
+     * Adjusts the active headless fleet size to {@code targetCount} in real time:
+     * <ul>
+     *   <li>Scale up: spawns {@code target - current} additional bots with login stagger, auto-joins them
+     *       to the active {@link HeadlessSwarmBus}, and triggers {@code @city rebalance} on the leader.</li>
+     *   <li>Scale down: gracefully disconnects excess non-leader workers first (releasing leases cleanly)
+     *       and notifies the leader to rebalance remaining roles.</li>
+     * </ul>
+     */
+    public JsonObject scaleTo(int targetCount, int staggerMs, String prefixOverride) {
+        int clamped = Math.max(0, Math.min(100, targetCount));
+        int stagger = Math.max(0, Math.min(2000, staggerMs));
+        if (prefixOverride != null && !prefixOverride.isBlank()) {
+            this.scalePrefix = prefixOverride.trim();
+        }
+        List<String> spawnedIds = new ArrayList<>();
+        List<String> stoppedIds = new ArrayList<>();
+        synchronized (scaleLock) {
+            this.targetBotCount = clamped;
+            int current = bots.size();
+            String leader = swarmBus.leader();
+            if (clamped > current) {
+                int need = clamped - current;
+                for (int i = 0; i < need; i++) {
+                    if (shutdownRequested.get()) {
+                        break;
+                    }
+                    String name = nextAvailableBotName();
+                    ManagedBot mb = spawnBot(HeadlessAccount.offline(name), null, null, null);
+                    spawnedIds.add(mb.id());
+                    if (leader != null && !leader.isBlank() && bots.containsKey(leader)) {
+                        dispatchCommand(mb.id(), "@swarm join", "scale", null);
+                    }
+                    if (stagger > 0 && i + 1 < need) {
+                        try {
+                            Thread.sleep(stagger);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+            } else if (clamped < current) {
+                int drop = current - clamped;
+                List<ManagedBot> candidates = listBots();
+                // Drain non-leader workers from newest/highest-named first so leader & core hub workers stay alive
+                candidates.sort((a, b) -> {
+                    boolean aLead = a.id().equalsIgnoreCase(leader);
+                    boolean bLead = b.id().equalsIgnoreCase(leader);
+                    if (aLead != bLead) return aLead ? 1 : -1;
+                    return Long.compare(b.spawnedAtMs(), a.spawnedAtMs());
+                });
+                for (ManagedBot mb : candidates) {
+                    if (stoppedIds.size() >= drop) {
+                        break;
+                    }
+                    if (clamped > 0 && mb.id().equalsIgnoreCase(leader)) {
+                        continue;
+                    }
+                    if (stopBot(mb.id())) {
+                        stoppedIds.add(mb.id());
+                    }
+                }
+            }
+            if (leader != null && !leader.isBlank() && bots.containsKey(leader)
+                    && (!spawnedIds.isEmpty() || !stoppedIds.isEmpty())) {
+                try {
+                    dispatchCommand(leader, "@city rebalance", "scale", null);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        JsonObject res = new JsonObject();
+        res.addProperty("target", clamped);
+        res.addProperty("current", bots.size());
+        res.addProperty("spawnedCount", spawnedIds.size());
+        res.addProperty("stoppedCount", stoppedIds.size());
+        JsonArray sp = new JsonArray();
+        for (String id : spawnedIds) sp.add(id);
+        JsonArray st = new JsonArray();
+        for (String id : stoppedIds) st.add(id);
+        res.add("spawned", sp);
+        res.add("stopped", st);
+        return res;
+    }
+
+    /** Non-blocking real-time scale trigger used from in-tick agent calls so 20 TPS never stalls. */
+    public void scaleToAsync(int targetCount, int staggerMs, String prefixOverride) {
+        Thread t = new Thread(() -> {
+            try {
+                scaleTo(targetCount, staggerMs, prefixOverride);
+            } catch (RuntimeException e) {
+                System.err.println("[fleet] async scale failed: " + e.getMessage());
+            }
+        }, "headless-fleet-scale");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private String nextAvailableBotName() {
+        String base = (scalePrefix == null || scalePrefix.isBlank()) ? "CityBot" : scalePrefix;
+        while (true) {
+            int n = scaleNameCounter.getAndIncrement();
+            String candidate = base + n;
+            if (!bots.containsKey(candidate)) {
+                return candidate;
+            }
+        }
+    }
+
+    public JsonObject cityStatusJson() {
+        JsonObject root = new JsonObject();
+        Runtime rt = Runtime.getRuntime();
+        double usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0);
+        int count = bots.size();
+        root.addProperty("currentBots", count);
+        root.addProperty("targetBots", targetBotCount());
+        root.addProperty("ramUsedMb", Math.round(usedMb * 10.0) / 10.0);
+        root.addProperty("ramPerBotMb", count > 0 ? Math.round((usedMb / count) * 100.0) / 100.0 : 0.0);
+        root.addProperty("worldSeq", worldDiffs.currentSeq());
+        root.addProperty("worldSections", worldDiffs.sectionCount());
+        String raw = cityTelemetryJson;
+        if (raw != null && !raw.isBlank()) {
+            try {
+                root.add("telemetry", JsonParser.parseString(raw));
+            } catch (RuntimeException ignored) {
+                root.addProperty("telemetryRaw", raw);
+            }
+        }
+        return root;
     }
 
     public void requestShutdown() {
@@ -573,6 +736,8 @@ public final class HeadlessFleetController {
                         FormDecl.of("layout-wall", "Wall", "center layout wall", FormPlacement.HEADER)),
                 new CatalogFeed.Button("center", CommandPermission.OWNER,
                         FormDecl.of("layout-map", "War room", "center layout map", FormPlacement.HEADER)),
+                new CatalogFeed.Button("center", CommandPermission.OWNER,
+                        FormDecl.of("layout-city", "City", "center layout city", FormPlacement.HEADER)),
                 new CatalogFeed.Button("theme", CommandPermission.OWNER,
                         FormDecl.of("theme-pick", "Theme", "theme", FormPlacement.HEADER, ArgDecl.token("name", true))));
         return new CatalogFeed(hostBot == null ? "" : hostBot, nowMs, seq, buttons);
@@ -616,6 +781,7 @@ public final class HeadlessFleetController {
 
         CoordinatorFeed coord = swarmBus.toCoordinatorFeed(hostBot, now, seq, defaultHost + ":" + defaultPort);
         root.add("coordinator", JsonParser.parseString(coord.toJson()));
+        root.add("city", cityStatusJson());
         return root;
     }
 
