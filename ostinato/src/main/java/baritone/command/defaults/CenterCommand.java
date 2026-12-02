@@ -48,7 +48,8 @@ public class CenterCommand extends Command {
         return List.of(
                 FormDecl.of("layout-wall", "Wall", "center layout wall", FormPlacement.HEADER),
                 FormDecl.of("layout-map", "War room", "center layout map", FormPlacement.HEADER),
-                FormDecl.of("layout-editor", "Editor", "center layout editor", FormPlacement.HEADER)
+                FormDecl.of("layout-editor", "Editor", "center layout editor", FormPlacement.HEADER),
+                FormDecl.of("layout-fights", "Fights", "center layout fights", FormPlacement.HEADER)
         );
     }
 
@@ -111,7 +112,7 @@ public class CenterCommand extends Command {
                 try {
                     layout = CenterLayout.parse(which);
                 } catch (IllegalArgumentException e) {
-                    throw new CommandInvalidTypeException(args.consumed(), "wall, map or editor");
+                    throw new CommandInvalidTypeException(args.consumed(), "wall, map, editor or fights");
                 }
                 try {
                     LayoutStore.save(file, layout);
@@ -148,7 +149,7 @@ public class CenterCommand extends Command {
         if (args.hasExactly(2) && args.peekString().equalsIgnoreCase("layout")) {
             args.get();
             String prefix = args.peekString().toLowerCase(Locale.ROOT);
-            return Stream.of("wall", "map").filter(s -> s.startsWith(prefix));
+            return Stream.of("wall", "map", "editor", "fights").filter(s -> s.startsWith(prefix));
         }
         return Stream.empty();
     }
@@ -169,7 +170,9 @@ public class CenterCommand extends Command {
                 "> center close - hide the window",
                 "> center layout - show wall or map",
                 "> center layout wall - mission control wall",
-                "> center layout map - war room placeholder",
+                "> center layout map - war room",
+                "> center layout editor - schematic editor",
+                "> center layout fights - live combat-matrix scoreboard",
                 "The choice is saved per user under the Ostinato config directory.",
                 "Hook: " + CenterRuntime.HOOK
         );

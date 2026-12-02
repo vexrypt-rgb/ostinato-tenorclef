@@ -48,7 +48,8 @@ import java.util.concurrent.TimeUnit;
  *
  * <pre>
  *   java -cp &lt;jar&gt; baritone.swarm.center.app.CenterApp --dir &lt;swarmCenterDir&gt;
- *        [--theme dark|light|high-contrast|colorblind] [--layout wall|map|editor] [--pos x,y] [--log file]
+ *        [--theme dark|light|high-contrast|colorblind] [--layout wall|map|editor|fights] [--pos x,y] [--log file]
+ *        [--fight-dir path]                       live combat-matrix directory for the Fights tab
  *        [--fake N]                               moving demo swarm of N bots (DemoSwarm), no files, no host
  *        [--auto "secs|bot|formId|arg=value,..."] press a tile button programmatically (live checks; no mouse)
  * </pre>
@@ -65,6 +66,9 @@ public final class CenterApp {
 
     public static void main(String[] args) throws Exception {
         Map<String, List<String>> a = parse(args);
+        if (first(a, "fight-dir") != null) {
+            System.setProperty("ostinato.combatMatrix", first(a, "fight-dir"));
+        }
         String log = first(a, "log");
         List<HeadlessEndpoint> headlessEndpoints = parseHeadlessEndpoints(a);
         if (first(a, "fake") == null && first(a, "dir") == null && headlessEndpoints.isEmpty()) {

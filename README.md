@@ -21,11 +21,19 @@ TenorClef repo, and use pinned jars in `tenorclef/libs/`.
 ## Install (players)
 
 Download the 26.3 jars from this repository's [releases](https://github.com/vexrypt-rgb/ostinato-tenorclef/releases).
-Current pair: **Ostinato v1.30.0** (tag `ostinato-v1.30.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`).
-You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.30.0.jar` and
+Current pair: **Ostinato v1.31.0** (tag `ostinato-v1.31.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`,
+unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.31.0.jar` and
 `tenorclef-mc26.3-v0.30.0.jar` in `mods/`. Older Minecraft lines are still in the
 [Ostinato](https://github.com/vexrypt-rgb/Ostinato/releases) and
 [TenorClef](https://github.com/vexrypt-rgb/TenorClef/releases) repositories.
+
+## What's new in Ostinato v1.31.0
+
+- **Fights tab** in the command center (`#center layout fights`, `--layout fights`). It is a read-only scoreboard
+  for a combat-matrix directory: fights, kit, group size, and HBotAc flags from Grim, NoCheatPlus, Spartan, and
+  LightAntiCheat. It does not send commands.
+- TenorClef stays at v0.30.0. v1.30.0's command center, live blueprints, spawn-proofing, roads, region upkeep, and
+  race collector are still in this release.
 
 ## What's new in Ostinato v1.30.0 / TenorClef v0.30.0
 

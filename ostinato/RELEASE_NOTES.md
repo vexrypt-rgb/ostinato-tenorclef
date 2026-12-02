@@ -7,11 +7,24 @@ One set of jars per Minecraft version (`ostinato-mc<version>-*`). For a normal i
 `ostinato-mc<version>-unoptimized-fabric-*.jar` with Fabric Loader; `standalone` is obfuscated and
 `api` keeps the public API for other mods.
 
-v1.30.0 is a 26.3 release (Java 25). It adds a larger command center and in-game UI, a multi-instance headless engine,
-wave 2 of live blueprints, spawn-proofing, a road planner, region upkeep and a live race collector. Everything in
-"New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and the two beta sections) is 26.3 only. Source and releases
-for 26.3 live in the monorepo [vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef)
-(tag `ostinato-v1.30.0`). The older Minecraft lines have no changes since v1.27.0.
+v1.31.0 is a 26.3 release (Java 25). It adds a Fights tab to the command center, a read-only view of an ongoing
+combat matrix. Everything in "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and the two
+beta sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
+[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.31.0`). The
+older Minecraft lines have no changes since v1.27.0.
+
+## New in v1.31.0
+
+26.3 only.
+
+### Command center Fights tab
+
+- Header layout **Fights** (`#center layout fights`, or `--layout fights` on the standalone window).
+- Reads `state.json` and the tail of `matrix.log` from `--fight-dir`, `ostinato.combatMatrix`, or the local gate
+  audit folder when that directory exists.
+- Shows fights, wins, losses, partials, stalls, the current kit and group size, and HBotAc flags from Grim,
+  NoCheatPlus, Spartan, and LightAntiCheat. Foe flags are not counted. The tab does not send commands.
+- TenorClef stays at v0.30.0. This tag does not publish a new TenorClef jar.
 
 | Minecraft | Branch | Java | This tag |
 | --- | --- | --- | --- |
@@ -19,6 +32,7 @@ for 26.3 live in the monorepo [vexrypt-rgb/ostinato-tenorclef](https://github.co
 | 1.21.11 | `1.21.11` | 21 | Unchanged since v1.27.0 |
 | 1.21.4 | `1.21.4` | 21 | Unchanged since v1.27.0 |
 | 1.16.1 | `1.16.1` | 8 | Unchanged since v1.27.0 |
+
 ## New in v1.30.0
 
 26.3 only. See the release page for the highlights; the per-feature handoff documents are under `docs/`.
