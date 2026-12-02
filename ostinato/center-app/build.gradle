@@ -45,6 +45,7 @@ def shared = [
         'baritone/api/command/FormPlacement.java',
         'baritone/api/swarm/protocol/ExecutionState.java',
         'baritone/api/swarm/protocol/ObservationState.java',
+        'baritone/api/city/**',
 ]
 
 sourceSets {
@@ -56,6 +57,7 @@ sourceSets {
         resources {
             srcDirs = ['../src/main/resources']
             include 'baritone/swarm/center/items-26.3.txt'
+            include 'baritone/city/schematics/**'
         }
     }
 }
