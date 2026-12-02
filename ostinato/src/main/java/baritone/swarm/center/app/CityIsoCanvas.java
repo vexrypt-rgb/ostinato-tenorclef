@@ -56,6 +56,25 @@ public final class CityIsoCanvas extends JComponent {
     private SwarmView swarmView = SwarmView.EMPTY;
     private BufferedImage backbuffer;
     private float[] zbuf;
+    // Cached terrain frame & z-buffer so live bot ticks & hover repaints take <1ms without re-rastering 36k voxels
+    private int[] terrainPixels;
+    private float[] terrainZbuf;
+    private int terrainCacheW, terrainCacheH;
+    private CityVoxelWorld terrainCacheWorld;
+    private long terrainCacheMut = -1L;
+    private Mode terrainCacheMode;
+    private int terrainCacheCutY = Integer.MIN_VALUE;
+    private int terrainCacheBg;
+    private double terrainCamYaw = Double.NaN, terrainCamPitch, terrainCamDist, terrainCamTx, terrainCamTy, terrainCamTz;
+    private List<CityVoxelWorld.Voxel> cachedVoxels = List.of();
+    private CityVoxelWorld voxelCacheWorld;
+    private long voxelCacheMut = -1L;
+    private Mode voxelCacheMode;
+    private int voxelCacheCutY = Integer.MIN_VALUE;
+    private int voxelCacheFx, voxelCacheFy, voxelCacheFz;
+    private double lastFrameMs;
+    private boolean lastFrameCached;
+
     private int pressX, pressY, pressButton;
     private boolean dragging;
     private int hoverX = -1, hoverY = -1;
@@ -63,10 +82,58 @@ public final class CityIsoCanvas extends JComponent {
     private String selectedId;
     private Consumer<Inspection> onInspect = i -> {};
 
-    // Projected hit targets & rolling motion trails refreshed each paint
+    // Projected hit targets, rolling motion trails & articulated player animation state
     private final List<BotMarker> lastBots = new ArrayList<>();
     private final List<StructureMarker> lastStructures = new ArrayList<>();
     private final java.util.Map<String, java.util.ArrayDeque<double[]>> botTrails = new java.util.HashMap<>();
+    private final java.util.Map<String, BotAnim> botAnims = new java.util.HashMap<>();
+
+    private static final class BotAnim {
+        double prevX, prevY, prevZ;
+        double headingRad;
+        double walkPhase;
+        float walkAmp;
+        boolean initialized;
+    }
+
+    /** Hoisted per-frame camera basis eliminating 300k+ trig calls &amp; array allocations per frame. */
+    private static final class CameraFrame {
+        final double[] r = new double[3];
+        final double[] u = new double[3];
+        final double[] f = new double[3];
+        final double[] e = new double[3];
+        double rx, ry, rz, ux, uy, uz, fx, fy, fz, ex, ey, ez;
+        double scale, halfW, halfH;
+
+        void load(EditorCamera cam, int w, int h) {
+            cam.basis(r, u, f, e);
+            rx = r[0]; ry = r[1]; rz = r[2];
+            ux = u[0]; uy = u[1]; uz = u[2];
+            fx = f[0]; fy = f[1]; fz = f[2];
+            ex = e[0]; ey = e[1]; ez = e[2];
+            scale = cam.pixelsPerUnit(h);
+            halfW = w * 0.5;
+            halfH = h * 0.5;
+        }
+
+        boolean project(double wx, double wy, double wz, double[] out) {
+            double dx = wx - ex;
+            double dy = wy - ey;
+            double dz = wz - ez;
+            double depth = dx * fx + dy * fy + dz * fz;
+            if (depth <= 0.2) {
+                out[2] = depth;
+                return false;
+            }
+            double invD = scale / depth;
+            out[0] = halfW + (dx * rx + dy * ry + dz * rz) * invD;
+            out[1] = halfH - (dx * ux + dy * uy + dz * uz) * invD;
+            out[2] = depth;
+            return true;
+        }
+    }
+
+    private final CameraFrame camFrame = new CameraFrame();
 
     private record BotMarker(String id, String role, String badge, int colorRgb, String task, int hp, int maxHp,
                              int ramMb, int sx, int sy, double depth) {}
@@ -95,10 +162,14 @@ public final class CityIsoCanvas extends JComponent {
             }
 
             @Override public void mouseReleased(MouseEvent e) {
+                boolean wasDragging = dragging;
                 if (!dragging && e.getButton() == MouseEvent.BUTTON1) {
                     handleInspectClick(e.getX(), e.getY());
                 }
                 dragging = false;
+                if (wasDragging) {
+                    repaint(); // Crisp full-resolution render immediately after drag ends
+                }
             }
 
             @Override public void mouseDragged(MouseEvent e) {
@@ -208,13 +279,17 @@ public final class CityIsoCanvas extends JComponent {
 
     private void renderInto(Graphics2D gOut, int w, int h) {
         if (w <= 0 || h <= 0) return;
+        long t0 = System.nanoTime();
+        int nPix = w * h;
         if (backbuffer == null || backbuffer.getWidth() != w || backbuffer.getHeight() != h) {
             backbuffer = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-            zbuf = new float[w * h];
+            zbuf = new float[nPix];
+            terrainPixels = new int[nPix];
+            terrainZbuf = new float[nPix];
+            terrainCacheW = -1;
         }
         int[] pix = ((DataBufferInt) backbuffer.getRaster().getDataBuffer()).getData();
-        Arrays.fill(pix, style.theme.background());
-        Arrays.fill(zbuf, Float.POSITIVE_INFINITY);
+        camFrame.load(camera, w, h);
 
         int minYBound = switch (mode) {
             case SURFACE -> Math.max(-64, (int) Math.floor(camera.targetY) - 22);
@@ -225,10 +300,94 @@ public final class CityIsoCanvas extends JComponent {
             case BACKROOMS_CUTAWAY, SPLIT_XRAY -> cutawayY;
         };
 
-        List<CityVoxelWorld.Voxel> voxels = world.visibleVoxels(
-                minYBound, maxYBound, 36_000,
-                (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetY), (int) Math.floor(camera.targetZ));
-        rasterVoxels(pix, zbuf, w, h, voxels, maxYBound);
+        long worldMut = world.mutationVersion();
+        int bgRgb = style.theme.background();
+        boolean lowResDrag = dragging;
+        int rw = lowResDrag ? Math.max(160, w / 2) : w;
+        int rh = lowResDrag ? Math.max(120, h / 2) : h;
+        boolean terrainValid = !lowResDrag
+                && terrainCacheW == w && terrainCacheH == h
+                && terrainCacheWorld == world
+                && terrainCacheMut == worldMut
+                && terrainCacheMode == mode
+                && terrainCacheCutY == maxYBound
+                && terrainCacheBg == bgRgb
+                && terrainCamYaw == camera.yaw
+                && terrainCamPitch == camera.pitch
+                && terrainCamDist == camera.distance
+                && terrainCamTx == camera.targetX
+                && terrainCamTy == camera.targetY
+                && terrainCamTz == camera.targetZ;
+
+        if (!terrainValid) {
+            int fx = (int) Math.floor(camera.targetX) >> 4;
+            int fy = (int) Math.floor(camera.targetY) >> 4;
+            int fz = (int) Math.floor(camera.targetZ) >> 4;
+            boolean voxelsValid = voxelCacheWorld == world
+                    && voxelCacheMut == worldMut
+                    && voxelCacheMode == mode
+                    && voxelCacheCutY == maxYBound
+                    && voxelCacheFx == fx && voxelCacheFy == fy && voxelCacheFz == fz;
+            if (!voxelsValid) {
+                cachedVoxels = world.visibleVoxels(
+                        minYBound, maxYBound, 36_000,
+                        (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetY), (int) Math.floor(camera.targetZ));
+                voxelCacheWorld = world;
+                voxelCacheMut = worldMut;
+                voxelCacheMode = mode;
+                voxelCacheCutY = maxYBound;
+                voxelCacheFx = fx;
+                voxelCacheFy = fy;
+                voxelCacheFz = fz;
+            }
+            if (lowResDrag) {
+                // Fast 2x2-upscaled interactive drag pass (~4x fewer pixels -> buttery-smooth 60 FPS orbiting)
+                int rPixCount = rw * rh;
+                int[] rPix = new int[rPixCount];
+                float[] rZb = new float[rPixCount];
+                Arrays.fill(rPix, bgRgb);
+                Arrays.fill(rZb, Float.POSITIVE_INFINITY);
+                camFrame.load(camera, rw, rh);
+                rasterVoxels(rPix, rZb, rw, rh, cachedVoxels, maxYBound);
+                for (int py = 0; py < h; py++) {
+                    int sy = Math.min(rh - 1, py >> 1);
+                    int dstRow = py * w;
+                    int srcRow = sy * rw;
+                    for (int px = 0; px < w; px++) {
+                        int sx = Math.min(rw - 1, px >> 1);
+                        int si = srcRow + sx;
+                        pix[dstRow + px] = rPix[si];
+                        zbuf[dstRow + px] = rZb[si];
+                    }
+                }
+                camFrame.load(camera, w, h);
+            } else {
+                Arrays.fill(terrainPixels, bgRgb);
+                Arrays.fill(terrainZbuf, Float.POSITIVE_INFINITY);
+                rasterVoxels(terrainPixels, terrainZbuf, w, h, cachedVoxels, maxYBound);
+                terrainCacheW = w;
+                terrainCacheH = h;
+                terrainCacheWorld = world;
+                terrainCacheMut = worldMut;
+                terrainCacheMode = mode;
+                terrainCacheCutY = maxYBound;
+                terrainCacheBg = bgRgb;
+                terrainCamYaw = camera.yaw;
+                terrainCamPitch = camera.pitch;
+                terrainCamDist = camera.distance;
+                terrainCamTx = camera.targetX;
+                terrainCamTy = camera.targetY;
+                terrainCamTz = camera.targetZ;
+                System.arraycopy(terrainPixels, 0, pix, 0, nPix);
+                System.arraycopy(terrainZbuf, 0, zbuf, 0, nPix);
+            }
+        } else {
+            System.arraycopy(terrainPixels, 0, pix, 0, nPix);
+            System.arraycopy(terrainZbuf, 0, zbuf, 0, nPix);
+        }
+
+        // Rasterize articulated 3D Minecraft-style player models directly into the shared z-buffer
+        rasterPlayerModels(pix, zbuf, w, h);
 
         Graphics2D g = backbuffer.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -236,11 +395,14 @@ public final class CityIsoCanvas extends JComponent {
         // Draw structure overlays (Split/X-Ray faint surface footprints + Backrooms outlines)
         drawStructures(g, w, h);
 
-        // Draw depth-sorted live bot markers colored by role
+        // Draw motion trails & floating role pills above each 3D player model
         drawBots(g, w, h);
 
+        lastFrameMs = (System.nanoTime() - t0) / 1_000_000.0;
+        lastFrameCached = terrainValid;
+
         // Mode & voxel telemetry badge in top-left corner of canvas
-        drawCanvasOverlay(g, voxels.size(), maxYBound);
+        drawCanvasOverlay(g, cachedVoxels.size(), maxYBound);
 
         // Hover tooltip for bot under cursor
         drawHoverTooltip(g, w, h);
@@ -250,8 +412,7 @@ public final class CityIsoCanvas extends JComponent {
     }
 
     private boolean project(double x, double y, double z, int w, int h, double[] out) {
-        camera.project(x, y, z, 0f, 0f, (float) w, (float) h, out);
-        return Double.isFinite(out[0]) && Double.isFinite(out[1]) && out[2] > 0.1;
+        return camFrame.project(x, y, z, out);
     }
 
     private static final int[][] CUBE_FACES = {
@@ -268,26 +429,25 @@ public final class CityIsoCanvas extends JComponent {
 
     private void rasterVoxels(int[] pix, float[] zb, int w, int h, List<CityVoxelWorld.Voxel> voxels, int maxYBound) {
         if (voxels.isEmpty()) return;
-        double[] eye = new double[3];
-        camera.eye(eye);
+        double ex = camFrame.ex, ey = camFrame.ey, ez = camFrame.ez;
         double[] centerP = new double[3];
         double[][] corners = new double[8][3];
         int baseY = (int) Math.floor(camera.targetY);
 
-        for (CityVoxelWorld.Voxel v : voxels) {
+        for (int vi = 0, vn = voxels.size(); vi < vn; vi++) {
+            CityVoxelWorld.Voxel v = voxels.get(vi);
             int vx = v.x(), vy = v.y(), vz = v.z();
-            // Quick frustum reject on voxel center before projecting all 8 corners
-            if (!project(vx + 0.5, vy + 0.5, vz + 0.5, w, h, centerP)) continue;
-            if (centerP[0] < -48 || centerP[0] > w + 48 || centerP[1] < -48 || centerP[1] > h + 48) continue;
-
             int mask = v.faceMask() & 0x3F;
             if (mask == 0) continue;
 
-            // Project all 8 corners of unit cube [vx..vx+1, vy..vy+1, vz..vz+1]
+            // Quick frustum reject on voxel center before projecting all 8 corners
+            if (!camFrame.project(vx + 0.5, vy + 0.5, vz + 0.5, centerP)) continue;
+            if (centerP[0] < -48 || centerP[0] > w + 48 || centerP[1] < -48 || centerP[1] > h + 48) continue;
+
+            // Project all 8 corners using hoisted zero-allocation camera basis
             boolean behind = false;
             for (int i = 0; i < 8; i++) {
-                camera.project(vx + CX[i], vy + CY[i], vz + CZ[i], 0f, 0f, (float) w, (float) h, corners[i]);
-                if (!Double.isFinite(corners[i][0]) || !Double.isFinite(corners[i][1]) || corners[i][2] <= 0.25) {
+                if (!camFrame.project(vx + CX[i], vy + CY[i], vz + CZ[i], corners[i])) {
                     behind = true;
                     break;
                 }
@@ -301,9 +461,7 @@ public final class CityIsoCanvas extends JComponent {
             boolean isWater = "water".equals(blk);
             boolean isCutTop = (mode != Mode.SURFACE && vy == maxYBound);
 
-            // Subtle altitude lighting boost so hills & taller buildings read cleanly in 3D
             float elevFactor = 1.0f + Math.max(-0.14f, Math.min(0.14f, (vy - baseY) * 0.008f));
-            // Gentle deterministic per-block variation on organic terrain/leaves to break up flat slabs
             int hash = ((vx * 73856093) ^ (vy * 19349663) ^ (vz * 83492791)) & 15;
             float organicJitter = (isGrass || isLeaves || "stone".equals(blk) || "dirt".equals(blk))
                     ? (0.96f + (hash / 15.0f) * 0.08f)
@@ -315,8 +473,8 @@ public final class CityIsoCanvas extends JComponent {
                 double fx = vx + 0.5 + fnx * 0.5;
                 double fy = vy + 0.5 + fny * 0.5;
                 double fz = vz + 0.5 + fnz * 0.5;
-                if ((eye[0] - fx) * fnx + (eye[1] - fy) * fny + (eye[2] - fz) * fnz <= 0.0) {
-                    continue; // back-face culled
+                if ((ex - fx) * fnx + (ey - fy) * fny + (ez - fz) * fnz <= 0.0) {
+                    continue;
                 }
                 int faceRgb = (isGrass && fny == 0) ? 0x7C5B3C : baseRgb;
                 float dirShade;
@@ -348,36 +506,301 @@ public final class CityIsoCanvas extends JComponent {
         }
     }
 
+    /** Fast incremental edge-equation triangle rasterizer (zero per-pixel cross products). */
     private static void fillTri(double[] a, double[] b, double[] c, int rgb, int w, int h, int[] pix, float[] zb) {
-        double area = (c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0]);
-        if (Math.abs(area) < 0.05) return;
-        int minx = Math.max(0, (int) Math.floor(Math.min(a[0], Math.min(b[0], c[0]))));
-        int maxx = Math.min(w - 1, (int) Math.ceil(Math.max(a[0], Math.max(b[0], c[0]))));
-        int miny = Math.max(0, (int) Math.floor(Math.min(a[1], Math.min(b[1], c[1]))));
-        int maxy = Math.min(h - 1, (int) Math.ceil(Math.max(a[1], Math.max(b[1], c[1]))));
+        float ax = (float) a[0], ay = (float) a[1], az = (float) a[2];
+        float bx = (float) b[0], by = (float) b[1], bz = (float) b[2];
+        float cx = (float) c[0], cy = (float) c[1], cz = (float) c[2];
+        float area = (cx - ax) * (by - ay) - (cy - ay) * (bx - ax);
+        if (Math.abs(area) < 0.05f) return;
+
+        int minx = Math.max(0, (int) Math.floor(Math.min(ax, Math.min(bx, cx))));
+        int maxx = Math.min(w - 1, (int) Math.ceil(Math.max(ax, Math.max(bx, cx))));
+        int miny = Math.max(0, (int) Math.floor(Math.min(ay, Math.min(by, cy))));
+        int maxy = Math.min(h - 1, (int) Math.ceil(Math.max(ay, Math.max(by, cy))));
         if (minx > maxx || miny > maxy) return;
-        double inv = 1.0 / area;
-        double ax = a[0], ay = a[1], az = a[2];
-        double bx = b[0], by = b[1], bz = b[2];
-        double cx = c[0], cy = c[1], cz = c[2];
+
+        float inv = 1.0f / area;
+        // Edge step deltas per +1 pixel in X and Y
+        float dw0x = (cy - by) * inv, dw0y = -(cx - bx) * inv;
+        float dw1x = (ay - cy) * inv, dw1y = -(ax - cx) * inv;
+        float dw2x = (by - ay) * inv, dw2y = -(bx - ax) * inv;
+        float dzx = dw0x * az + dw1x * bz + dw2x * cz;
+        float dzy = dw0y * az + dw1y * bz + dw2y * cz;
+
+        float sx = minx + 0.5f;
+        float sy = miny + 0.5f;
+        float w0Row = ((sx - bx) * (cy - by) - (sy - by) * (cx - bx)) * inv;
+        float w1Row = ((sx - cx) * (ay - cy) - (sy - cy) * (ax - cx)) * inv;
+        float w2Row = ((sx - ax) * (by - ay) - (sy - ay) * (bx - ax)) * inv;
+        float zRow = w0Row * az + w1Row * bz + w2Row * cz;
+
         for (int y = miny; y <= maxy; y++) {
-            double py = y + 0.5;
+            float w0 = w0Row, w1 = w1Row, w2 = w2Row, z = zRow;
             int row = y * w;
             for (int x = minx; x <= maxx; x++) {
-                double px = x + 0.5;
-                double w0 = ((px - bx) * (cy - by) - (py - by) * (cx - bx)) * inv;
-                if (w0 < -1e-4) continue;
-                double w1 = ((px - cx) * (ay - cy) - (py - cy) * (ax - cx)) * inv;
-                if (w1 < -1e-4) continue;
-                double w2 = ((px - ax) * (by - ay) - (py - ay) * (bx - ax)) * inv;
-                if (w2 < -1e-4) continue;
-                float z = (float) (w0 * az + w1 * bz + w2 * cz);
-                int idx = row + x;
-                if (z > 0.25f && z <= zb[idx]) {
-                    zb[idx] = z;
-                    pix[idx] = rgb;
+                if (w0 >= -1e-3f && w1 >= -1e-3f && w2 >= -1e-3f && z > 0.25f) {
+                    int idx = row + x;
+                    if (z <= zb[idx]) {
+                        zb[idx] = z;
+                        pix[idx] = rgb;
+                    }
+                }
+                w0 += dw0x;
+                w1 += dw1x;
+                w2 += dw2x;
+                z += dzx;
+            }
+            w0Row += dw0y;
+            w1Row += dw1y;
+            w2Row += dw2y;
+            zRow += dzy;
+        }
+    }
+
+    // ---- Articulated 3D Minecraft-style Voxel Player Models (z-buffered directly with terrain) ----
+
+    private static final int[] HAIR_PALETTE = {0x3B2516, 0x1E1A18, 0x6E4826, 0x9E7A3C, 0x522B1E, 0x2F2B36};
+    private static final int[] SKIN_PALETTE = {0xE2B48E, 0xD6A27A, 0xEAC39E, 0xC68B63};
+
+    private void rasterPlayerModels(int[] pix, float[] zb, int w, int h) {
+        double[][] corners = new double[8][3];
+        for (SwarmView.BotState bs : swarmView.bots()) {
+            BotFeed bf = bs.feed();
+            BotFeed.Pos pos = bf.pos();
+            if (pos == null) continue;
+            if (mode == Mode.BACKROOMS_CUTAWAY && pos.y() > cutawayY + 2) continue;
+
+            // Update smooth walking animation & heading from live movement delta
+            BotAnim anim = botAnims.computeIfAbsent(bf.name(), k -> new BotAnim());
+            if (!anim.initialized) {
+                anim.prevX = pos.x();
+                anim.prevY = pos.y();
+                anim.prevZ = pos.z();
+                anim.headingRad = Math.toRadians(-pos.yaw());
+                anim.initialized = true;
+            } else {
+                double dx = pos.x() - anim.prevX;
+                double dz = pos.z() - anim.prevZ;
+                double dist = Math.hypot(dx, dz);
+                if (dist > 0.04) {
+                    anim.headingRad = Math.atan2(dx, dz);
+                    anim.walkPhase += Math.min(2.5, dist * 1.9);
+                    anim.walkAmp = 1.0f;
+                    anim.prevX = pos.x();
+                    anim.prevY = pos.y();
+                    anim.prevZ = pos.z();
+                } else {
+                    anim.walkAmp *= 0.65f;
                 }
             }
+
+            CityTelemetryFeed.BotRoleInfo info = telemetry.botInfo(bf.name());
+            String role = info != null ? info.role() : "WORKER";
+            int roleRgb = info != null ? info.colorRgb() : 0x4EA1F3;
+            int hash = Math.abs(bf.name().hashCode());
+            int skinRgb = SKIN_PALETTE[hash % SKIN_PALETTE.length];
+            int hairRgb = HAIR_PALETTE[(hash / 7) % HAIR_PALETTE.length];
+            int pantsRgb = "GUARD".equals(role) ? 0x3A4352 : 0x2B384F;
+            int bootRgb = 0x1E222A;
+
+            // Slight 1.35x heroic scale so characters read unmistakably at city overview zoom
+            double s = 1.35;
+            double bx = pos.x(), by = pos.y(), bz = pos.z();
+            double yaw = anim.headingRad;
+            double swing = Math.sin(anim.walkPhase) * 0.55 * anim.walkAmp;
+
+            // 1. Ground contact shadow quad at feet
+            drawOrientedBox(bx, by + 0.02, bz, yaw, 0,
+                    -0.36 * s, 0.0, -0.36 * s, 0.36 * s, 0.04, 0.36 * s,
+                    0x141922, 0x141922, 0x141922, false, corners, w, h, pix, zb);
+
+            // 2. Left & right articulated legs (pivoting at hip y = 0.72*s)
+            drawPivotedLimb(bx, by, bz, yaw, 0.72 * s, swing,
+                    -0.22 * s, -0.72 * s, -0.11 * s, -0.02 * s, 0.0, 0.11 * s,
+                    pantsRgb, bootRgb, corners, w, h, pix, zb);
+            drawPivotedLimb(bx, by, bz, yaw, 0.72 * s, -swing,
+                    0.02 * s, -0.72 * s, -0.11 * s, 0.22 * s, 0.0, 0.11 * s,
+                    pantsRgb, bootRgb, corners, w, h, pix, zb);
+
+            // 3. Role-colored tunic torso + dark belt
+            drawOrientedBox(bx, by, bz, yaw, 0,
+                    -0.24 * s, 0.70 * s, -0.13 * s, 0.24 * s, 0.80 * s, 0.13 * s,
+                    0x202632, 0x202632, 0x202632, false, corners, w, h, pix, zb);
+            drawOrientedBox(bx, by, bz, yaw, 0,
+                    -0.25 * s, 0.80 * s, -0.14 * s, 0.25 * s, 1.42 * s, 0.14 * s,
+                    roleRgb, roleRgb, roleRgb, false, corners, w, h, pix, zb);
+
+            // 4. Left & right swinging arms (shoulder pivot y = 1.38*s)
+            drawPivotedLimb(bx, by, bz, yaw, 1.38 * s, -swing * 0.9,
+                    -0.42 * s, -0.62 * s, -0.10 * s, -0.25 * s, 0.02 * s, 0.10 * s,
+                    roleRgb, skinRgb, corners, w, h, pix, zb);
+            drawPivotedLimb(bx, by, bz, yaw, 1.38 * s, swing * 0.9 + 0.18,
+                    0.25 * s, -0.62 * s, -0.10 * s, 0.42 * s, 0.02 * s, 0.10 * s,
+                    roleRgb, skinRgb, corners, w, h, pix, zb);
+
+            // 5. Role-specific handheld prop in right hand (pickaxe / sword / glowing torch / potion)
+            int propRgb = switch (role) {
+                case "GUARD" -> 0xD8E2EC;
+                case "SPAWNPROOF_UPKEEP" -> 0xFFE066;
+                case "ALCHEMIST" -> 0xD96BFF;
+                case "MINER", "BACKROOMS_CREW" -> 0x9AA6B8;
+                default -> 0xB88A52;
+            };
+            drawPivotedLimb(bx, by, bz, yaw, 1.38 * s, swing * 0.9 + 0.35,
+                    0.30 * s, -0.64 * s, 0.08 * s, 0.38 * s, -0.44 * s, 0.48 * s,
+                    propRgb, propRgb, corners, w, h, pix, zb);
+
+            // 6. Head cube (skin front with eyes, hair top & back, optional iron/gold helmet rim)
+            int headTop = "GUARD".equals(role) ? 0xC4CED8 : ("MINER".equals(role) ? 0xE6C44C : hairRgb);
+            drawOrientedBox(bx, by, bz, yaw, 0,
+                    -0.23 * s, 1.42 * s, -0.23 * s, 0.23 * s, 1.88 * s, 0.23 * s,
+                    headTop, skinRgb, hairRgb, true, corners, w, h, pix, zb);
+
+            // 7. Two crisp dark eyes on the front (+Z local) face of the head
+            drawOrientedBox(bx, by, bz, yaw, 0,
+                    -0.14 * s, 1.58 * s, 0.225 * s, -0.05 * s, 1.67 * s, 0.25 * s,
+                    0x1A1E28, 0x1A1E28, 0x1A1E28, false, corners, w, h, pix, zb);
+            drawOrientedBox(bx, by, bz, yaw, 0,
+                    0.05 * s, 1.58 * s, 0.225 * s, 0.14 * s, 1.67 * s, 0.25 * s,
+                    0x1A1E28, 0x1A1E28, 0x1A1E28, false, corners, w, h, pix, zb);
+        }
+    }
+
+    private void drawPivotedLimb(double bx, double by, double bz, double yaw, double pivotY, double pitchAngle,
+                                 double x0, double y0, double z0, double x1, double y1, double z1,
+                                 int upperRgb, int tipRgb, double[][] corners, int w, int h, int[] pix, float[] zb) {
+        double splitY = y0 + (y1 - y0) * 0.28;
+        drawOrientedBox(bx, by + pivotY, bz, yaw, pitchAngle,
+                x0, splitY, z0, x1, y1, z1, upperRgb, upperRgb, upperRgb, false, corners, w, h, pix, zb);
+        drawOrientedBox(bx, by + pivotY, bz, yaw, pitchAngle,
+                x0, y0, z0, x1, splitY, z1, tipRgb, tipRgb, tipRgb, false, corners, w, h, pix, zb);
+    }
+
+    private void drawOrientedBox(double bx, double by, double bz, double yaw, double pitchAngle,
+                                 double x0, double y0, double z0, double x1, double y1, double z1,
+                                 int topRgb, int frontRgb, int sideBackRgb, boolean isHead,
+                                 double[][] corners, int w, int h, int[] pix, float[] zb) {
+        double sy = Math.sin(yaw), cy = Math.cos(yaw);
+        double sp = Math.sin(pitchAngle), cp = Math.cos(pitchAngle);
+        double[] lx = {x0, x1, x1, x0, x0, x1, x1, x0};
+        double[] ly = {y1, y1, y1, y1, y0, y0, y0, y0};
+        double[] lz = {z0, z0, z1, z1, z0, z0, z1, z1};
+        double[] wx = new double[8], wy = new double[8], wz = new double[8];
+        for (int i = 0; i < 8; i++) {
+            // Pitch around local X axis (limb swing), then yaw around Y axis (character heading)
+            double py = ly[i] * cp - lz[i] * sp;
+            double pz = ly[i] * sp + lz[i] * cp;
+            double px = lx[i];
+            wx[i] = bx + px * cy + pz * sy;
+            wy[i] = by + py;
+            wz[i] = bz - px * sy + pz * cy;
+            if (!camFrame.project(wx[i], wy[i], wz[i], corners[i])) {
+                return;
+            }
+        }
+        double ex = camFrame.ex, ey = camFrame.ey, ez = camFrame.ez;
+        for (int fi = 0; fi < 6; fi++) {
+            int[] f = CUBE_FACES[fi];
+            // World-space face normal from cross product of two edges
+            int i0 = f[0], i1 = f[1], i2 = f[2], i3 = f[3];
+            double ax = wx[i1] - wx[i0], ay = wy[i1] - wy[i0], az = wz[i1] - wz[i0];
+            double ux = wx[i2] - wx[i0], uy = wy[i2] - wy[i0], uz = wz[i2] - wz[i0];
+            double nx = ay * uz - az * uy;
+            double ny = az * ux - ax * uz;
+            double nz = ax * uy - ay * ux;
+            double cx = (wx[i0] + wx[i2]) * 0.5;
+            double cyMid = (wy[i0] + wy[i2]) * 0.5;
+            double cz = (wz[i0] + wz[i2]) * 0.5;
+            // Orient normal outward from box center
+            double mx = (wx[0] + wx[6]) * 0.5, my = (wy[0] + wy[6]) * 0.5, mz = (wz[0] + wz[6]) * 0.5;
+            if (nx * (cx - mx) + ny * (cyMid - my) + nz * (cz - mz) < 0) {
+                nx = -nx; ny = -ny; nz = -nz;
+            }
+            if ((ex - cx) * nx + (ey - cyMid) * ny + (ez - cz) * nz <= 0) {
+                continue;
+            }
+            int faceCol;
+            float lit;
+            if (fi == 0) {
+                faceCol = topRgb;
+                lit = 1.08f;
+            } else if (fi == 1) {
+                faceCol = sideBackRgb;
+                lit = 0.55f;
+            } else if (fi == 4) { // +Z local front
+                faceCol = frontRgb;
+                lit = 0.96f;
+            } else {
+                faceCol = isHead ? sideBackRgb : sideBackRgb;
+                lit = (fi == 2 || fi == 3) ? 0.80f : 0.70f;
+            }
+            int col = shade(faceCol, lit);
+            fillPlayerTri(corners[i0], corners[i1], corners[i2], col, w, h, pix, zb);
+            fillPlayerTri(corners[i0], corners[i2], corners[i3], col, w, h, pix, zb);
+        }
+    }
+
+    /**
+     * Player model triangle rasterizer: draws crisp solid z-buffered pixels when unobstructed, AND blends a
+     * subtle 48% X-Ray silhouette when occluded behind forest leaves or roofs so every walking player stays visible.
+     */
+    private static void fillPlayerTri(double[] a, double[] b, double[] c, int rgb, int w, int h, int[] pix, float[] zb) {
+        float ax = (float) a[0], ay = (float) a[1], az = (float) a[2];
+        float bx = (float) b[0], by = (float) b[1], bz = (float) b[2];
+        float cx = (float) c[0], cy = (float) c[1], cz = (float) c[2];
+        float area = (cx - ax) * (by - ay) - (cy - ay) * (bx - ax);
+        if (Math.abs(area) < 0.05f) return;
+
+        int minx = Math.max(0, (int) Math.floor(Math.min(ax, Math.min(bx, cx))));
+        int maxx = Math.min(w - 1, (int) Math.ceil(Math.max(ax, Math.max(bx, cx))));
+        int miny = Math.max(0, (int) Math.floor(Math.min(ay, Math.min(by, cy))));
+        int maxy = Math.min(h - 1, (int) Math.ceil(Math.max(ay, Math.max(by, cy))));
+        if (minx > maxx || miny > maxy) return;
+
+        float inv = 1.0f / area;
+        float dw0x = (cy - by) * inv, dw0y = -(cx - bx) * inv;
+        float dw1x = (ay - cy) * inv, dw1y = -(ax - cx) * inv;
+        float dw2x = (by - ay) * inv, dw2y = -(bx - ax) * inv;
+        float dzx = dw0x * az + dw1x * bz + dw2x * cz;
+        float dzy = dw0y * az + dw1y * bz + dw2y * cz;
+
+        float sx = minx + 0.5f;
+        float sy = miny + 0.5f;
+        float w0Row = ((sx - bx) * (cy - by) - (sy - by) * (cx - bx)) * inv;
+        float w1Row = ((sx - cx) * (ay - cy) - (sy - cy) * (ax - cx)) * inv;
+        float w2Row = ((sx - ax) * (by - ay) - (sy - ay) * (bx - ax)) * inv;
+        float zRow = w0Row * az + w1Row * bz + w2Row * cz;
+
+        int sr = (rgb >> 16) & 0xFF, sg = (rgb >> 8) & 0xFF, sb = rgb & 0xFF;
+        for (int y = miny; y <= maxy; y++) {
+            float w0 = w0Row, w1 = w1Row, w2 = w2Row, z = zRow;
+            int row = y * w;
+            for (int x = minx; x <= maxx; x++) {
+                if (w0 >= -1e-3f && w1 >= -1e-3f && w2 >= -1e-3f && z > 0.25f) {
+                    int idx = row + x;
+                    if (z <= zb[idx] + 0.08f) {
+                        zb[idx] = z;
+                        pix[idx] = rgb;
+                    } else {
+                        // Subtle through-canopy X-Ray silhouette so players under trees remain visible
+                        int dst = pix[idx];
+                        int dr = (dst >> 16) & 0xFF, dg = (dst >> 8) & 0xFF, db = dst & 0xFF;
+                        int nr = (sr * 122 + dr * 134) >> 8;
+                        int ng = (sg * 122 + dg * 134) >> 8;
+                        int nb = (sb * 122 + db * 134) >> 8;
+                        pix[idx] = (nr << 16) | (ng << 8) | nb;
+                    }
+                }
+                w0 += dw0x;
+                w1 += dw1x;
+                w2 += dw2x;
+                z += dzx;
+            }
+            w0Row += dw0y;
+            w1Row += dw1y;
+            w2Row += dw2y;
+            zRow += dzy;
         }
     }
 
@@ -464,7 +887,8 @@ public final class CityIsoCanvas extends JComponent {
                 }
             }
             if (mode == Mode.BACKROOMS_CUTAWAY && pos.y() > cutawayY + 2) continue;
-            if (!project(pos.x(), pos.y() + 1.4, pos.z(), w, h, p)) continue;
+            // Anchor overhead role pill neatly above the 3D player model's head so the character stays unobstructed
+            if (!project(pos.x(), pos.y() + 3.1, pos.z(), w, h, p)) continue;
 
             CityTelemetryFeed.BotRoleInfo info = telemetry.botInfo(bf.name());
             String role = info != null ? info.role() : "WORKER";
@@ -499,31 +923,33 @@ public final class CityIsoCanvas extends JComponent {
                     ramMb, (int) Math.round(p[0]), (int) Math.round(p[1]), p[2]));
         }
         lastBots.sort(Comparator.comparingDouble(BotMarker::depth).reversed());
-        g.setFont(AppStyle.font(Font.BOLD, 10f));
+        g.setFont(AppStyle.font(Font.BOLD, 9.5f));
         for (BotMarker m : lastBots) {
             boolean sel = m.id.equals(selectedId) || m.id.equals(hoveredBot);
-            Color fill = new Color(m.colorRgb);
-            int r = sel ? 10 : 8;
-            g.setColor(new Color(0, 0, 0, 140));
-            g.fillOval(m.sx - r, m.sy - r + 2, r * 2, r * 2);
-            g.setColor(fill);
-            g.fillOval(m.sx - r, m.sy - r, r * 2, r * 2);
-            g.setColor(sel ? Color.WHITE : new Color(0x14, 0x18, 0x20));
-            g.setStroke(new BasicStroke(sel ? 2.0f : 1.2f));
-            g.drawOval(m.sx - r, m.sy - r, r * 2, r * 2);
+            String label = sel ? (m.badge + " " + m.id) : m.badge;
+            int tw = Math.max(16, g.getFontMetrics().stringWidth(label) + 10);
+            int th = 16;
+            int px = m.sx - tw / 2;
+            int py = m.sy - th / 2;
+            g.setColor(new Color(0x10, 0x14, 0x1C, sel ? 225 : 175));
+            g.fillRoundRect(px, py, tw, th, 8, 8);
+            g.setColor(sel ? Color.WHITE : new Color(m.colorRgb));
+            g.setStroke(new BasicStroke(sel ? 1.8f : 1.2f));
+            g.drawRoundRect(px, py, tw, th, 8, 8);
             g.setColor(Color.WHITE);
-            g.drawString(m.badge, m.sx - 3, m.sy + 4);
+            g.drawString(label, px + 5, py + 12);
         }
     }
 
     private void drawCanvasOverlay(Graphics2D g, int renderedVoxels, int maxYBound) {
         g.setColor(new Color(0x12, 0x16, 0x1F, 195));
-        g.fillRoundRect(10, 10, 315, 42, 8, 8);
+        g.fillRoundRect(10, 10, 385, 42, 8, 8);
         g.setColor(style.line());
-        g.drawRoundRect(10, 10, 315, 42, 8, 8);
+        g.drawRoundRect(10, 10, 385, 42, 8, 8);
         g.setFont(AppStyle.font(Font.BOLD, 11f));
         g.setColor(style.text());
-        g.drawString("Mode: " + mode.label + (mode == Mode.SURFACE ? "" : " (Y <= " + maxYBound + ")"), 18, 27);
+        String perf = String.format(java.util.Locale.ROOT, "%.1fms%s", lastFrameMs, lastFrameCached ? " cached" : "");
+        g.drawString("Mode: " + mode.label + (mode == Mode.SURFACE ? "" : " (Y <= " + maxYBound + ")") + "  [" + perf + "]", 18, 27);
         g.setFont(AppStyle.font(Font.PLAIN, 10f));
         g.setColor(style.muted());
         g.drawString("Voxels: " + renderedVoxels + " | Sections: " + world.sectionCount()

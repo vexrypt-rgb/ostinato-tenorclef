@@ -34,6 +34,8 @@ public final class CityVoxelWorld {
         final int sz;
         final short[] blocks = new short[4096];
         int nonAirCount;
+        boolean meshDirty = true;
+        List<Voxel> cachedMesh = List.of();
 
         Section(int sx, int sy, int sz) {
             this.sx = sx;
@@ -48,6 +50,7 @@ public final class CityVoxelWorld {
     private final List<Integer> idToRgb = new ArrayList<>();
     private final LinkedHashMap<Long, Section> sections;
     private long seq;
+    private long mutationVersion;
     private long evictedSections;
     private int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
     private int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
@@ -66,6 +69,7 @@ public final class CityVoxelWorld {
     }
 
     public synchronized long seq() { return seq; }
+    public synchronized long mutationVersion() { return mutationVersion; }
     public synchronized int sectionCount() { return sections.size(); }
     public synchronized long evictedSections() { return evictedSections; }
 
@@ -87,6 +91,7 @@ public final class CityVoxelWorld {
     public synchronized void clear() {
         sections.clear();
         seq = 0L;
+        mutationVersion++;
         minX = minY = minZ = Integer.MAX_VALUE;
         maxX = maxY = maxZ = Integer.MIN_VALUE;
     }
@@ -118,8 +123,24 @@ public final class CityVoxelWorld {
             sec.nonAirCount = Math.max(0, sec.nonAirCount - 1);
         }
         sec.blocks[idx] = id;
+        sec.meshDirty = true;
+        mutationVersion++;
+        int lx = x & 15, ly = y & 15, lz = z & 15;
+        if (lx == 0) markDirty(sx - 1, sy, sz);
+        else if (lx == 15) markDirty(sx + 1, sy, sz);
+        if (ly == 0) markDirty(sx, sy - 1, sz);
+        else if (ly == 15) markDirty(sx, sy + 1, sz);
+        if (lz == 0) markDirty(sx, sy, sz - 1);
+        else if (lz == 15) markDirty(sx, sy, sz + 1);
         if (sec.nonAirCount == 0) {
             sections.remove(key);
+        }
+    }
+
+    private void markDirty(int sx, int sy, int sz) {
+        Section nb = sections.get(sectionKey(sx, sy, sz));
+        if (nb != null) {
+            nb.meshDirty = true;
         }
     }
 
@@ -229,6 +250,17 @@ public final class CityVoxelWorld {
             if (s.nonAirCount == 0) continue;
             int wy0 = s.sy << 4;
             if (wy0 + 15 < minYBound || wy0 > maxYBound) continue;
+            boolean fullyInsideY = wy0 >= minYBound && (wy0 + 15) < maxYBound;
+            if (fullyInsideY) {
+                List<Voxel> mesh = getOrBuildSectionMesh(s);
+                for (int i = 0, n = mesh.size(); i < n; i++) {
+                    out.add(mesh.get(i));
+                    if (out.size() >= cap) {
+                        return out;
+                    }
+                }
+                continue;
+            }
             int wx0 = s.sx << 4;
             int wz0 = s.sz << 4;
             for (int ly = 0; ly < 16; ly++) {
@@ -255,6 +287,34 @@ public final class CityVoxelWorld {
             }
         }
         return out;
+    }
+
+    private List<Voxel> getOrBuildSectionMesh(Section s) {
+        if (!s.meshDirty) {
+            return s.cachedMesh;
+        }
+        int wx0 = s.sx << 4;
+        int wy0 = s.sy << 4;
+        int wz0 = s.sz << 4;
+        List<Voxel> mesh = new ArrayList<>(Math.min(s.nonAirCount, 512));
+        for (int ly = 0; ly < 16; ly++) {
+            int wy = wy0 + ly;
+            for (int lz = 0; lz < 16; lz++) {
+                int wz = wz0 + lz;
+                for (int lx = 0; lx < 16; lx++) {
+                    short id = s.blocks[(ly << 8) | (lz << 4) | lx];
+                    if (id == AIR_ID) continue;
+                    int wx = wx0 + lx;
+                    int mask = exposedFaceMask(wx, wy, wz, Integer.MAX_VALUE);
+                    if (mask == 0) continue;
+                    byte ao = (mask & 1) != 0 ? topAmbientOcclusion(wx, wy, wz) : 0;
+                    mesh.add(new Voxel(wx, wy, wz, idToRgb.get(id), idToName.get(id), (byte) mask, ao));
+                }
+            }
+        }
+        s.cachedMesh = mesh;
+        s.meshDirty = false;
+        return mesh;
     }
 
     /** Bitmask of exposed faces: bit0=+Y, bit1=-Y, bit2=+X, bit3=-X, bit4=+Z, bit5=-Z. */
