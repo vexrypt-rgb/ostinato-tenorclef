@@ -48,21 +48,28 @@ public final class CityLayoutPlanner {
         HazardProbe ALWAYS_SAFE = box -> box.minY() >= -58 && box.maxY() <= 300;
     }
 
+    /** Optional terrain-elevation resolver so outer-ring plots sit cleanly on real Overworld ground. */
+    @FunctionalInterface
+    public interface SurfaceYProbe {
+        int surfaceY(int centerX, int centerZ, int fallbackY);
+    }
+
     public static final class SurfacePlot {
         public final String id;
         public final int ring;
         public final CityDistrictSpec.SchematicType type;
         public final int originX;
-        public final int originY;
+        public volatile int originY;
         public final int originZ;
         public final int rotation;
-        public final CityBounds bounds;
+        public volatile CityBounds bounds;
         public final int roadTargetX;
         public final int roadTargetZ;
         public final List<int[]> roadWaypoints;
         private PlotStage stage = PlotStage.PLANNED;
         private int placedCells;
         private int totalCells;
+        private volatile boolean terrainSnapped;
 
         SurfacePlot(String id, int ring, CityDistrictSpec.SchematicType type,
                     int originX, int originY, int originZ, int rotation,
@@ -90,6 +97,24 @@ public final class CityLayoutPlanner {
         }
 
         public boolean isVerifiedOperational() { return stage == PlotStage.OPERATIONAL; }
+        public boolean isTerrainSnapped() { return terrainSnapped; }
+
+        /** Snaps a freshly planned outer-ring plot onto the true loaded terrain elevation before its first block is placed. */
+        public synchronized boolean snapOriginY(int groundY) {
+            if (placedCells > 0 || stage != PlotStage.PLANNED) {
+                return false;
+            }
+            terrainSnapped = true;
+            if (groundY == originY) {
+                return false;
+            }
+            int dy = groundY - originY;
+            this.originY = groundY;
+            this.bounds = new CityBounds(
+                    bounds.minX(), bounds.minY() + dy, bounds.minZ(),
+                    bounds.maxX(), bounds.maxY() + dy, bounds.maxZ());
+            return true;
+        }
     }
 
     public static final class BackroomsTile {
@@ -167,6 +192,7 @@ public final class CityLayoutPlanner {
     private final CityDistrictSpec.Palette palette;
     private final CityBackpressure backpressure;
     private final HazardProbe hazardProbe;
+    private volatile SurfaceYProbe surfaceYProbe = (cx, cz, fallbackY) -> fallbackY;
 
     private final List<SurfacePlot> surfacePlots = new ArrayList<>();
     private final List<CityBounds> roadCorridors = new ArrayList<>();
@@ -233,11 +259,26 @@ public final class CityLayoutPlanner {
     public int backroomsOriginZ() { return backroomsOriginZ; }
     public CityDistrictSpec.Palette palette() { return palette; }
     public CityBackpressure backpressure() { return backpressure; }
+    public void setSurfaceYProbe(SurfaceYProbe probe) {
+        this.surfaceYProbe = probe == null ? (cx, cz, fallbackY) -> fallbackY : probe;
+    }
     public int currentRing() { return currentRing; }
 
-    public List<SurfacePlot> surfacePlots() { return Collections.unmodifiableList(surfacePlots); }
-    public List<BackroomsTile> backroomsTiles() { return Collections.unmodifiableList(backroomsOrder); }
-    public List<CityBounds> roadCorridors() { return Collections.unmodifiableList(roadCorridors); }
+    public synchronized List<SurfacePlot> surfacePlots() { return List.copyOf(surfacePlots); }
+    public synchronized List<BackroomsTile> backroomsTiles() { return List.copyOf(backroomsOrder); }
+    public synchronized List<CityBounds> roadCorridors() { return List.copyOf(roadCorridors); }
+
+    /** Removes an unstarted outer-ring plot whose loaded footprint turned out to be unbuildable deep water. */
+    public synchronized boolean abandonEmptyPlot(String plotId) {
+        for (int i = 0; i < surfacePlots.size(); i++) {
+            SurfacePlot p = surfacePlots.get(i);
+            if (p.id.equals(plotId) && p.ring > 0 && p.placedCells() == 0 && p.stage() == PlotStage.PLANNED) {
+                surfacePlots.remove(i);
+                return true;
+            }
+        }
+        return false;
+    }
 
     public SurfacePlot hubPlot() { return surfacePlots.get(0); }
     public BackroomsTile rootStairwell() { return backroomsOrder.get(0); }
@@ -332,7 +373,8 @@ public final class CityLayoutPlanner {
             int l = type.rotatedLength(rot);
             int ox = cx - w / 2;
             int oz = cz - l / 2;
-            CityBounds candidate = CityBounds.fromOriginAndSize(ox, originY, oz, w, type.height, l);
+            int py = surfaceYProbe.surfaceY(cx, cz, originY);
+            CityBounds candidate = CityBounds.fromOriginAndSize(ox, py, oz, w, type.height, l);
             if (!hazardProbe.isSafe(candidate)) {
                 continue;
             }
@@ -340,18 +382,18 @@ public final class CityLayoutPlanner {
                 continue;
             }
             int[] roadTarget = roadAnchorFor(candidate, hubCenterX, hubCenterZ);
-            List<int[]> waypoints = buildSharedTrunkWaypoints(hubCenterX, originZ - 2, roadTarget[0], roadTarget[1], originY);
-            CityBounds roadStrip = roadEnvelope(waypoints, originY);
+            List<int[]> waypoints = buildSharedTrunkWaypoints(hubCenterX, originZ - 2, roadTarget[0], roadTarget[1], py);
+            CityBounds roadStrip = roadEnvelope(waypoints, py);
             if (collidesExistingBuildings(roadStrip)) {
                 // Route via orthogonal elbow instead if direct trunk touched a plot corner
                 waypoints = List.of(
-                        new int[]{hubCenterX, originY, originZ - 2},
-                        new int[]{roadTarget[0], originY, originZ - 2},
-                        new int[]{roadTarget[0], originY, roadTarget[1]});
-                roadStrip = roadEnvelope(waypoints, originY);
+                        new int[]{hubCenterX, py, originZ - 2},
+                        new int[]{roadTarget[0], py, originZ - 2},
+                        new int[]{roadTarget[0], py, roadTarget[1]});
+                roadStrip = roadEnvelope(waypoints, py);
             }
             String id = "plot_" + (++surfaceSeq) + "_r" + currentRing + "_" + type.id;
-            SurfacePlot plot = new SurfacePlot(id, currentRing, type, ox, originY, oz, rot,
+            SurfacePlot plot = new SurfacePlot(id, currentRing, type, ox, py, oz, rot,
                     candidate, roadTarget[0], roadTarget[1], waypoints);
             surfacePlots.add(plot);
             roadCorridors.add(roadStrip);

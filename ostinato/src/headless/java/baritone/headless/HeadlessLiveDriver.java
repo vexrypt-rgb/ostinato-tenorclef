@@ -61,6 +61,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private volatile String miningStatus = "idle";
     private volatile BlockPos placing;
     private int placeWait;
+    private int placeOccludedTicks;
     private int placeAttempts;
     private boolean placeAimed;
     private volatile String placeStatus = "idle";
@@ -83,6 +84,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     // Ostinato: the click is chosen before physics and sent after it, so UseItemOn
     // and the position packet share the post-sim pose (the vanilla client order).
     private BlockHitResult armedPlace;
+    private long lastHoldPlaceLogMs;
 
 
     /** Down from the target first (click the top of the floor), then the four sides, then the ceiling. */
@@ -145,6 +147,13 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 Blocks.AMETHYST_CLUSTER, Blocks.SCULK, Blocks.SCULK_VEIN));
         s.blocksToAvoidBreaking.value.add(Blocks.NETHER_PORTAL);
         s.blocksToDisallowBreaking.value.add(Blocks.NETHER_PORTAL);
+        java.util.List<Item> throwaways = new java.util.ArrayList<>(s.acceptableThrowawayItems.value);
+        for (Item plank : java.util.List.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.SPRUCE_PLANKS, Items.DARK_OAK_PLANKS)) {
+            if (!throwaways.contains(plank)) {
+                throwaways.add(plank);
+            }
+        }
+        s.acceptableThrowawayItems.value = throwaways;
         s.fadePath.value = true;
         s.mineScanDroppedItems.value = false;
         s.mineDropLoiterDurationMSThanksLouca.value = 0L;
@@ -391,6 +400,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         cancel();
         placing = new BlockPos(x, y, z);
         placeWait = 0;
+        placeOccludedTicks = 0;
         placeAttempts = 0;
         placeAimed = false;
         placeWantBlock = wantBlock == null ? "" : wantBlock.trim();
@@ -406,8 +416,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
         int minY = level.getMinY();
         int maxY = minY + level.getHeight() - 1;
-        for (int x = feet.getX() - 32; x <= feet.getX() + 32; x++) {
-            for (int z = feet.getZ() - 32; z <= feet.getZ() + 32; z++) {
+        for (int x = feet.getX() - 64; x <= feet.getX() + 64; x++) {
+            for (int z = feet.getZ() - 64; z <= feet.getZ() + 64; z++) {
                 if (!level.isLoaded(probe.set(x, feet.getY(), z))) continue;
                 for (int y = Math.max(minY, feet.getY() - 8);
                      y <= Math.min(maxY, feet.getY() + 8); y++) {
@@ -438,8 +448,26 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 bestPos = cand;
             }
         }
-        if (bestPos == null) throw new IllegalArgumentException("No breakable loaded " + id + " within 32 horizontal / 8 vertical blocks");
+        if (bestPos == null) throw new IllegalArgumentException("No breakable loaded " + id + " within 64 horizontal / 8 vertical blocks");
         mining = bestPos;
+        miningTicks = 0;
+        miningNoHitTicks = 0;
+        miningStatus = "approaching " + mining;
+        host.getPathingBehavior().gotoGoal(new GoalGetToBlock(mining));
+    }
+
+    /** Vanilla targeted block break at (x, y, z) for clearing plot obstacles or excavating Backrooms rooms. */
+    void mineAt(int x, int y, int z) {
+        cancel();
+        BlockPos target = new BlockPos(x, y, z);
+        if (!level.isLoaded(target)) {
+            return;
+        }
+        var state = level.getBlockState(target);
+        if (state.isAir() || state.getDestroySpeed(level, target) < 0) {
+            return;
+        }
+        mining = target;
         miningTicks = 0;
         miningNoHitTicks = 0;
         miningStatus = "approaching " + mining;
@@ -488,10 +516,16 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 controller.resetBlockRemoving();
             }
             if (input.hasForcedInput() || lookUpdated) {
+                boolean treadWater = movement.sim().inWater() && (movement.sim().eyesInWater() || player.getAirSupply() < 180);
                 return new HeadlessMovement.Step(1, desiredLook.getYaw(), desiredLook.getPitch(),
                         key(Input.MOVE_FORWARD) - key(Input.MOVE_BACK),
                         key(Input.MOVE_LEFT) - key(Input.MOVE_RIGHT),
-                        down(Input.SPRINT), down(Input.JUMP), down(Input.SNEAK), "agent");
+                        down(Input.SPRINT), down(Input.JUMP) || treadWater, down(Input.SNEAK) && !treadWater, "agent");
+            }
+            if (movement.sim().inWater()) {
+                // Tread water when idle so headless bots never sink and drown between commands.
+                return new HeadlessMovement.Step(1, desiredLook.getYaw(), desiredLook.getPitch(),
+                        0, 0, false, true, false, "float");
             }
             return null;
         }
@@ -534,7 +568,14 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 restoredSentLook = true;
             }
             if (mining != null) tickMining();
-            else if (placing != null) tickPlaceCommand();
+            else if (placing != null) {
+                tickPlaceCommand();
+                // While approaching target via Baritone pathing (e.g. MovementPillar/MovementDownward), let pathing break/pillar!
+                if (placing != null && host.getPathingBehavior().isPathing()) {
+                    tickAttack();
+                    tickUse();
+                }
+            }
             else if (combat.active() || craft.active()) {
                 // Look is already on the player; do not left-click blocks during combat or container use.
             } else {
@@ -554,10 +595,14 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 look.restoreRawPose(desiredLook.getYaw(), desiredLook.getPitch());
             }
             holdSneakIfHanging(movement);
+            boolean lowAirInWater = movement.sim().inWater()
+                    && (player.getAirSupply() < 150 || (movement.sim().eyesInWater() && !down(Input.SNEAK)));
+            boolean jumpInput = down(Input.JUMP) || lowAirInWater;
+            boolean sneakInput = down(Input.SNEAK) && !(movement.sim().inWater() && player.getAirSupply() < 150);
             String why = placing != null ? "place" : craft.active() ? "craft" : combat.active() ? "combat" : "pathing";
             return new HeadlessMovement.Step(1, desiredLook.getYaw(), desiredLook.getPitch(),
                     key(Input.MOVE_FORWARD) - key(Input.MOVE_BACK), key(Input.MOVE_LEFT) - key(Input.MOVE_RIGHT),
-                    down(Input.SPRINT), down(Input.JUMP), down(Input.SNEAK), why);
+                    down(Input.SPRINT), jumpInput, sneakInput, why);
         } catch (RuntimeException e) {
             cancel();
             System.err.println("[HeadlessPathing] cancelled after executor error: " + e);
@@ -583,8 +628,31 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             pendingPlaceWant = null;
             return;
         }
+        // While MovementPillar is walking to block center (dist > 0.17), never overwrite its centering yaw.
+        if (isActiveMovementPillar() && down(Input.MOVE_FORWARD)) {
+            pendingPlaceLook = null;
+            pendingPlaceWant = null;
+            return;
+        }
         Set<BlockPos> want = intendedPlaces();
         releaseSentPlaceIfLayerAdvanced(want);
+        if (isActiveMovementPillar() && !want.isEmpty()) {
+            // While standing inside the pillar cell on the ground, MovementPillar already aims down and jumps;
+            // skip arming UseItemOn until the body clears the cell so we don't spam aabb-intersect holds.
+            boolean allIntersect = true;
+            AABB body = player.getBoundingBox();
+            for (BlockPos cell : want) {
+                if (!body.intersects(new AABB(cell))) {
+                    allIntersect = false;
+                    break;
+                }
+            }
+            if (allIntersect) {
+                pendingPlaceLook = null;
+                pendingPlaceWant = null;
+                return;
+            }
+        }
         if (pendingPlaceLook != null && pendingPlaceWant != null) {
             look.updateTarget(pendingPlaceLook, true);
             HitResult pendingHit = context.objectMouseOver();
@@ -716,23 +784,29 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             }
             if (!insideTarget) {
                 HitResult currentHit = context.objectMouseOver();
-                if (placesInto(currentHit, target) && currentHit instanceof BlockHitResult at && canSendPlace(at)) {
+                if (placesInto(currentHit, target) && currentHit instanceof BlockHitResult at) {
                     if (host.getPathingBehavior().isPathing()) {
                         host.getPathingBehavior().cancelEverything();
                         input.clearAllKeys();
                     }
-                    logPlaceGate("send UseItemOn", target);
-                    InteractionResult result = controller.processRightClickBlock(player, level, InteractionHand.MAIN_HAND, at);
-                    if (result != InteractionResult.SUCCESS) {
-                        controller.processRightClickBlock(player, level, InteractionHand.OFF_HAND, at);
+                    if (canSendPlace(at)) {
+                        logPlaceGate("send UseItemOn", target);
+                        InteractionResult result = controller.processRightClickBlock(player, level, InteractionHand.MAIN_HAND, at);
+                        if (result != InteractionResult.SUCCESS) {
+                            controller.processRightClickBlock(player, level, InteractionHand.OFF_HAND, at);
+                        }
+                        markSentPlace(target);
+                        placeAttempts++;
+                        placeStatus = "clicked " + target.toShortString();
+                    } else {
+                        // Already aimed on valid support face: hold steady for 1 tick until look packet lands on wire
+                        placeStatus = "waiting-look " + target.toShortString();
                     }
-                    markSentPlace(target);
-                    placeAttempts++;
-                    placeStatus = "clicked " + target.toShortString();
                     return;
                 }
                 Optional<Rotation> visibleAim = aimAtPlace(Set.of(target));
                 if (visibleAim.isPresent()) {
+                    placeOccludedTicks = 0;
                     if (host.getPathingBehavior().isPathing()) {
                         host.getPathingBehavior().cancelEverything();
                         input.clearAllKeys();
@@ -744,10 +818,25 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                     return;
                 }
             }
-            // Out of reach, inside target cell, or support face occluded -> walk closer via vanilla pathing
+            // Out of reach, inside target cell, or support face occluded behind a wall/floor -> walk adjacent via vanilla pathing
             if (!host.getPathingBehavior().isPathing() && !host.getPathingBehavior().planning()) {
-                BlockPos stand = insideTarget ? target.offset(2, 0, 0) : target;
-                host.getPathingBehavior().gotoGoal(new baritone.api.pathing.goals.GoalNear(stand, insideTarget ? 1 : 2));
+                if (++placeOccludedTicks > 35) {
+                    finishPlace("occluded " + target.toShortString());
+                    return;
+                }
+                if (insideTarget) {
+                    int dir = (placeWait / 20) % 4;
+                    BlockPos stand = switch (dir) {
+                        case 0 -> target.offset(2, 0, 0);
+                        case 1 -> target.offset(-2, 0, 0);
+                        case 2 -> target.offset(0, 0, 2);
+                        default -> target.offset(0, 0, -2);
+                    };
+                    host.getPathingBehavior().gotoGoal(new baritone.api.pathing.goals.GoalNear(stand, 1));
+                } else {
+                    // GoalGetToBlock walks directly adjacent to target (around walls, through doorways, up/down floors)
+                    host.getPathingBehavior().gotoGoal(new GoalGetToBlock(target));
+                }
             }
             placeStatus = "approaching " + target.toShortString();
             return;
@@ -885,7 +974,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
 
     // Ostinato: cells the path executor (or the operator place command) wants this click to fill.
     Set<BlockPos> intendedPlaces() {
-        if (placing != null) {
+        if (placing != null && !host.getPathingBehavior().isPathing()) {
             return Set.of(placing);
         }
         var exec = host.getPathingBehavior().getCurrent();
@@ -899,10 +988,28 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             var moves = path.getPath().movements();
             if (i >= 0 && i < moves.size()) {
                 var movement = (baritone.pathing.movement.Movement) moves.get(i);
+                // Never arm/aim toPlace while the movement is still PREPPING (breaking overhead/obstructing blocks),
+                // otherwise tickUse() overwrites the upward break look with a straight-down pillar look and deadlocks.
+                if (movement.currentStatus() != baritone.api.pathing.movement.MovementStatus.RUNNING
+                        || !movement.toBreak(host.bsi()).isEmpty()) {
+                    return Set.of();
+                }
                 return Set.copyOf(movement.toPlace(host.bsi()));
             }
         }
         return Set.of();
+    }
+
+    private boolean isActiveMovementPillar() {
+        var exec = host.getPathingBehavior().getCurrent();
+        if (exec instanceof PathExecutor path) {
+            int i = path.getPosition();
+            var moves = path.getPath().movements();
+            if (i >= 0 && i < moves.size()) {
+                return moves.get(i) instanceof baritone.pathing.movement.movements.MovementPillar;
+            }
+        }
+        return false;
     }
 
     /** True when this hit would place into one of the intended cells, not merely whatever the crosshair sees first. */
@@ -1109,6 +1216,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             }
         } else {
             tickAttack();
+            tickUse();
         }
     }
 
@@ -1164,6 +1272,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         player.setSwimming(sim.swimming);
         player.setShiftKeyDown(movement.shift());
         player.setPose(sim.swimming ? Pose.SWIMMING : movement.shift() ? Pose.CROUCHING : Pose.STANDING);
+        player.setAirSupply(bot.lastAirSupply());
     }
 
     @Override
@@ -1299,7 +1408,14 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 feet.minX, feet.minY, feet.minZ, feet.maxX, feet.maxY, feet.maxZ,
                 cell.minX, cell.minY, cell.minZ, cell.maxX, cell.maxY, cell.maxZ,
                 feet.intersects(cell), last, lookOnWire);
-        System.out.println("[HeadlessPlace] " + line);
+        boolean isHold = reason != null && reason.startsWith("hold");
+        long now = System.currentTimeMillis();
+        if (!isHold || now - lastHoldPlaceLogMs >= 5000L) {
+            if (isHold) {
+                lastHoldPlaceLogMs = now;
+            }
+            System.out.println("[HeadlessPlace] " + line);
+        }
         baritone.utils.PacketLog.note(line);
     }
 
