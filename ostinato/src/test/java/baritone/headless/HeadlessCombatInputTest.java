@@ -310,6 +310,35 @@ public class HeadlessCombatInputTest {
         assertEquals(r.me.inventoryMenu.containerId, closes.get(0).getContainerId());
     }
 
+    // Minecraft.setScreen releases every key and handleKeybinds runs only with no screen: a press on the tick the inventory
+    // opens never becomes a click. clickPending is what the fight checks before opening one.
+    @Test
+    public void aScreenOpenedOnTheTickOfAClickSwallowsIt() {
+        Rig r = new Rig(2.0);
+        r.me.getInventory().setItem(0, new ItemStack(Items.DIAMOND_SWORD));
+        r.tick();
+        List<Packet<?>> lost = r.tick(() -> {
+            r.input.pressAttack();
+            assertTrue("pressed, not yet handled", r.input.clickPending());
+            r.input.openInventory(r.me);
+        });
+        assertTrue(of(lost, ServerboundAttackPacket.class).isEmpty());
+        assertFalse("the press is gone with the tick", r.input.clickPending());
+        r.input.closeScreen();
+        List<Packet<?>> sent = r.tick(() -> {
+            r.input.pressAttack();
+            assertTrue(r.input.clickPending());
+        });
+        assertEquals(1, of(sent, ServerboundAttackPacket.class).size());
+        assertFalse(r.input.clickPending());
+        r.tick(() -> r.input.pressUse());
+        assertFalse("a use press is handled at the keybinds too", r.input.clickPending());
+        r.tick(() -> {
+            r.input.pressUse();
+            assertTrue(r.input.clickPending());
+        });
+    }
+
     // Player.attack -> causeExtraKnockback: a full-charge sprint hit scales the attacker's own velocity by (0.6, 1, 0.6) and
     // stops its sprint, on the client as well (it is the prediction). RemotePlayer.hurtClient is true, so a hit "lands".
     @Test

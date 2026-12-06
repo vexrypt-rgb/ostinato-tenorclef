@@ -34,6 +34,12 @@ public interface ICombatInput {
     /** Whether the use key is held. */
     boolean useHeld();
 
+    /**
+     * Whether an attack or use press of this tick has not been handled yet. Vanilla handles keybinds only with no screen
+     * open, and opening one releases every key, so a screen opened now would swallow that click.
+     */
+    boolean clickPending();
+
     /** The entity under the crosshair this tick, or null. */
     Entity crosshairEntity();
 

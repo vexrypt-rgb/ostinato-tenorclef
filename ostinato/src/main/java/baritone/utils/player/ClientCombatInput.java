@@ -52,6 +52,11 @@ public final class ClientCombatInput implements ICombatInput {
     }
 
     @Override
+    public boolean clickPending() {
+        return ControlInput.clickPending();
+    }
+
+    @Override
     public Entity crosshairEntity() {
         return mc.hitResult instanceof EntityHitResult er ? er.getEntity() : null;
     }

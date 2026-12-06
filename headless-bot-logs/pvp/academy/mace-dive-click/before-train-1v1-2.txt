@@ -1,0 +1,27 @@
+('air', 'mace', True, False) 4
+('air', 'netherite_axe', False, False) 6
+('air', 'netherite_axe', False, True) 23
+('air', 'netherite_sword', False, False) 8
+('air', 'netherite_sword', False, True) 982
+('air', 'netherite_sword', True, False) 1
+('air', 'netherite_sword', True, True) 2
+('dive', 'mace', False, False) 65
+('dive', 'mace', False, True) 95
+('dive', 'mace', True, False) 1712
+('dive', 'mace', True, True) 4
+('dive', 'netherite_axe', False, False) 414
+('dive', 'netherite_axe', False, True) 321
+('dive', 'netherite_axe', True, False) 5
+('dive', 'netherite_sword', False, True) 177
+('ground', 'netherite_axe', False, False) 95
+('ground', 'netherite_axe', False, True) 239
+('ground', 'netherite_axe', True, False) 2
+('ground', 'netherite_sword', False, False) 1
+('ground', 'netherite_sword', False, True) 478
+('ground', 'netherite_sword', True, False) 1
+('ground', 'netherite_sword', True, True) 2
+('fights/G1/fight-20261206-193653-G1-36-G10.log.gz', 107)
+('fights/G1/fight-20261206-193653-G1-36-G10.log.gz', 368)
+('fights/G1/fight-20261206-193653-G1-36-G10.log.gz', 414)
+('fights/G1/fight-20261206-193653-G1-36-G10.log.gz', 462)
+('fights/G1/fight-20261206-193653-G1-36-G10.log.gz', 508)
