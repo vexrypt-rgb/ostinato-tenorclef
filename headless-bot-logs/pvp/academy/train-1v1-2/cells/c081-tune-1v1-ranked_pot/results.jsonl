@@ -1,0 +1,3 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G3"],["G8"]],"result":"decided","winner":0,"eliminated":["G8"],"kits":["ranked:pot","ranked:pot"],"fightMs":171741,"endMs":1796587536179}
+{"match":2,"format":"1v1","pad":0,"sides":[["G3"],["G8"]],"result":"decided","winner":1,"eliminated":["G3"],"kits":["ranked:pot","ranked:pot"],"fightMs":180750,"endMs":1796587719679}
+{"match":3,"format":"1v1","pad":0,"sides":[["G8"],["G3"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:pot","ranked:pot"],"fightMs":240000,"endMs":1796587962429}
