@@ -27,6 +27,20 @@ unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric
 [Ostinato](https://github.com/vexrypt-rgb/Ostinato/releases) and
 [TenorClef](https://github.com/vexrypt-rgb/TenorClef/releases) repositories.
 
+## Combat academy: training loop (headless, in progress)
+
+- A training round tunes and records in the same fights: a `tune` stage with `"dataset": true, "shared": true`
+  tunes the run's own learner and records the fights for the AI.
+- A `train` cell trains the model on everything recorded so far.
+- The round's check has two parts:
+  - a `tune` stage with `"validate": true` plays the tuned values against the baseline;
+  - an `eval` stage with `"model": "@trained"` plays the model against the heuristic bot, one cell per kit.
+- Arena walls are now 64 high and two thick.
+- Headless bots now ease out of blocks the way the 26.3 client does.
+- The crystal and mace fixes are listed in `HEADLESS_PVP_PLAN.md` section 18. Some of them change shared combat code,
+  so they also apply to the client's `#pvp`.
+- Details: `ostinato/docs/combat-academy.md` ("Cell flags").
+
 ## What's new in Ostinato v1.31.0
 
 - **Fights tab** in the command center (`#center layout fights`, `--layout fights`). It is a read-only scoreboard

@@ -35,7 +35,7 @@ The rules for a match:
 - **Fight orders.** A duel gets `pvp <foe>`; every other format gets `pvp`, which fights every player in range.
 - **Positions.** The sides stand round the pad, each side abreast with 1.5 blocks between fighters. The radius grows
   with the team count and size so that neighbouring sides keep 3 blocks apart (`Format.spawnRadius`).
-- **Walls.** A format too wide for the walls is refused.
+- **Walls.** A format too wide for the walls is refused. The walls are barrier, 64 high (over any wind-charge hop and Wind Burst bounce) and two thick: a pearl into a wall leaves the thrower's box in the first layer, and a sprint away walks out through one block faster than vanilla's push-out (0.1 a tick) brings it back.
 - **Limits.** At most 32 players, 16 sides, and 8 fighters per side.
 
 ## Kits
@@ -69,7 +69,7 @@ so they take no `@armour`. `ranked` (or `ranked:*`) picks them all; `everything`
 | `ranked:pot` | Diamond Sword Sharpness 5, Bow Power 5 Punch 2, diamond armour Protection 4 Unbreaking 3, 24 splash Instant Health II, 3 each of Strength II, Speed II and Regeneration I (90 s), 20 steak | 64 arrows in the offhand (the list gives the bow none) |
 | `ranked:nethpot` | Netherite Sword Sharpness V Fire Aspect II, netherite armour Protection IV Unbreaking III Mending, 3 totems, 2 stacks XP bottles, 64 golden apples, 15 splash Instant Health II, 6 splash Strength II, 6 splash Speed II, 3 splash Fire Resistance | none |
 | `ranked:smp` | Netherite Axe Sharpness 5 Unbreaking 3, two Netherite Swords Sharpness 5 Fire Aspect 2 Unbreaking 3 (one with Knockback 1), Shield Unbreaking 3 Mending, netherite armour Protection 4 Unbreaking 3 Mending (boots Feather Falling 4), 2 stacks golden apples, 2 stacks XP bottles, 3 stacks ender pearls, 1 totem, 11 each of Strength II and Speed II, 3 Fire Resistance | none: with the shield in the offhand it fills all 36 slots |
-| `ranked:mace` | Mace Density 4 Wind Burst 2, Mace Breach 3, Sword and Axe Sharpness 5, Shield, armour Protection 4 Unbreaking 3 Mending, 2 stacks golden apples, 3 stacks pearls, 2 stacks wind charges, 32 XP bottles, 10 each of splash Strength II and Speed II, 2 totems, 1 Leaping potion | no elytra (the walls are 4 high); netherite where the list names no material |
+| `ranked:mace` | Mace Density 4 Wind Burst 2, Mace Breach 3, Sword and Axe Sharpness 5, Shield, armour Protection 4 Unbreaking 3 Mending, 2 stacks golden apples, 3 stacks pearls, 2 stacks wind charges, 32 XP bottles, 10 each of splash Strength II and Speed II, 2 totems, 1 Leaping potion | no elytra (no flight in these arenas); netherite where the list names no material |
 | `ranked:crystal.lt`, `ranked:crystal.ht` | Crystal is a set of rules, not a kit; these follow them: end crystals, obsidian, 64 respawn anchors, glowstone, ender chests, XP bottles, pearls, golden apples, 14 (LT) or 8 (HT) totems, netherite armour with one Blast Protection piece | the sword and the pickaxe are this catalogue's choice |
 
 The tier list's Axe, Sword and UHC kits could not be fetched (the site's response was cut off), so `axe`, `sword` and
@@ -86,7 +86,7 @@ Patterns that pick several kits:
 | `everything` | every family, tier and armour: 624 kits |
 | `a, b, c` | the union of the parts |
 
-Elytra kits are left out because the barrier walls are only 4 blocks high. `KitCatalogueTest` parses every item of all
+Elytra kits are left out: the arenas are not built for flight. `KitCatalogueTest` parses every item of all
 624 kits with the game's own `ItemParser` and checks every slot name with `SlotRanges`.
 
 ## Modes
@@ -99,6 +99,18 @@ Elytra kits are left out because the barrier walls are only 4 blocks high. `KitC
 | `train` | `python3 tools/train/train_gate.py --data <dataset root> --tag <run> --out <cell>/gate.bin <args>` | The model file and `train.log`. |
 | `eval` | One random side of every match fights with the model (a file, or `@trained`: this run's last trained model); the other sides use the heuristic alone. | The model side's win rate with a 95% interval against its fair share (1/number of sides), and the lift (rate ÷ fair share). |
 | `tune` | Duels only. The fleet's FleetSpsa learner tunes into the cell's own `tune/` directory. | The learner's report. |
+
+### Cell flags
+
+| Flag | Modes | Does |
+|---|---|---|
+| `"dataset": true` | `fight`, `tune`, `eval` | Also records every fight as training data, tagged `<run>/<cell>`, as a `dataset` cell does. A tune cell with it trains the AI and tunes the heuristic on the same fights. |
+| `"shared": true` | `tune` | Tunes the run's own learner (`<run>/tune/`, kept as `autotune.txt` and loaded again when the run resumes) instead of a fresh one per cell, so tune cells in later rounds go on from where earlier ones stopped. Learners are kept per fight context, so each kit is tuned on its own. |
+| `"validate": true` | `tune` | Copies the run's learner (implies `shared`), and plays its trusted values against the baselines head to head instead of exploring. The report's "validation" line gives the trusted side's wins and losses. It can't be combined with `dataset`. The cell id starts `validate-`. |
+
+A training loop is then a repeated round: a `tune` stage with `"dataset": true, "shared": true`, a `train` cell, and a
+check of a `tune` stage with `"validate": true` (tuned against the baseline) and an `eval` stage with `"model":
+"@trained"` (the model against the heuristic), one cell per kit.
 
 ### Several cells at once
 

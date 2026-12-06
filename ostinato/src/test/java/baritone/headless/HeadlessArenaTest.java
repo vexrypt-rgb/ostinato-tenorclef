@@ -201,11 +201,14 @@ public class HeadlessArenaTest {
                 1500, 120_000, HeadlessArena.Config.defaultKit(), null, 0, 16);
         HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
         a.step(0);
-        assertEquals(List.of("forceload add 984 984 1016 1016"), admin.ran);
+        assertEquals(List.of("forceload add 983 983 1017 1017"), admin.ran);
         assertEquals("no match until the walls stand", 0, a.statusJson().get("started").getAsInt());
         a.step(250);
-        assertTrue(admin.ran.contains("fill 984 -60 984 1016 -57 984 barrier"));
-        assertTrue(admin.ran.contains("fill 1016 -60 984 1016 -57 1016 barrier"));
+        // 64 high: over any wind-charge hop; two thick, inner face 16 out: a pearl into it cannot be walked out the far side
+        assertTrue(admin.ran.contains("fill 983 -60 983 1017 3 984 barrier"));
+        assertTrue(admin.ran.contains("fill 983 -60 1016 1017 3 1017 barrier"));
+        assertTrue(admin.ran.contains("fill 983 -60 983 984 3 1017 barrier"));
+        assertTrue(admin.ran.contains("fill 1016 -60 983 1017 3 1017 barrier"));
         assertEquals(1, a.statusJson().get("started").getAsInt());
         int before = admin.ran.size();
         s.get(0).deaths++;
@@ -213,7 +216,7 @@ public class HeadlessArenaTest {
         a.step(2000);
         assertTrue("built once", admin.ran.subList(before, admin.ran.size()).stream().noneMatch(x -> x.startsWith("fill")));
         a.stop(true, 2250);
-        assertEquals("the force-loads go when the arena stops", List.of("forceload remove 984 984 1016 1016"), a.releaseCommands());
+        assertEquals("the force-loads go when the arena stops", List.of("forceload remove 983 983 1017 1017"), a.releaseCommands());
         assertTrue(a.releaseCommands().isEmpty());
     }
 

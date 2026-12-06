@@ -927,3 +927,36 @@ Added afterwards:
   - The same 30-match mixed plan (1v1 to 4v4v5) took 270.0 s one at a time, 199.5 s side by side in plan order, and
     142.5 s side by side with the largest formats first.
 
+- **Crystal and mace fixes (crystal-mace-fix-1 and -2, 1v1, 6 matches per kit, 300 s timeout, Easy).**
+  - Headless mirror, which brings the bots closer to the 26.3 client:
+    - A held attack key keeps digging the block under the crosshair (`continueAttack`, with the 5-tick delay after a
+      break).
+    - The server's difficulty packet reaches the bot's level.
+    - `LocalPlayer.moveTowardsClosestSpace` now runs before travel. In fix-1 one fighter (G8-2-G9) pearled into the
+      pad's barrier wall and walked out the far side; its foe held the attack key on the barrier until the timeout.
+      Barrier suffocates in 26.3 (`#causes_suffocation` is `#blocks_motion`).
+  - Shared combat code, which also changes the client #pvp path:
+    - The crystal and anchor forecast follows vanilla's order: difficulty, then armour, then Resistance, then
+      Protection and Blast Protection. It had read Normal and stopped after armour: 36.4 forecast where 2.5 lands.
+    - Crystal, anchor and obsidian placements need a clickable face (`clickPoint`).
+    - Crystal play backs off a foe closer than 1.8.
+    - Off the dive, the mace play leaves the sword-or-axe choice to melee, and a shield block keeps a mace, sword or
+      axe in hand. Both had re-picked a weapon every tick.
+    - A walled-off fighter digs only blocks it can break: barrier and bedrock report a hardness of -1, which passed
+      the old `< 10` test.
+  - Arena: walls are 64 high and two thick, because a sprint away beats the push-out through a single block.
+  - Results:
+
+    | Run | Mace decided | Mace dealt per fighter | Mace `dig` ticks | Crystal dealt per fighter |
+    |---|---|---|---|---|
+    | crystal-mace-fix-1 | 0/6 | 103.9 | 18.6% | 190.2 |
+    | crystal-mace-fix-2 | 2/6 (242.3 s) | 124.6 | 0% | 195.3 |
+
+  - Crystal is still 0/12. On Easy a blast loses half its damage before armour (about 2.5 per blast through
+    Protection IV netherite), while a sword hit is not scaled by difficulty, and 8-14 totems with 64 golden apples
+    outlast 300 s. Crystal cells are judged on damage and on the tuner's margin, not on wins.
+- **Training flags.**
+  - A `tune` cell with `"dataset": true` records the fights it tunes on.
+  - `"shared": true` tunes the run's own learner, saved in `<run>/tune/autotune.txt` and resumed from there.
+  - `"validate": true` plays a copy of that learner's trusted values against the baselines. It waits for every
+    shared tune cell before it.

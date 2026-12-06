@@ -205,7 +205,7 @@ public class CombatAcademyTest {
         assertTrue(cell.getAsJsonObject("kits").getAsJsonObject("axe.netherite@diamond").get("ok").getAsBoolean());
         assertTrue("the kit was handed out", server.ran.contains("item replace entity A1 hotbar.0 with netherite_axe"));
         assertTrue("the pad is reset before a match", server.ran.stream().anyMatch(c -> c.startsWith("fill 985 -63 985 1015 -61 1015 grass_block")));
-        assertTrue("the force-loads are released after the cell", server.ran.contains("forceload remove 984 984 1016 1016"));
+        assertTrue("the force-loads are released after the cell", server.ran.contains("forceload remove 983 983 1017 1017"));
         Path run = dir.resolve("run1");
         assertEquals(3, Files.readAllLines(run.resolve("cells").resolve(cells.get(0).id()).resolve("results.jsonl")).size());
         assertEquals(1, Files.readAllLines(run.resolve("matrix.jsonl")).size());
@@ -361,6 +361,91 @@ public class CombatAcademyTest {
         assertTrue(Files.isDirectory(dir.resolve("run1").resolve("cells").resolve(cells.get(0).id()).resolve("tune")));
     }
 
+    /**
+     * Training and tuning at once: a shared tune cell records its fights as training data and tunes the run's one
+     * learner (saved to {@code <run>/tune/}); a validate cell fights a copy of it against the baselines, so the run's
+     * learner never stops tuning; a later start of the run picks the learner up where it was left.
+     */
+    @Test
+    public void aSharedTuneCellRecordsAndTunesTheRunLearnerWhichAValidationCopies() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 2);
+        Path dir = tmp.getRoot().toPath();
+        String plan = """
+                {"stages":[{"mode":"tune","format":"1v1","kits":"sword","matches":2,"dataset":true,"shared":true},
+                           {"mode":"tune","format":"1v1","kits":"sword","matches":2,"validate":true}]}""";
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString(plan).getAsJsonObject());
+        assertTrue(cells.get(0).record() && cells.get(0).shared() && !cells.get(0).validate());
+        assertTrue(cells.get(1).validate() && !cells.get(1).record());
+        CombatAcademy a = new CombatAcademy(settings(dir, false), cells, server, fleet, null, p -> null, 0);
+        a.step(0);
+        Object shared = fleet.seats.get(0).learner;
+        assertTrue(shared instanceof baritone.process.FleetSpsa);
+        assertEquals(shared, fleet.seats.get(1).learner);
+        long now = 250;
+        while (a.statusJson().get("cellIndex").getAsInt() == 0) {
+            a.step(now);
+            now += 250;
+            referee(a, fleet, m -> 0);
+        }
+        for (Seat s : fleet.seats) assertEquals(s.name, List.of("run1/" + cells.get(0).id(), "null"), s.tags);
+        Path saved = dir.resolve("run1").resolve("tune").resolve("autotune.txt");
+        assertTrue("the run's learner is saved under the run", Files.isRegularFile(saved));
+        a.step(now);
+        Object copy = fleet.seats.get(0).learner;
+        assertTrue(copy instanceof baritone.process.FleetSpsa && copy != shared);
+        assertTrue(((baritone.process.FleetSpsa) copy).validating());
+        assertFalse("the run's learner keeps tuning", ((baritone.process.FleetSpsa) shared).validating());
+        assertEquals(((baritone.process.FleetSpsa) shared).lines(), ((baritone.process.FleetSpsa) copy).lines());
+        run(a, fleet, now, 600_000, m -> 0);
+        assertEquals("a validation records nothing", 2, fleet.seats.get(0).tags.size());
+
+        // the same run started again: its learner is read back from <run>/tune/
+        Fleet again = new Fleet(new Server(), 2);
+        CombatAcademy b = new CombatAcademy(settings(dir, false), CombatAcademy.plan(JsonParser.parseString(plan).getAsJsonObject()),
+                again.server, again, null, p -> null, 0);
+        b.step(0);
+        assertEquals(Files.readAllLines(saved), ((baritone.process.FleetSpsa) again.seats.get(0).learner).lines());
+        b.stop(true, 0);
+
+        assertThrows(IllegalArgumentException.class, () -> CombatAcademy.plan(JsonParser.parseString(
+                "{\"mode\":\"fight\",\"kits\":\"sword\",\"shared\":true}").getAsJsonObject()));
+        assertThrows(IllegalArgumentException.class, () -> CombatAcademy.plan(JsonParser.parseString(
+                "{\"mode\":\"tune\",\"kits\":\"sword\",\"validate\":true,\"dataset\":true}").getAsJsonObject()));
+    }
+
+    /** Side by side, a validation waits for the shared tune cells before it; other cells do not. */
+    @Test
+    public void aValidationWaitsForTheTuningItCopies() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 8);
+        Path dir = tmp.getRoot().toPath();
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString("""
+                {"stages":[{"mode":"tune","format":"1v1","kits":"sword","matches":2,"dataset":true,"shared":true},
+                           {"mode":"tune","format":"1v1","kits":"sword","matches":2,"validate":true},
+                           {"mode":"fight","format":"1v1","kits":"axe","matches":2}]}""").getAsJsonObject());
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, null, p -> null, 0);
+        a.step(0);
+        JsonArray cs = a.statusJson().getAsJsonArray("cells");
+        assertEquals("running", cs.get(0).getAsJsonObject().get("state").getAsString());
+        assertEquals("the validation waits", "pending", cs.get(1).getAsJsonObject().get("state").getAsString());
+        assertEquals("the plain fight does not", "running", cs.get(2).getAsJsonObject().get("state").getAsString());
+        long now = 250;
+        boolean sawValidation = false;
+        while (!a.done() && now < 600_000) {
+            a.step(now);
+            now += 250;
+            referee(a, fleet, m -> 0);
+            JsonArray c = a.statusJson().getAsJsonArray("cells");
+            if (!c.get(1).getAsJsonObject().get("state").getAsString().equals("pending")) {
+                sawValidation = true;
+                assertEquals("done", c.get(0).getAsJsonObject().get("state").getAsString());
+            }
+        }
+        assertTrue(sawValidation);
+        assertTrue(a.done());
+    }
+
     private CombatAcademy.Settings concurrent(Path dir, int cells) {
         return new CombatAcademy.Settings(dir.resolve("run1"), "run1", 1000, -60, 1000, 128, 16, 3.0, 1500, 4, 0, false,
                 "grass_block", dir.resolve("fights"), cells);
@@ -402,7 +487,7 @@ public class CombatAcademyTest {
         assertEquals(Set.of(0, 1, 2), lanes);
         assertEquals("1v1, 2v3 and 4v4v5: 2 + 5 + 13 bots", 20, bots);
         for (int z : new int[]{1000, 1128, 1256}) {
-            assertTrue("a pad row at z " + z, server.ran.stream().anyMatch(c -> c.startsWith("forceload add 984 " + (z - 16) + " ")));
+            assertTrue("a pad row at z " + z, server.ran.stream().anyMatch(c -> c.startsWith("forceload add 983 " + (z - 17) + " ")));
         }
         long now = 250;
         while (!a.done() && now < 600_000) {

@@ -107,7 +107,19 @@ public final class CombatAcademy {
 
     /** One cell of the plan. {@code kits}: one kit (every side the same) or one per side of a matchup. */
     public record Cell(int index, String id, Mode mode, HeadlessArena.Format format, List<KitCatalogue.Kit> kits, int matches,
-                       int pads, long timeoutMs, long budgetMs, String model, List<String> trainArgs) {
+                       int pads, long timeoutMs, long budgetMs, String model, List<String> trainArgs, boolean record,
+                       boolean shared, boolean validate) {
+        /**
+         * {@code record}: a fight, tune or eval cell's fights are also written as training data (tagged as a dataset
+         * cell's); {@code shared}: a tune cell tunes the run's one learner ({@code <run>/tune/}), which carries on from
+         * cell to cell and from a restart; {@code validate}: a tune cell puts a copy of what the run's learner trusts so
+         * far to fresh fights against the baselines, and moves nothing.
+         */
+        public Cell(int index, String id, Mode mode, HeadlessArena.Format format, List<KitCatalogue.Kit> kits, int matches,
+                    int pads, long timeoutMs, long budgetMs, String model, List<String> trainArgs) {
+            this(index, id, mode, format, kits, matches, pads, timeoutMs, budgetMs, model, trainArgs, false, false, false);
+        }
+
         public String kitLabel() {
             if (kits.isEmpty()) return "-";
             if (mode == Mode.KITCHECK) return kits.size() + " kits";
@@ -210,7 +222,8 @@ public final class CombatAcademy {
      * The cells of a plan: {@code "stages": [{...}, ...]} or one stage at the top level. A stage: {@code mode},
      * {@code formats} (or {@code format}), {@code kits} (a pattern or a list of them, see {@link KitCatalogue#expand}),
      * {@code matchups} ({@code [["sword","axe"], ...]}), {@code matches}, {@code pads}, {@code timeoutMs},
-     * {@code budgetMs}, {@code model} (eval: a file or {@code @trained}), {@code args} (train: trainer arguments).
+     * {@code budgetMs}, {@code model} (eval: a file or {@code @trained}), {@code args} (train: trainer arguments),
+     * {@code dataset} (fight, tune, eval: record the fights too), {@code shared} and {@code validate} (tune: see {@link Cell}).
      */
     public static List<Cell> plan(JsonObject req) {
         List<JsonObject> stages = new ArrayList<>();
@@ -225,6 +238,14 @@ public final class CombatAcademy {
             String model = str(st, "model", null);
             List<String> args = new ArrayList<>();
             if (st.has("args")) for (JsonElement e : st.getAsJsonArray("args")) args.add(e.getAsString());
+            boolean record = st.has("dataset") && st.get("dataset").getAsBoolean();
+            boolean validate = st.has("validate") && st.get("validate").getAsBoolean();
+            boolean shared = validate || st.has("shared") && st.get("shared").getAsBoolean();
+            if ((validate || st.has("shared")) && mode != Mode.TUNE) throw new IllegalArgumentException("shared and validate are for tune cells");
+            if (record && mode != Mode.FIGHT && mode != Mode.TUNE && mode != Mode.EVAL) {
+                throw new IllegalArgumentException("dataset: true is for fight, tune and eval cells");
+            }
+            if (validate && record) throw new IllegalArgumentException("a validation's fights are the baselines' too: not training data");
             if (mode == Mode.TRAIN) {
                 cells.add(new Cell(cells.size(), id(cells.size(), mode, null, "gate"), mode, HeadlessArena.Format.parse("1v1"),
                         List.of(), 0, 0, 0, budgetMs, null, args));
@@ -267,14 +288,14 @@ public final class CombatAcademy {
                 HeadlessArena.Format f = HeadlessArena.Format.parse(fs);
                 if (mode == Mode.TUNE && !f.duel()) throw new IllegalArgumentException("tune cells are duels (1v1), not " + f.name());
                 for (KitCatalogue.Kit k : kits) {
-                    cells.add(new Cell(cells.size(), id(cells.size(), mode, f, k.name()), mode, f, List.of(k), matches, pads,
-                            timeoutMs, budgetMs, model, List.of()));
+                    cells.add(new Cell(cells.size(), id(cells.size(), mode, f, (validate ? "validate-" : "") + k.name()), mode, f, List.of(k),
+                            matches, pads, timeoutMs, budgetMs, model, List.of(), record, shared, validate));
                 }
                 for (List<KitCatalogue.Kit> m : matchups) {
                     List<String> names = new ArrayList<>();
                     for (KitCatalogue.Kit k : m) names.add(k.name());
-                    cells.add(new Cell(cells.size(), id(cells.size(), mode, f, String.join("-vs-", names)), mode, f, m, matches,
-                            pads, timeoutMs, budgetMs, model, List.of()));
+                    cells.add(new Cell(cells.size(), id(cells.size(), mode, f, (validate ? "validate-" : "") + String.join("-vs-", names)), mode, f, m,
+                            matches, pads, timeoutMs, budgetMs, model, List.of(), record, shared, validate));
                 }
             }
         }
@@ -377,7 +398,11 @@ public final class CombatAcademy {
         seat(nowMs);
     }
 
-    /** A train cell waits for every cell before it; an eval of this run's trained model waits for every train cell before it. */
+    /**
+     * A train cell waits for every cell before it; an eval of this run's trained model waits for every train cell before
+     * it; a validation waits for every shared tune cell before it, so it copies the learner those cells left, not one
+     * half way through a round.
+     */
     private boolean mayStart(int i) {
         Cell c = runs.get(i).cell;
         for (int j = 0; j < i; j++) {
@@ -385,6 +410,7 @@ public final class CombatAcademy {
             if (e.terminal()) continue;
             if (c.mode() == Mode.TRAIN) return false;
             if (c.mode() == Mode.EVAL && "@trained".equals(c.model()) && e.cell.mode() == Mode.TRAIN) return false;
+            if (c.validate() && e.cell.mode() == Mode.TUNE && e.cell.shared() && !e.cell.validate()) return false;
         }
         return true;
     }
@@ -552,12 +578,22 @@ public final class CombatAcademy {
                 return;
             }
         }
-        if (r.cell.mode() == Mode.DATASET) {
+        if (r.cell.mode() == Mode.DATASET || r.cell.record()) {
             for (ArenaSeat s : r.seats()) s.dataset(tag);
         }
         if (r.cell.mode() == Mode.TUNE) {
-            r.learner = new baritone.process.FleetSpsa(r.dir().resolve("tune"), r.cell.index() * 7919L + 1, 16, 0.16,
-                    line -> System.out.println("[CombatAcademy " + r.cell.id() + "] " + line));
+            if (r.cell.validate()) {
+                // a copy, so the run's learner keeps tuning in the cells beside this one (validation is learner-wide)
+                r.learner = new baritone.process.FleetSpsa(r.dir().resolve("tune"), r.cell.index() * 7919L + 1, 16, 0.16,
+                        line -> System.out.println("[CombatAcademy " + r.cell.id() + "] " + line));
+                r.learner.load(sharedLearner().lines());
+                r.learner.validate(true);
+            } else if (r.cell.shared()) {
+                r.learner = sharedLearner();
+            } else {
+                r.learner = new baritone.process.FleetSpsa(r.dir().resolve("tune"), r.cell.index() * 7919L + 1, 16, 0.16,
+                        line -> System.out.println("[CombatAcademy " + r.cell.id() + "] " + line));
+            }
             for (ArenaSeat s : r.seats()) s.tuning(r.learner);
             arena.setTuning(r.learner);
         }
@@ -566,6 +602,28 @@ public final class CombatAcademy {
         r.state = State.RUNNING;
         r.startMs = nowMs; // the cell's budget counts from its first match, not from the wait
         arena.step(nowMs);
+    }
+
+    private baritone.process.FleetSpsa shared;
+
+    /**
+     * The run's one learner, at {@code <run>/tune/}: made on first use, from what an earlier start of this run left there
+     * if anything, so a long run that is stopped and started again tunes on from where it was.
+     */
+    private baritone.process.FleetSpsa sharedLearner() {
+        if (shared == null) {
+            Path dir = settings.runDir().resolve("tune");
+            shared = new baritone.process.FleetSpsa(dir, 104_729L, 16, 0.16, line -> System.out.println("[CombatAcademy tune] " + line));
+            Path file = dir.resolve("autotune.txt");
+            if (Files.isRegularFile(file)) {
+                try {
+                    shared.load(Files.readAllLines(file, StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    System.out.println("[CombatAcademy tune] could not read " + file + ": " + e);
+                }
+            }
+        }
+        return shared;
     }
 
     private void fail(Run r, long nowMs, String why) {
@@ -581,7 +639,7 @@ public final class CombatAcademy {
             List<String> release = r.arena.releaseCommands();
             if (!release.isEmpty()) admin.run(release);
         }
-        if (r.cell.mode() == Mode.DATASET) for (ArenaSeat s : r.seats()) s.dataset(null);
+        if (r.cell.mode() == Mode.DATASET || r.cell.record()) for (ArenaSeat s : r.seats()) s.dataset(null);
         if (r.learner != null) {
             for (ArenaSeat s : r.seats()) s.tuning(null);
             r.learner.save();
@@ -670,6 +728,9 @@ public final class CombatAcademy {
         o.addProperty("players", r.cell.format().players());
         o.addProperty("kit", r.cell.kitLabel());
         o.addProperty("target", r.cell.matches());
+        if (r.cell.record()) o.addProperty("dataset", true);
+        if (r.cell.shared()) o.addProperty("shared", true);
+        if (r.cell.validate()) o.addProperty("validate", true);
         o.addProperty("state", r.state.name().toLowerCase(Locale.ROOT));
         if (r.error != null) o.addProperty("error", r.error);
         if (r.startMs >= 0 && r.endMs >= 0) o.addProperty("durationMs", r.endMs - r.startMs);

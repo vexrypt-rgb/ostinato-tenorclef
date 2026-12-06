@@ -277,7 +277,7 @@ public final class HeadlessArena {
         this.walled = new boolean[onPad.length];
         this.forceloaded = new boolean[onPad.length];
         if (config.wallRadius() <= 0) java.util.Arrays.fill(walled, true);
-        else if (config.wallRadius() * 2 + 2 > config.padSpacing()) throw new IllegalArgumentException("walls wider than the pad spacing");
+        else if ((config.wallRadius() + WALL_THICKNESS) * 2 > config.padSpacing()) throw new IllegalArgumentException("walls wider than the pad spacing");
         if (config.wallRadius() > 0 && config.format().spawnRadius(config.radius()) > config.wallRadius() - 2) {
             throw new IllegalArgumentException(config.format().name() + " stands " + config.format().spawnRadius(config.radius())
                     + " blocks out: walls of radius " + config.wallRadius() + " are too close");
@@ -342,8 +342,8 @@ public final class HeadlessArena {
         for (int pad = 0; pad < forceloaded.length; pad++) {
             if (!forceloaded[pad]) continue;
             double[] c = padCentre(pad);
-            int cx = (int) Math.floor(c[0]), cz = (int) Math.floor(c[2]), r = config.wallRadius();
-            out.add(String.format(Locale.ROOT, "forceload remove %d %d %d %d", cx - r, cz - r, cx + r, cz + r));
+            int cx = (int) Math.floor(c[0]), cz = (int) Math.floor(c[2]), o = config.wallRadius() + WALL_THICKNESS - 1;
+            out.add(String.format(Locale.ROOT, "forceload remove %d %d %d %d", cx - o, cz - o, cx + o, cz + o));
             forceloaded[pad] = false;
             walled[pad] = false; // re-checked (and the chunks loaded again) if this arena starts more matches
         }
@@ -406,25 +406,38 @@ public final class HeadlessArena {
     }
 
     /**
-     * Ostinato: a ring of barrier blocks {@link Config#wallRadius} out from the pad centre, 4 high: a fight stays on its
-     * pad. Without it a fighter that fled at low health (the process's own choice) ran 600 blocks across the other pads
+     * Ostinato: a ring of barrier blocks {@link Config#wallRadius} out from the pad centre, {@link #WALL_HEIGHT} high: a
+     * fight stays on its pad. Four high kept walkers in but not a mace: a wind-charge hop (and Wind Burst after a smash)
+     * goes 7 to 20 blocks up, and ranked-kits-2's mace bots came down outside the ring, in craters the pad reset never
+     * touches, one of them for 72 s. Without it a fighter that fled at low health (the process's own choice) ran 600 blocks across the other pads
      * with its chaser at the same speed, until the 120 s timeout (tp50: 6 of 959 matches). The pad's chunks are
      * force-loaded first (fill needs them loaded) and stay so while the arena runs; a fill the server refuses is retried
      * on the next step and the pad waits.
      */
+    static final int WALL_HEIGHT = 64;
+    /**
+     * Two blocks thick, the inner face at the wall radius. A pearl that hits the wall puts its thrower's box up to 0.3
+     * into it, and vanilla collision ignores a block the box already overlaps. LocalPlayer.moveTowardsClosestSpace eases
+     * a client back in at 0.1 a tick ({@link HeadlessMovement#pushOutOfBlocks}), but a sprint away from the fight
+     * (0.127) beats it and walks out through one block; the second layer starts beyond the box, so it collides.
+     */
+    static final int WALL_THICKNESS = 2;
+
     private boolean buildWalls(int pad) {
         double[] c = padCentre(pad);
-        int cx = (int) Math.floor(c[0]), cz = (int) Math.floor(c[2]), r = config.wallRadius(), y = config.originY(), top = y + 3;
+        int cx = (int) Math.floor(c[0]), cz = (int) Math.floor(c[2]), r = config.wallRadius(), y = config.originY(), top = y + WALL_HEIGHT - 1;
         if (!forceloaded[pad]) {
-            admin.run(List.of(String.format(Locale.ROOT, "forceload add %d %d %d %d", cx - r, cz - r, cx + r, cz + r)));
+            int o = r + WALL_THICKNESS - 1;
+            admin.run(List.of(String.format(Locale.ROOT, "forceload add %d %d %d %d", cx - o, cz - o, cx + o, cz + o)));
             forceloaded[pad] = true;
             return false; // the chunks load over the next ticks
         }
+        int o = r + WALL_THICKNESS - 1; // the outer face; the inner face stays r out
         List<String> fills = List.of(
-                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - r, y, cz - r, cx + r, top, cz - r),
-                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - r, y, cz + r, cx + r, top, cz + r),
-                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - r, y, cz - r, cx - r, top, cz + r),
-                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx + r, y, cz - r, cx + r, top, cz + r));
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - o, y, cz - o, cx + o, top, cz - r),
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - o, y, cz + r, cx + o, top, cz + o),
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx - o, y, cz - o, cx - r, top, cz + o),
+                String.format(Locale.ROOT, "fill %d %d %d %d %d %d barrier", cx + r, y, cz - o, cx + o, top, cz + o));
         for (String reply : admin.run(fills)) {
             String low = reply == null ? "" : reply.toLowerCase(Locale.ROOT);
             if (!(low.contains("filled") || low.contains("no blocks were filled") || low.equals("ok"))) {
