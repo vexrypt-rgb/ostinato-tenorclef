@@ -81,7 +81,10 @@ final class CombatMelee {
         // A blockhitter's shield goes up with its swing, flag or no flag; the window is learned from bounced hits.
         if (duel && shield.hiddenShield(me, target)) tgShield = true;
         this.axeTime = tgShield && inReach && me.tickCount - shield.lastAxeTick > 8 && inv.best(me, AXES) >= 0;
-        if (!hands.select(me, axeTime ? inv.best(me, AXES) : inv.weapon(me))) return hands.decide("swap");
+        // no sword, axe, spear or mace anywhere (fists, a bow, a thrown trident): fight with what is in hand. Selecting
+        // slot -1 never succeeds, so this was "swap" every tick and the bot stood still for the whole fight.
+        int weapon = axeTime ? inv.best(me, AXES) : inv.weapon(me);
+        if (weapon >= 0 && !hands.select(me, weapon)) return hands.decide("swap");
         hands.look(swing.swingPoint(me, target, targeting.velocity(target)));
 
         this.targetReady = me.tickCount - shield.targetSwingTick >= 10; // its sword is charged: whoever swings first wins the exchange

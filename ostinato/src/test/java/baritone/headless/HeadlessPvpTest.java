@@ -158,6 +158,25 @@ public class HeadlessPvpTest {
     }
 
     /**
+     * A fighter with no sword, axe, spear or mace (fists, a bow, a thrown trident) still fights with what it holds. The
+     * academy's curriculum-1 saw bare, bow, crossbow and trident 1v1s time out 0 of 4: every tick decided "swap" to a
+     * weapon slot that did not exist, and the bots stood 6 blocks apart for 90 s.
+     */
+    @Test
+    public void aFighterWithNoMeleeWeaponStillFights() {
+        for (net.minecraft.world.item.Item held : new net.minecraft.world.item.Item[]{Items.AIR, Items.BOW}) {
+            Fight f = new Fight(2.2);
+            f.me.getInventory().setItem(0, new ItemStack(held));
+            f.pvp("Foe");
+            f.tick(100);
+            assertNull(f.driver.pvpError(), f.driver.pvpError());
+            int hits = 0;
+            for (Packet<?> p : f.transport.sent) if (p instanceof ServerboundAttackPacket a && a.entityId() == 7) hits++;
+            assertTrue("holding " + held + ": it hit the foe (" + hits + " attacks)", hits > 0);
+        }
+    }
+
+    /**
      * Team formats: a player on our scoreboard team is never a target, however near. "Foe" (2.2 blocks) joins our team;
      * "Enemy" (3.4 blocks, not on it) is the one attacked.
      */

@@ -41,6 +41,9 @@ public class HeadlessCombatTest {
         assertTrue(HeadlessCombat.weaponScore(new ItemStack(Items.IRON_SWORD))
                 > HeadlessCombat.weaponScore(new ItemStack(Items.IRON_AXE)));
         assertEquals(0.0, HeadlessCombat.weaponScore(ItemStack.EMPTY), 0.0);
+        // copper (26.x) is a weapon too: between iron and stone
+        assertTrue(HeadlessCombat.weaponScore(new ItemStack(Items.COPPER_SWORD)) > HeadlessCombat.weaponScore(new ItemStack(Items.STONE_SWORD)));
+        assertTrue(HeadlessCombat.weaponScore(new ItemStack(Items.COPPER_AXE)) > HeadlessCombat.weaponScore(new ItemStack(Items.GOLDEN_SWORD)));
         assertTrue(HeadlessCombat.isFood(new ItemStack(Items.COOKED_BEEF)));
         assertFalse(HeadlessCombat.isFood(new ItemStack(Items.DIAMOND_SWORD)));
     }

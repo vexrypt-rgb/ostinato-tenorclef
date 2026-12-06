@@ -271,7 +271,9 @@ final class HeadlessCombat {
         if (item == Items.IRON_AXE) return 150;
         if (item == Items.TRIDENT) return 155;
         if (item == Items.MACE) return 154;
+        if (item == Items.COPPER_SWORD) return 145;
         if (item == Items.STONE_SWORD) return 140;
+        if (item == Items.COPPER_AXE) return 135;
         if (item == Items.STONE_AXE) return 130;
         if (item == Items.GOLDEN_SWORD) return 120;
         if (item == Items.WOODEN_SWORD) return 110;
