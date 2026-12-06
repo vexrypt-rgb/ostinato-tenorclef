@@ -1,0 +1,55 @@
+09:49:23
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":1489,"overruns":2,"avgTickWorkMs":2.311013,"lastTickWorkMs":4.285261,"maxDriftMs":56.896034,"errors":0}}
+09:50:23
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":2684,"overruns":18,"avgTickWorkMs":7.722071,"lastTickWorkMs":19.802073,"maxDriftMs":219.01153,"errors":0}}
+09:51:23
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":3886,"overruns":18,"avgTickWorkMs":8.59489,"lastTickWorkMs":9.944088,"maxDriftMs":219.01153,"errors":0}}
+09:52:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":5087,"overruns":18,"avgTickWorkMs":9.022105,"lastTickWorkMs":6.21953,"maxDriftMs":219.01153,"errors":0}}
+09:53:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":6289,"overruns":18,"avgTickWorkMs":9.314363,"lastTickWorkMs":18.48956,"maxDriftMs":219.01153,"errors":0}}
+09:54:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":7491,"overruns":18,"avgTickWorkMs":9.538742,"lastTickWorkMs":11.258956,"maxDriftMs":219.01153,"errors":0}}
+09:55:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":8692,"overruns":18,"avgTickWorkMs":9.766751,"lastTickWorkMs":10.813657,"maxDriftMs":219.01153,"errors":0}}
+09:56:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":9894,"overruns":18,"avgTickWorkMs":9.885888,"lastTickWorkMs":15.95353,"maxDriftMs":219.01153,"errors":0}}
+09:57:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":11096,"overruns":18,"avgTickWorkMs":9.964559,"lastTickWorkMs":11.919777,"maxDriftMs":219.01153,"errors":0}}
+09:58:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":12298,"overruns":18,"avgTickWorkMs":10.007679,"lastTickWorkMs":20.029925,"maxDriftMs":219.01153,"errors":0}}
+09:59:24
+> tps
+§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0
+
+{"status":"ok","shutdownRequested":false,"managedBots":50,"connectedBots":50,"scheduler":{"activeBots":50,"ticks":13499,"overruns":18,"avgTickWorkMs":10.003421,"lastTickWorkMs":3.228363,"maxDriftMs":219.01153,"errors":0}}

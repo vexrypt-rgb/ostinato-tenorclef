@@ -1,0 +1,14 @@
+# Grim flags, fleet start 09:48 to the arena's end (no packet logs)
+      7 GroundSpoof claimed false
+# join (fleet start to arena start): 0 flags
+# each flag
+[09:49:49 INFO]: Grim ? G35 failed GroundSpoof (x1) claimed false
+[09:54:32 INFO]: Grim ? G9 failed GroundSpoof (x1) claimed false
+[09:54:44 INFO]: Grim ? G42 failed GroundSpoof (x1) claimed false
+[09:56:36 INFO]: Grim ? G16 failed GroundSpoof (x1) claimed false
+[09:56:45 INFO]: Grim ? G3 failed GroundSpoof (x1) claimed false
+[09:57:17 INFO]: Grim ? G18 failed GroundSpoof (x1) claimed false
+[09:57:37 INFO]: Grim ? G24 failed GroundSpoof (x1) claimed false
+# slow bot ticks (>100 ms)
+slow tick G1 101 ms
+slow tick G1 100 ms

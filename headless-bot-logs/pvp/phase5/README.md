@@ -65,6 +65,7 @@ Fleet: `./gradlew runHeadlessMulti -PmultiXmx=6g -PmultiArgs="--bots 50 --prefix
 | scale-grim6 | + -0.1 over a chunk the client lacks | 1415 | **4**: GroundSpoof 2 (G1 after a respawn, G7 on its death), AntiKB 0.2526 + Simulation on G7's killing blow. First-fight ticks 103-106 ms, no burst |
 | scale-grim7 | + class preload, death screen, dead body coasts | 1278 | **6 GroundSpoof** in the arena, **0 slow ticks**. At join (before the arena) 11 Timer/TimerLimit after 200-250 ms ticks. 8 timeouts: the arena seated bots that were still dead (fix 14) |
 | scale-grim8 | + tick loop before the logins, arena seats only living bots; **counted from fleet start**, packet logs on | 1325 | **0 at join**, 0 timeouts. 342 in one burst at the arena start (09:28:33-35) after 172-174 ms ticks on G44/G45, the first fights with every packet formatted for the packet log; then 3 in 9 minutes (the G40 death-tick case below). Not a clean run: see scale-grim9 |
+| scale-grim9 | same code as grim8, **cold start, counted from fleet start**, no packet logs | 1344 | **7, all GroundSpoof "claimed false"**, each right after the arena's teleport of that bot (the open case below). 0 at join, no start burst, 0 timeouts. Slow ticks: G1 101 ms at join and 100 ms at arena start |
 
 Fixes after scale-grim1:
 - AimModulo360: a teleport's yaw was wrapped (Mth.wrapDegrees) where Entity.setYRot keeps it (400 stays 400), and a
@@ -149,7 +150,7 @@ Open:
   (vy 0.3608), arrive in tick 12807; the bot applies the velocity in that tick (dy +0.3608, as handleSetEntityMotion
   then aiStep would) and coasts with no input. Not yet explained. The packet log does not record SetHealth or
   Respawn, so it cannot show where Grim's isDead turned on.
-- GroundSpoof "claimed false" on the arena's teleport of a just-respawned bot (scale-grim7 6, scale-grim6 1). The
+- GroundSpoof "claimed false" on the arena's teleport of a just-respawned bot (scale-grim9 7, scale-grim7 6, scale-grim6 1: now the only Grim flag left; in scale-grim9 all 7 bots had died 1-2 s before, on the losing side of their last fight). The
   respawn makes the server forget every chunk of the old view (ChunkMap.removeEntity), so the far pad's chunk is
   never on the bot when the arena teleports it. The bot then falls at -0.1 a tick as a client does, while Grim
   predicts it standing on the pad. Next: a packet trace with SetHealth, Respawn and the chunk packets, to see whether

@@ -829,6 +829,7 @@ Scale runs, 50 bots for 10 minutes on Grim:
 | scale-grim6 | 1415 | 4: 2 GroundSpoof, AntiKB + Simulation on one killing blow |
 | scale-grim7 | 1278 | 6 GroundSpoof, 0 slow ticks; 11 Timer at join (before the arena); 8 timeouts |
 | scale-grim8 | 1325 | from fleet start: 0 at join, 0 timeouts; a 342-flag burst at arena start with packet logs on, then 3 |
+| scale-grim9 | 1344 | clean cold start, from fleet start: 7 GroundSpoof after arena teleports, nothing else |
 
 6. A teleport keeps the yaw continuous (Entity.setYRot) and seeds the movement's first look; this fixes AimModulo360.
 7. The server's sprint bit for this player sets the body's sprint state (handleSetEntityData); this targets AntiKB.
@@ -852,8 +853,8 @@ blamed 50 ms of Timer accounting per teleport; Grim 2.3.75 on 26.3 counts both p
 fix 11's class loading (details in the phase 5 README).
 
 Open: a death-tick AntiKB/Simulation 0.2526 (1 in about 1300 fights) and GroundSpoof on the arena's teleport of a
-just-respawned bot (up to 6 per run). Still to do: a clean cold-start run (scale-grim9, no packet logs), then
-Spartan, LightAntiCheat and NoCheatPlus.
+just-respawned bot (up to 6 per run). Still to do: trace the post-teleport GroundSpoof
+(scale-grim9's only flags), then Spartan, LightAntiCheat and NoCheatPlus.
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.
