@@ -1,0 +1,37 @@
+# NCP 3.17.1-SNAPSHOT (Updated-NoCheatPlus b1ad4ce) on Paper 26.3-273, no ProtocolLib; fleet start 11:26:34 to the arena's end
+# violations per check (all-violations trace, fleet start onwards)
+     16 [FIGHT_DIRECTION]
+   2759 [MOVING_SURVIVALFLY]
+# join (fleet start to arena start): 0 trace lines
+# SurvivalFly tags
+   3876 hdistrel
+   3344 v_air
+   2896 vdistrel
+   2589 vel_applied
+   1631 jump_env
+   1351 usingitem
+    677 itemresync
+    281 bunnyhop
+    227 onground_env
+# SurvivalFly flags whose debug-less line carries vel_applied: 2039 of 2759
+# kicks (Moved unexpectedly)
+47
+# arena
+Counter({'decided': 190, 'timeout': 44, 'aborted': 2})
+# FightDirection (each)
+26-12-06 11:29:04 [INFO] [VL] [FIGHT_DIRECTION] [G15] VL=0.1(+0.1) health=7.1101179122924805/20.0
+26-12-06 11:29:13 [INFO] [VL] [FIGHT_DIRECTION] [G1] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:29:20 [INFO] [VL] [FIGHT_DIRECTION] [G34] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:29:27 [INFO] [VL] [FIGHT_DIRECTION] [G2] VL=0.1(+0.1) health=13.594999313354492/20.0
+26-12-06 11:29:35 [INFO] [VL] [FIGHT_DIRECTION] [G1] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:29:41 [INFO] [VL] [FIGHT_DIRECTION] [G13] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:29:45 [INFO] [VL] [FIGHT_DIRECTION] [G39] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:29:52 [INFO] [VL] [FIGHT_DIRECTION] [G13] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:30:07 [INFO] [VL] [FIGHT_DIRECTION] [G3] VL=0.1(+0.1) health=17.44000244140625/20.0
+26-12-06 11:30:09 [INFO] [VL] [FIGHT_DIRECTION] [G7] VL=0.1(+0.1) health=11.255000114440918/20.0
+26-12-06 11:30:14 [INFO] [VL] [FIGHT_DIRECTION] [G35] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:30:15 [INFO] [VL] [FIGHT_DIRECTION] [G6] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:30:22 [INFO] [VL] [FIGHT_DIRECTION] [G44] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:30:22 [INFO] [VL] [FIGHT_DIRECTION] [G11] VL=0.1(+0.1) health=20.0/20.0
+26-12-06 11:30:23 [INFO] [VL] [FIGHT_DIRECTION] [G38] VL=0.1(+0.1) health=13.594999313354492/20.0
+26-12-06 11:30:26 [INFO] [VL] [FIGHT_DIRECTION] [G33] VL=0.1(+0.1) health=11.255000114440918/20.0

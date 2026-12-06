@@ -158,7 +158,94 @@ Open:
 
 Full suite with fixes 8-14: `gradlew-test-scale.log` (2596 tests, 408 classes, 26 skipped, BUILD SUCCESSFUL).
 
-Next: Spartan, LightAntiCheat (+PacketEvents), NoCheatPlus (built from source).
+## The other anticheats (50 bots, 10 minutes, one anticheat at a time; same fleet, arena and kit as the Grim runs)
+
+| Anticheat | Run | Fights | Result |
+|---|---|---|---|
+| Spartan 4.0.9.0 | scale-spartan1 | 1349 decided, 0 timeouts | **0 detections**, 0 kicks |
+| NoCheatPlus (Updated-NCP b1ad4ce), no ProtocolLib | scale-ncp1 | 190 decided, 44 timeouts | SurvivalFly 2759, FightDirection 16; 47 kicks. All SurvivalFly traced to Paper 26.3's PlayerVelocityEvent (below): an NCP false positive in this setup |
+| LightAntiCheat 1.2.6 + PacketEvents 2.14.0 | lac-load | - | does not enable on Paper 26.3 (below) |
+
+## Spartan (scale-spartan1)
+
+Spartan 4.0.9.0 knows 26.3 (its MultiVersion.MCVersion has V26_1, V26_2, V26_3), loaded its models, and logged
+every player's activity (`spartan-log.yml`, "was active for" lines only). Default checks.yml (every check on, kick as
+the first punishment), `log_console: true`. From fleet start to the arena's end the server log has no Spartan
+detection, notification or kick (`flags-summary.txt`). There is no positive control: the bot cannot send a
+non-vanilla packet by design.
+
+## NoCheatPlus (scale-ncp1, debug-ncp1)
+
+Build: Updated-NoCheatPlus b1ad4ce (`mvn -B -nsu clean package -DskipTests`), 3.17.1-SNAPSHOT-Updated-2026_12_06-11_23,
+jar sha256 a6e6ee1d... ProtocolLib for the build came from Maven Central (net.dmulloy2:ProtocolLib 5.3.0 and 5.4.0,
+installed locally; repo.dmulloy2.net is not reachable from this host). NCP loads on Paper 26.3 ("Detected Minecraft
+version: 26.3", "McAccess set to: 1.13-26 / Bukkit-API"). Every violation is logged with
+`logging.extended.all-violations.backend.trace: true` (NCP's AllViolationsHook writes `[VL] [CHECK] [player] VL=..`
+to `plugins/NoCheatPlus/nocheatplus.log`); default actions otherwise (setbacks, and a kick at high SurvivalFly VL).
+
+**Without ProtocolLib.** NCP asks for "ProtocolLib 5.5.0 or later for Minecraft 26.1.x". Maven Central's newest is
+5.4.0, which does not load on 26.3 (its plugin jar is not shaded: NoClassDefFoundError net/bytebuddy/...). ProtocolLib
+master (974db12, "Follow-up fixes and regression coverage for 26.3") was cloned, but building it here was not
+permitted (a third-party Gradle build). So both NCP runs below are NCP without ProtocolLib, which its README calls
+reduced ("Using a version of ProtocolLib that is supported by NCP is essential, as otherwise some checks will be
+disabled").
+
+| Run | Fights | NCP violations (fleet start onwards) |
+|---|---|---|
+| scale-ncp1 | 190 decided, 44 timeouts; 47 of 50 bots kicked | SurvivalFly 2759 (2039 tagged vel_applied), FightDirection 16 (VL +0.1 each); 0 at join |
+| debug-ncp1 (4 bots, `ncp debug player Dn yes:MOVING_SURVIVALFLY`, 120 s) | 18 | SurvivalFly 218 |
+
+Cause of the SurvivalFly flags, from NCP's own debug (`debug-ncp1/velocity-excerpt.txt`): the first flag of the run
+is D1's first move after a melee hit, hDist 0.399992 / vDist 0.360801 (the vanilla knockback from the ground:
+vy = -0.0784/2 + 0.4; the move is the velocity, as LivingEntity.travel moves before it applies gravity), against
+NCP's prediction of 0.054 / 0. NCP's queued velocity for that hit was (0.0, -0.0784, 0.0): the player's motion
+*before* the hit. All 102+ velocities NCP registered in the run are of that kind (horizontal under 0.14, vy -0.0784
+or -0.152); none is a knockback. The reason is in Paper 26.3's Player.attack (decompiled from paper-26.3.jar, not
+committed): it keeps `oldMovement`, applies the knockback, fires `PlayerVelocityEvent` with
+`CraftVector.toBukkit(oldMovement)`, and sends `ClientboundSetEntityMotionPacket(entity)`, which carries the new
+motion. Without ProtocolLib, NCP's MovingListener.onPlayerVelocity adds the event's velocity, so it never sees a melee
+knockback, and every client hit in melee moves "unexpectedly". The bot moved exactly as the server's SetEntityMotion
+said; a vanilla client does the same. **Classified: NCP false positive (Paper 26.3 + NCP without ProtocolLib).**
+
+The rest follow from it: NCP sets the player back, its move history is reset ("Invalid last move (data reset)"), and
+the VL climbs into a setback loop (D2 reached VL 1245 in one minute, then flags every move from the same set-back
+spot, including a sprint-jump whose horizontal offset is 2.9e-7). `usingitem/itemresync` flags are the same hits
+while blocking or eating (NCP releases the item when the speed check fails). The 47 kicks ("Moved unexpectedly") end
+the fights, hence 234 fights where Grim runs had 1300.
+
+FightDirection (16, VL +0.1 each): not classified. NCP's fight checks run on the server's last positions and look,
+and are among those it documents as reduced without ProtocolLib.
+
+To finish NCP: a ProtocolLib 5.5 jar (or permission to build 974db12 here), then rerun scale-ncp with it.
+
+## LightAntiCheat (lac-load)
+
+LightAntiCheat 1.2.6 (last release 2024-07, tagged up to 1.21) with PacketEvents 2.14.0: PacketEvents loads (block
+mappings for V_26_3), LightAntiCheat fails in onEnable: `[LightInjector] Cannot find NMS Class!
+(net.minecraft.server.network.ServerConnection)` (`lac-load/enable-failure.txt`). That is the Spigot-mapped name;
+Paper has run on Mojang names since 1.20.5 (the class is ServerConnectionListener), and Main.onEnable registers the
+injector unconditionally. So LAC 1.2.6 cannot run on Paper 26.3 at all; it would need a Spigot 26.3 server (BuildTools
+needs spigotmc.org, which this host cannot reach). Not a bot result either way.
+
+## Seen in these runs, not anticheat flags
+
+- Vanilla "moved too quickly" at join: scale-ncp1 63, scale-spartan1 48 (of 50 bots), scale-grim9 2, scale-grim7/8 0.
+  All in the first seconds after login, and the distance printed is the absolute position (2152.6, -60.0, 999.5), so
+  the server's firstGood position was still (0, 0, 0). In 26.3 (ServerGamePacketListenerImpl) firstGood is set only by
+  resetPosition() in the connection's tick, and handleAcceptTeleportPacket passes the accept's position straight to
+  handlePlayerPositionChange. A client that answers the login teleport before the server's first tick of the new
+  connection fails the check, and the server teleports it to where it already is. A vanilla client answers within a
+  frame (handlePlayerPosition sends the accept and a move at once), the bot at its next tick, so on localhost both can
+  hit it; the counts differ by run because the logins came in a burst after a fresh server start (3 s from login to
+  play). Grim runs see almost none, presumably because Grim handles Paper's PlayerFailMoveEvent (not checked).
+- Slow bot ticks (over 100 ms): at join, the first play ticks of 4 bots, 106-379 ms (scale-ncp1, scale-spartan1: the
+  4 bots entered play at once after the slow logins, with a 69 ms GC pause); at arena start, 116-183 ms on the first
+  fights' bots (scale-spartan1 6, scale-ncp1 8; scale-grim9 had 2 of about 100 ms). GC does not explain the arena ones
+  (20-30 ms pauses). Fix 11 loads Baritone's classes, not Minecraft's; the first fight may still load Minecraft
+  classes inside a tick, or the server's anticheat competes for the same 4 cores. Open: a class-load log of the
+  first fight would separate the two. Under Grim a 120 ms stall is a Timer flag, so this matters there.
+
+Open, NCP: get ProtocolLib 5.5 (a jar from the user, or permission to build 974db12 here), then scale-ncp2 with it.
 
 debug1: two minutes with `grim consoledebug G1/G2` (predicted P vs actual A per tick). Open lead: Simulation flags
 where P = 0.6 x A exactly, i.e. Grim applied the attacker's knockback-hit slow-down (Player.causeExtraKnockback) and

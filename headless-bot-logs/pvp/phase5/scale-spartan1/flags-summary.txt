@@ -1,0 +1,9 @@
+# Spartan 4.0.9.0 (log_console: true, log_file: true), fleet start 11:47:06 to the arena's end
+# arena: 1349 decided, 0 timeouts, 24 aborted (the matches still running when ac_run stopped the arena)
+# Spartan console lines (detections, notifications, kicks): 0
+# kicks: 0; lost connection: 50, all "Disconnected" at the fleet shutdown after the arena (12:01)
+# vanilla "moved too quickly" (all at join, distance printed = absolute position, i.e. firstGood was still 0,0,0): 48
+[11:47:19 WARN]: G2 moved too quickly! 2152.64541611211,-60.0,999.4727087854087
+[11:47:19 WARN]: G6 moved too quickly! 1513.048005920181,-60.0,999.2864671077973
+[11:47:19 WARN]: G5 moved too quickly! 1512.4174091342911,-60.0,999.4700029299889
+# spartan-log.yml: only "was active for" lines: True

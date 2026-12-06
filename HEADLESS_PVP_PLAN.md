@@ -852,9 +852,25 @@ Corrections: 1f4785a blamed scale-grim2's burst on JIT warm-up; scale-grim3 disp
 blamed 50 ms of Timer accounting per teleport; Grim 2.3.75 on 26.3 counts both packet shapes the same. The burst was
 fix 11's class loading (details in the phase 5 README).
 
-Open: a death-tick AntiKB/Simulation 0.2526 (1 in about 1300 fights) and GroundSpoof on the arena's teleport of a
-just-respawned bot (up to 6 per run). Still to do: trace the post-teleport GroundSpoof
-(scale-grim9's only flags), then Spartan, LightAntiCheat and NoCheatPlus.
+Open on Grim (accepted as good enough for now): a death-tick AntiKB/Simulation 0.2526 (1 in about 1300 fights) and
+GroundSpoof on the arena's teleport of a just-respawned bot (up to 7 per run).
+
+The other anticheats, 50 bots for 10 minutes, one at a time:
+
+| Anticheat | Run | Fights | Result |
+|---|---|---|---|
+| Spartan 4.0.9.0 (declares 26.3) | scale-spartan1 | 1349, 0 timeouts | 0 detections, 0 kicks |
+| NoCheatPlus (Updated-NCP b1ad4ce, built here), no ProtocolLib | scale-ncp1 | 190, 44 timeouts | SurvivalFly 2759 and 47 kicks, FightDirection 16 (VL 0.1 each) |
+| LightAntiCheat 1.2.6 + PacketEvents | lac-load | - | does not enable on Paper 26.3 (looks up the Spigot-mapped ServerConnection) |
+
+NCP's SurvivalFly flags are an NCP false positive in this setup, not a bot difference. NCP's own debug (debug-ncp1)
+shows the first move after each melee hit flagged against a queued velocity equal to the player's motion before the
+hit. Paper 26.3's Player.attack fires PlayerVelocityEvent with oldMovement and sends SetEntityMotion with the
+knockback; without ProtocolLib, NCP takes its velocity from the event. The bot moved as the server's SetEntityMotion
+said (h 0.40, dy 0.3608), as any client would, and the setbacks and kicks follow from there. NCP wants ProtocolLib
+5.5+ on 26.x. Maven Central has only 5.4.0, which does not load, and building ProtocolLib master here was not
+permitted. Still to do: NCP with ProtocolLib 5.5, the first-fight slow ticks (116-183 ms, open), and LAC on a Spigot
+server if one can be built.
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.
