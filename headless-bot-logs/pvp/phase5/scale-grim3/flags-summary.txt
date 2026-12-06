@@ -1,0 +1,30 @@
+# Grim flags by check
+    198 Timer
+    112 Simulation
+    105 TimerLimit
+     24 NoSlow
+      6 GroundSpoof
+      6 BadPacketsJ
+      6 AimDuplicateLook
+      4 AntiKB
+# flags by bot (top 10)
+     79 G30
+     51 G43
+     50 G22
+     41 G13
+     27 G24
+     20 G21
+     19 G15
+     17 G19
+     14 G35
+     14 G23
+# by minute
+    339 07:51
+     33 07:52
+     37 07:53
+     11 07:54
+     21 07:55
+     12 07:56
+      6 07:57
+      1 07:59
+      1 08:00

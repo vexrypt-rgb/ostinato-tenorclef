@@ -90,6 +90,12 @@ public final class HeadlessMultiLauncher {
 
         RegistryAccess.Frozen registries = HeadlessRuntime.sharedRegistries();
         EventLoopGroupHolder eventLoop = HeadlessRuntime.sharedEventLoop();
+        // Ostinato: the client loads Baritone's whole stack at game start; load the fleet's once here, not in a fight's tick.
+        long warmStart = System.nanoTime();
+        int warmed = HeadlessClassWarmup.preload(baritone.process.PvpProcess.class, baritone.api.IBaritone.class,
+                HeadlessBot.class);
+        System.out.printf(Locale.ROOT, "[multi] preloaded %d Baritone classes in %d ms%n",
+                warmed, (System.nanoTime() - warmStart) / 1_000_000L);
         HeadlessTickScheduler scheduler = new HeadlessTickScheduler(tickThreads);
         IHeadlessAgentFactory agentFactory = withTenorClef ? loadAgentFactory() : null;
 
@@ -111,6 +117,12 @@ public final class HeadlessMultiLauncher {
                 tickThreads, staggerMs,
                 agentFactory != null ? agentFactory.getClass().getSimpleName() : "baritone-only");
 
+        // Ostinato: the tick loop runs before the first login, as a client's game loop runs from its first frame and
+        // handles each packet the frame it arrives. Started after the staggered logins (50 x 200 ms), every bot's login,
+        // chunk and keep-alive packets queued for up to 10 s and were drained in its first ticks: 200-250 ms ticks that
+        // the scheduler's barrier passed on to every bot, then a catch-up burst (Grim Timer at join, Phase 5 scale-grim7).
+        scheduler.start();
+
         for (int i = 0; i < botCount; i++) {
             HeadlessAccount account = accounts.get(i);
             fleet.spawnBot(account, host, port, configRoot.resolve(account.username()));
@@ -118,8 +130,6 @@ public final class HeadlessMultiLauncher {
                 Thread.sleep(staggerMs);
             }
         }
-
-        scheduler.start();
 
         if (swarmLeader != null && !swarmLeader.isBlank()) {
             fleet.swarmBus().setLeader(swarmLeader);

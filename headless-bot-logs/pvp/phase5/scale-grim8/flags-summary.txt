@@ -1,0 +1,24 @@
+# Grim flags by check, fleet start 09:26:54 to the arena's end (packet logs on: -Dostinato.packetLogDir)
+      1 AimDuplicateLook
+      1 AntiKB
+      6 BadPacketsJ
+      5 GroundSpoof
+     49 NoSlow
+    139 Simulation
+    128 Timer
+     16 TimerLimit
+# by second
+     15 09:28:33
+    305 09:28:34
+     22 09:28:35
+      3 09:35:49
+# join (fleet start to arena start): 0 flags
+# slow bot ticks (>100 ms):
+headless-tick-worker-3/INFO]: G3 111 ms
+headless-tick-worker-4/INFO]: G1 116 ms
+headless-tick-worker-1/INFO]: G2 118 ms
+headless-tick-worker-3/INFO]: G3 102 ms
+headless-tick-worker-4/INFO]: G1 106 ms
+headless-tick-worker-2/INFO]: G4 104 ms
+headless-tick-worker-1/INFO]: G45 172 ms
+headless-tick-worker-2/INFO]: G44 174 ms

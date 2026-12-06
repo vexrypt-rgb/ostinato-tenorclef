@@ -223,6 +223,21 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile boolean levelKnown;
     /** Ostinato: a respawn without kept data: reset the body at the start of the next tick, on the tick thread. */
     private volatile boolean pendingRespawnReset;
+    /**
+     * Ostinato: DeathScreen.tick enables the respawn button when its delayTicker reaches 20, so the earliest click (and
+     * PERFORM_RESPAWN) is 20 ticks after the death packet.
+     */
+    static final int DEATH_SCREEN_BUTTON_DELAY = 20;
+    /** Ostinato: LocalPlayer.showDeathScreen, from the Login packet and the IMMEDIATE_RESPAWN game event. */
+    private volatile boolean showDeathScreen = true;
+    /** Ostinato: the tick the death screen's respawn button is clicked, or -1 with no death screen up. */
+    private volatile long respawnClickTick = -1L;
+    /**
+     * Ostinato: from this player's PlayerCombatKill to the server's Respawn. The death's SetHealth(0) can come a server
+     * tick after the kill, and the arena, which ends a match on the kill, seated the loser again in between and had it
+     * teleported to its next pad while dead (it then respawned at world spawn: 120 s timeouts, scale-grim7).
+     */
+    private volatile boolean awaitingRespawn;
     /** Ostinato: a chunk batch finished since the last (re)spawn: the level counts as ready at the next tick. */
     private volatile boolean batchFinished;
     private volatile int spawnTeleports;
@@ -525,6 +540,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (p instanceof ClientboundLoginPacket) {
             ClientboundLoginPacket login = (ClientboundLoginPacket) p;
             playerId = login.playerId();
+            showDeathScreen = login.showDeathScreen();
+            respawnClickTick = -1L;
+            awaitingRespawn = false;
             dimension = login.commonPlayerSpawnInfo().dimension().identifier().toString();
             try {
                 chunks.setDimension(login.commonPlayerSpawnInfo().dimensionType().value().minY(),
@@ -609,8 +627,23 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
         if (p instanceof ClientboundRespawnPacket) {
             ClientboundRespawnPacket respawn = (ClientboundRespawnPacket) p;
-            chunks.clear();
-            dimension = respawn.commonPlayerSpawnInfo().dimension().identifier().toString();
+            String newDimension = respawn.commonPlayerSpawnInfo().dimension().identifier().toString();
+            // Ostinato: ClientPacketListener.handleRespawn makes a new ClientLevel only when the dimension changes;
+            // a respawn in the same dimension keeps the level and every chunk in it, and the server and anticheats
+            // count those chunks as still on the client. Clearing them made the bot fall through a pad it had already
+            // received (Grim GroundSpoof "claimed false" on the arena's post-respawn teleport, Phase 5 scale-grim4).
+            if (!newDimension.equals(dimension)) {
+                chunks.clear();
+                try {
+                    chunks.setDimension(respawn.commonPlayerSpawnInfo().dimensionType().value().minY(),
+                            respawn.commonPlayerSpawnInfo().dimensionType().value().height());
+                } catch (RuntimeException e) {
+                    event("dimension type not resolvable, keeping the previous height: " + e);
+                }
+            }
+            dimension = newDimension;
+            respawnClickTick = -1L; // the new LocalPlayer: no death screen
+            awaitingRespawn = false;
             spawnKnown = false;
             loadedSent = false;
             batchFinished = false;
@@ -696,11 +729,26 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             if (kill.playerId() == playerId) {
                 // Ostinato: TenorClef respawns a dead client bot; the death screen's button sends PERFORM_RESPAWN.
                 // Without it the protocol bot stayed dead and answered every later command with nothing.
+                // ClientPacketListener.handlePlayerCombatKill: with the death screen on, the respawn waits for the
+                // screen's button (20 ticks), and the dead LocalPlayer keeps ticking meanwhile (the killing blow's
+                // knockback included); without it, LocalPlayer.respawn() at once. The bot respawned in the death's
+                // own tick, which no client with the death screen can (Grim AntiKB/Simulation on the kill, scale-grim6).
                 pathingLines.add("cancel");
+                awaitingRespawn = true;
                 deaths.incrementAndGet();
-                send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
-                event("died: " + kill.message().getString() + "; respawn requested");
+                if (showDeathScreen) {
+                    respawnClickTick = ticks.get() + DEATH_SCREEN_BUTTON_DELAY;
+                    event("died: " + kill.message().getString() + "; respawn at tick " + respawnClickTick);
+                } else {
+                    send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+                    event("died: " + kill.message().getString() + "; respawn requested");
+                }
             }
+            return;
+        }
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundGameEventPacket gameEvent
+                && gameEvent.getEvent() == net.minecraft.network.protocol.game.ClientboundGameEventPacket.IMMEDIATE_RESPAWN) {
+            showDeathScreen = gameEvent.getParam() == 0.0f; // ClientPacketListener.handleGameEvent
             return;
         }
         if (p instanceof ClientboundUpdateAttributesPacket attrs) {
@@ -950,6 +998,15 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     }
 
     private void tickAfterInbound(long n) {
+        long click = respawnClickTick;
+        if (click >= 0 && n >= click) {
+            // Ostinato: the death screen's respawn button, the first tick it is enabled
+            respawnClickTick = -1L;
+            if (state == State.PLAY) { // the server ignores it from a living player
+                send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+                event("respawn requested");
+            }
+        }
         HeadlessLiveDriver physicsHost = live;
         if (physicsHost != null) {
             physicsHost.physics().tick(); // Ostinato: world changes since the last tick, then the engine's tick
@@ -1026,11 +1083,14 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         HeadlessMovement driver = movement;
         if (driver != null) {
             try {
-                if (n <= movementSuppressedUntilTick.get()) {
-                    // Ostinato: AcceptTeleportation just went out. Vanilla does not
-                    // send a MovePlayer in the same tick; doing so is "moved too quickly".
+                if (n <= movementSuppressedUntilTick.get() && !inboundOnTick) {
+                    // Ostinato: a teleport handled on the network thread, in the middle of this tick: its move would
+                    // mix the pose before and after it. Only tests and inboundOnTick=false take this path.
                     send(ServerboundClientTickEndPacket.INSTANCE);
                 } else {
+                    // Vanilla (Minecraft.runTick): the queued packets, a teleport's accept among them, are handled
+                    // first, then LocalPlayer.tick moves from the teleported pose and sends its position in the same
+                    // tick. Skipping it lost a tick of physics after every teleport and anticheat setback.
                     driver.tick(this);
                 }
             } catch (RuntimeException e) {
@@ -1676,8 +1736,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         return body != null ? body.getMaxHealth() : 20.0f;
     }
 
+    /** Dead: no health, or killed and not yet respawned by the server. */
     public boolean isDead() {
-        return health() <= 0.0f;
+        return awaitingRespawn || health() <= 0.0f;
     }
 
     /** Ostinato: a combat model (ICombatModel) the arena puts in force for this bot's next fights, or null. */

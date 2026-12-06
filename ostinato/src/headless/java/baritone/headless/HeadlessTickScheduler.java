@@ -27,6 +27,7 @@ public final class HeadlessTickScheduler {
     public static final long TICK_INTERVAL_NANOS = 50_000_000L; // 20 TPS
     private static final long SPIN_THRESHOLD_NANOS = 1_500_000L; // 1.5ms short busy-wait window
     private static final long MAX_CATCHUP_NANOS = 250_000_000L; // cap burst catch-up after GC pause
+    private static final long SLOW_BOT_TICK_NANOS = 100_000_000L;
 
     private final CopyOnWriteArrayList<HeadlessBot> bots = new CopyOnWriteArrayList<>();
     private final ExecutorService workers;
@@ -193,6 +194,7 @@ public final class HeadlessTickScheduler {
     }
 
     private void tickOneBot(HeadlessBot bot) {
+        long t0 = System.nanoTime();
         try {
             BotContextScope.runWith(bot.botContext(), () -> {
                 if (bot.hostReady() && bot.playerLoaded() && !bot.hostAttached()) {
@@ -200,6 +202,12 @@ public final class HeadlessTickScheduler {
                 }
                 bot.tick();
             });
+            long took = System.nanoTime() - t0;
+            if (took > SLOW_BOT_TICK_NANOS) {
+                // Ostinato: a bot whose tick stalls sends the missed ticks in a burst once it catches up, as vanilla
+                // does; anticheat Timer checks see that burst. Log where the stalls are.
+                System.out.println("[HeadlessTickScheduler] slow tick " + bot.botId() + " " + took / 1_000_000L + " ms");
+            }
         } catch (Throwable t) {
             errorCount.incrementAndGet();
             System.err.println("[HeadlessTickScheduler] tick error for " + bot.botId() + ": " + t);

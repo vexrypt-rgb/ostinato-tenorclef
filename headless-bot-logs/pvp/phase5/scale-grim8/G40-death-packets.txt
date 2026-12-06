@@ -1,0 +1,121 @@
+t=12802 IN PosRot
+t=12802 IN SetEntityMotion id=384 vx=0.050967 vy=-0.078374 vz=0.117988
+t=12802 IN Ping id=-19950
+t=12802 OUT Pong id=-19950
+t=12802 IN PosRot
+t=12802 OUT Rot yaw=-13.200 pitch=0.900 onGround=true hz=false
+t=12802 OUT ClientTickEnd
+t=12803 IN SetEntityMotion id=384 vx=0.046023 vy=-0.078374 vz=0.130867
+t=12803 IN Ping id=-19951
+t=12803 OUT Pong id=-19951
+t=12803 IN Rot
+t=12803 OUT Action RELEASE_USE_ITEM pos=0,0,0 face=down seq=0
+t=12803 OUT PlayerInput Input[forward=false, backward=true, left=false, right=false, jump=false, shift=false, sprint=false]
+t=12803 OUT PosRot x=1128.245800 y=-60.000000 z=1003.137859 yaw=-10.950 pitch=0.900 onGround=true hz=false
+t=12803 OUT ClientTickEnd
+t=12804 IN Ping id=-19952
+t=12804 OUT Pong id=-19952
+t=12804 IN SetEntityMotion id=384 vx=0.042422 vy=-0.078374 vz=0.138741
+t=12804 OUT Pos x=1128.217026 y=-60.000000 z=1002.989111 onGround=true hz=false
+t=12804 OUT ClientTickEnd
+t=12805 OUT ServerboundAttackPacket
+t=12805 OUT Punch ServerboundPunchPacket[]
+t=12805 OUT PosRot x=1128.182953 y=-60.000000 z=1002.811632 yaw=-10.800 pitch=0.900 onGround=true hz=false
+t=12805 OUT ClientTickEnd
+t=12806 IN Ping id=-19953
+t=12806 OUT Pong id=-19953
+t=12806 IN SetEntityMotion id=384 vx=0.040835 vy=-0.078374 vz=0.150461
+t=12806 IN Ping id=-19954
+t=12806 OUT Pong id=-19954
+t=12806 IN PosRot
+t=12806 IN Ping id=-19955
+t=12806 OUT Pong id=-19955
+t=12806 IN Ping id=-19956
+t=12806 OUT Pong id=-19956
+t=12806 IN Ping id=-19957
+t=12806 OUT Pong id=-19957
+t=12806 IN Ping id=-19958
+t=12806 OUT Pong id=-19958
+t=12806 IN SetEntityMotion id=384 vx=0.022279 vy=-0.078374 vz=0.082158
+t=12806 IN Ping id=-19959
+t=12806 OUT Pong id=-19959
+t=12806 IN PosRot
+t=12806 IN ClientboundContainerSetSlotPacket id=0 state=2553 slot=36 item=1 minecraft:diamond_sword
+t=12806 IN Ping id=-19960
+t=12806 OUT Pong id=-19960
+t=12806 IN Ping id=-19961
+t=12806 OUT Pong id=-19961
+t=12806 IN ClientboundTrackedWaypointPacket
+t=12806 OUT ServerboundInteractPacket
+t=12806 OUT UseItem hand=MAIN_HAND seq=1113 yaw=-10.650 pitch=1.050
+t=12806 OUT ServerboundInteractPacket
+t=12806 OUT UseItem hand=OFF_HAND seq=1114 yaw=-10.650 pitch=1.050
+t=12806 OUT PlayerInput Input[forward=false, backward=false, left=false, right=false, jump=false, shift=false, sprint=false]
+t=12806 OUT PosRot x=1128.164349 y=-60.000000 z=1002.714729 yaw=-10.650 pitch=1.050 onGround=true hz=false
+t=12806 OUT ClientTickEnd
+t=12807 IN ClientboundTrackedWaypointPacket
+t=12807 IN Ping id=-19962
+t=12807 OUT Pong id=-19962
+t=12807 IN Ping id=-19963
+t=12807 OUT Pong id=-19963
+t=12807 IN ClientboundPlayerCombatKillPacket
+t=12807 IN ClientboundPlayerCombatEndPacket
+t=12807 IN Ping id=-19964
+t=12807 OUT Pong id=-19964
+t=12807 IN SetEntityMotion id=390 vx=-0.089605 vy=0.360801 vz=-0.408228
+t=12807 IN Ping id=-19965
+t=12807 OUT Pong id=-19965
+t=12807 IN ClientboundSwingAnimationPacket
+t=12807 IN ClientboundTrackedWaypointPacket
+t=12807 IN ClientboundTrackedWaypointPacket
+t=12807 IN ClientboundTrackedWaypointPacket
+t=12807 IN Ping id=-19966
+t=12807 OUT Pong id=-19966
+t=12807 IN SetEntityMotion id=384 vx=0.012147 vy=0.420009 vz=0.044864
+t=12807 IN Ping id=-19967
+t=12807 OUT Pong id=-19967
+t=12807 IN EntityPositionSync id=384 Stepped[endPosition=(1128.5234475927666, -59.58000001311302, 1004.3211436967234), steps=[PositionStep[position=(1128.5234475927666, -59.58000001311302, 1004.3211436967234), tickOffset=1]]] onGround=false
+t=12807 IN ClientboundContainerSetSlotPacket id=0 state=2554 slot=5 item=1 minecraft:iron_helmet
+t=12807 IN ClientboundContainerSetSlotPacket id=0 state=2555 slot=6 item=1 minecraft:iron_chestplate
+t=12807 IN ClientboundContainerSetSlotPacket id=0 state=2556 slot=7 item=1 minecraft:iron_leggings
+t=12807 IN ClientboundContainerSetSlotPacket id=0 state=2557 slot=8 item=1 minecraft:iron_boots
+t=12807 IN Ping id=-19968
+t=12807 OUT Pong id=-19968
+t=12807 OUT Pos x=1128.074744 y=-59.639199 z=1002.306501 onGround=false hz=false
+t=12807 OUT ClientTickEnd
+t=12808 IN Ping id=-19969
+t=12808 OUT Pong id=-19969
+t=12808 IN Ping id=-19970
+t=12808 OUT Pong id=-19970
+t=12808 IN Ping id=-19971
+t=12808 OUT Pong id=-19971
+t=12808 IN ClientboundTrackedWaypointPacket
+t=12808 IN ClientboundTrackedWaypointPacket
+t=12808 OUT Pos x=1128.025820 y=-59.364014 z=1002.083608 onGround=false hz=false
+t=12808 OUT ClientTickEnd
+t=12809 IN ClientboundTrackedWaypointPacket
+t=12809 IN ClientboundTrackedWaypointPacket
+t=12809 IN ClientboundTrackedWaypointPacket
+t=12809 IN Ping id=-19972
+t=12809 OUT Pong id=-19972
+t=12809 IN PosRot
+t=12809 OUT Pos x=1127.981299 y=-59.172733 z=1001.880776 onGround=false hz=false
+t=12809 OUT ClientTickEnd
+t=12810 IN ClientboundTrackedWaypointPacket
+t=12810 IN ClientboundTrackedWaypointPacket
+t=12810 IN ClientboundTrackedWaypointPacket
+t=12810 OUT Pos x=1127.940784 y=-59.063678 z=1001.696199 onGround=false hz=false
+t=12810 OUT ClientTickEnd
+t=12811 IN ClientboundTrackedWaypointPacket
+t=12811 IN ClientboundTrackedWaypointPacket
+t=12811 IN ClientboundTrackedWaypointPacket
+t=12811 IN Ping id=-19973
+t=12811 OUT Pong id=-19973
+t=12811 OUT Pos x=1127.903916 y=-59.035203 z=1001.528233 onGround=false hz=false
+t=12811 OUT ClientTickEnd
+t=12812 OUT Pos x=1127.870367 y=-59.085698 z=1001.375385 onGround=false hz=false
+t=12812 OUT ClientTickEnd
+t=12813 IN Ping id=-19974
+t=12813 OUT Pong id=-19974
+t=12813 OUT Pos x=1127.839836 y=-59.213584 z=1001.236293 onGround=false hz=false
+t=12813 OUT ClientTickEnd

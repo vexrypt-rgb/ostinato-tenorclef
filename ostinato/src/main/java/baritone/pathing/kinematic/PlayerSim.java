@@ -69,6 +69,20 @@ public final class PlayerSim {
         default boolean cellBoxes(int x, int y, int z, List<double[]> out) {
             return false;
         }
+
+        /**
+         * Ostinato: whether the client has the chunk holding this block (Level.hasChunkAt). Over a chunk it lacks,
+         * vanilla's travelInAir replaces gravity with a fixed fall. True by default: a world that cannot tell is
+         * treated as loaded everywhere.
+         */
+        default boolean chunkLoaded(int x, int y, int z) {
+            return true;
+        }
+
+        /** Level.getMinY: below it, a player over a chunk the client lacks stops falling. */
+        default int minY() {
+            return Integer.MIN_VALUE;
+        }
     }
 
     public static final double HALF_WIDTH = 0.3f; // vanilla sizes are floats: the box edge lands exactly on block faces
@@ -276,6 +290,8 @@ public final class PlayerSim {
         }
         // LivingEntity.travelInAir
         float blockFriction = onGround ? modifiedFriction(world.slipperiness(supportedX(), floor(y - BELOW_AFFECTING), supportedZ())) : 1.0f;
+        // posBelow is read before the move; hasChunkAt(posBelow) decides the vertical rule after it
+        boolean chunkBelow = world.chunkLoaded(supportedX(), floor(y - BELOW_AFFECTING), supportedZ());
         float speed;
         if (onGround) { // getFrictionInfluencedSpeed, with Player.getSpeed: the attribute as a float
             float move = (float) (WALK_SPEED * speedScale * (sprinting ? 1.0 + SPRINT_BONUS : 1.0));
@@ -298,7 +314,16 @@ public final class PlayerSim {
         if ((collidedH || jump) && climbable()) {
             vy = CLIMB_SPEED; // pressing into the wall or holding jump climbs
         }
-        vy = (vy - GRAVITY) * (double) VERTICAL_DRAG;
+        // LivingEntity.travelInAir: on a client, over a chunk it does not have, the fall is fixed at -0.1 (0 at the
+        // bottom of the world) instead of gravity
+        if (chunkBelow) {
+            vy -= GRAVITY;
+        } else if (y > world.minY()) {
+            vy = -0.1;
+        } else {
+            vy = 0.0;
+        }
+        vy *= (double) VERTICAL_DRAG;
         float friction = blockFriction * AIR_DRAG;
         vx *= friction;
         vz *= friction;

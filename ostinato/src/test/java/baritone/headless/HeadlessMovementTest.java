@@ -325,6 +325,46 @@ public class HeadlessMovementTest {
         assertTrue("swimming forward must advance z, z=" + sim.z, sim.z > 0.6);
     }
 
+    /**
+     * LivingEntity.aiStep: a dead or dying body (isImmobile) drops the impulse and the jump after LocalPlayer.aiStep has
+     * read the keys, so it only coasts on its velocity (a killing blow's knockback) until the respawn, whatever keys are
+     * held. The bot walked and jumped on while dead.
+     */
+    @Test
+    public void aDeadBodyOnlyCoastsWhateverTheKeys() {
+        RecordingTransport transport = new RecordingTransport();
+        HeadlessBot bot = new HeadlessBot(transport, "127.0.0.1", 25570, "HBot1", UUID.randomUUID(), access);
+        HeadlessBlockStateInterface world = flatWorld();
+        HeadlessPlayer body = new HeadlessPlayer(HeadlessLevel.create(world.store(), access),
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "HBot1"));
+        bot.inventory().bind(body);
+        HeadlessMovement movement = new HeadlessMovement(world, List.of());
+        movement.setDriver((ignored, current) -> new HeadlessMovement.Step(1, 0f, 0f, 1, 0, true, true, false, "w+jump"));
+        movement.start(0.5, -60.0, 0.5, true);
+        body.setHealth(0f);
+        movement.applyVelocity(new net.minecraft.world.phys.Vec3(0.3, 0.0, -0.3));
+        PlayerSim sim = movement.sim();
+        double vx = 0.3, vz = -0.3;
+        int grounded = 0;
+        for (int i = 0; i < 6; i++) {
+            boolean onGround = sim.onGround;
+            movement.tick(bot);
+            // no impulse: stone's friction on the ground, air drag above (a knockback with no lift leaves the ground)
+            double drag = onGround ? (double) (0.6f * 0.91f) : (double) 0.91f;
+            assertEquals("x only slows, tick " + i, vx * drag, sim.vx, 1e-6);
+            assertEquals("z only slows, tick " + i, vz * drag, sim.vz, 1e-6);
+            assertTrue("no jump, tick " + i + ": vy=" + sim.vy, sim.vy <= 0.0);
+            grounded += onGround ? 1 : 0;
+            vx = sim.vx;
+            vz = sim.vz;
+        }
+        assertTrue("the held jump had ground to go from", grounded >= 2);
+        assertTrue("on the ground again", sim.onGround);
+        body.setHealth(20f);
+        movement.tick(bot);
+        assertTrue("alive again, the held jump goes: vy=" + sim.vy, sim.vy > 0.0);
+    }
+
     @Test
     public void liveDriverPausesTheCourseWithoutSkippingOrDoubleSending() {
         RecordingTransport transport = new RecordingTransport();

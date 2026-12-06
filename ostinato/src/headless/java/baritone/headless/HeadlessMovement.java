@@ -7,7 +7,6 @@
  */
 package baritone.headless;
 
-import baritone.pathing.kinematic.BsiWorld;
 import baritone.pathing.kinematic.PlayerSim;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -128,7 +127,7 @@ public final class HeadlessMovement {
 
     public HeadlessMovement(HeadlessBlockStateInterface bsi, List<Step> steps) {
         this.bsi = bsi;
-        this.sim = new PlayerSim(new BsiWorld(bsi));
+        this.sim = new PlayerSim(new HeadlessSimWorld(bsi));
         this.steps = List.copyOf(steps);
     }
 
@@ -500,12 +499,18 @@ public final class HeadlessMovement {
         float useScale = using ? body.itemUseSpeedMultiplier() : 1.0f;
         sim.sprintStartBlocked = body != null && body.isSlowDueToUsingItem() && !body.isPassenger();
         boolean inFluid = sim.inWater() || sim.swimming;
+        // LivingEntity.aiStep: an immobile (dead or dying) body drops its impulse and jump after LocalPlayer.aiStep has
+        // read the keys, so the input packet and the sprint state still follow the keys. The body keeps moving under
+        // its own velocity: a killing blow's knockback plays out on the client until the respawn.
+        boolean immobile = body != null && body.isDeadOrDying();
+        boolean jump = step.jump && !immobile;
         if (inFluid) {
-            sim.tickWater(look, step.pitch, step.forward > 0, step.sprint, step.jump, step.shift);
+            sim.tickWater(look, step.pitch, step.forward > 0 && !immobile, step.sprint, jump, step.shift);
         } else if (live != null) {
             // Ostinato: retain PlayerSim physics; use its existing sneak/impulse entry point.
-            float[] keys = PlayerSim.keyInput(step.forward, step.strafe, useScale, crouching);
-            if (analog != null) {
+            float[] keys = immobile ? new float[]{0.0f, 0.0f}
+                    : PlayerSim.keyInput(step.forward, step.strafe, useScale, crouching);
+            if (analog != null && !immobile) {
                 double length = Math.max(1.0, Math.hypot(analog[0], analog[1]));
                 float scale = crouching ? 0.294f : 0.98f;
                 keys = new float[]{(float) (analog[0] / length * scale), (float) (analog[1] / length * scale)};
@@ -514,8 +519,8 @@ public final class HeadlessMovement {
                     keys[1] *= useScale;
                 }
             }
-            sim.tickImpulse(look, keys[0], keys[1], step.forward > 0, step.sprint, step.jump, step.shift);
-        } else if (courseRunning()) {
+            sim.tickImpulse(look, keys[0], keys[1], step.forward > 0, step.sprint, jump, step.shift);
+        } else if (courseRunning() && !immobile) {
             sim.tick(look, step.forward, step.strafe, step.sprint, step.jump);
         } else {
             // Ostinato: no keys, but still fall and land. Skipping this after a finished pillar

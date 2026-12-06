@@ -220,6 +220,132 @@ public class HeadlessPacketSequenceTest {
         assertEquals(77, server.first(ServerboundPongPacket.class).getId());
     }
 
+    /**
+     * Minecraft.runTick handles the queued packets, then ticks: handleMovePlayer only moves the player and sends the
+     * accept, and the same tick's LocalPlayer.tick runs its physics and sendPosition from the teleported pose. The bot
+     * skipped that tick's movement and sent only ClientTickEnd (left from when packets were handled mid-tick), one tick
+     * of physics less than vanilla after every teleport and every anticheat setback.
+     */
+    @Test
+    public void theTickAfterATeleportMovesAsVanillaDoes() {
+        bot.setInboundOnTick(true);
+        toPlay();
+        server.deliver(new ClientboundPlayerPositionPacket(1,
+                new PositionMoveRotation(new Vec3(0.5, 70.0, 0.5), Vec3.ZERO, 0.0f, 0.0f), Set.of()));
+        server.deliver(new ClientboundChunkBatchFinishedPacket(1));
+        for (int i = 0; i < 3; i++) {
+            bot.tick();
+        }
+        int from = server.sent.size();
+        server.deliver(new ClientboundPlayerPositionPacket(2,
+                new PositionMoveRotation(new Vec3(8.5, 75.0, 8.5), Vec3.ZERO, 0.0f, 0.0f), Set.of()));
+        bot.tick();
+        List<Packet<?>> tick = server.sent.subList(from, server.sent.size());
+        int accept = -1, move = -1, end = -1;
+        for (int i = 0; i < tick.size(); i++) {
+            Packet<?> p = tick.get(i);
+            if (p instanceof ServerboundAcceptTeleportationPacket && accept < 0) accept = i;
+            if (p instanceof ServerboundMovePlayerPacket && move < 0) move = i;
+            if (p instanceof ServerboundClientTickEndPacket && end < 0) end = i;
+        }
+        assertTrue("accept, then the tick's move, then tick end: " + tick, 0 <= accept && accept < move && move < end);
+        ServerboundMovePlayerPacket m = (ServerboundMovePlayerPacket) tick.get(move);
+        assertTrue("the move carries the position", m.hasPosition());
+        assertEquals("from the teleported x", 8.5, m.getX(0.0), 1e-9);
+        assertEquals("from the teleported z", 8.5, m.getZ(0.0), 1e-9);
+    }
+
+    /**
+     * ClientPacketListener.handleRespawn builds a new ClientLevel only when the dimension changes. Respawning in the
+     * same dimension keeps the level and its chunks, which the server and Grim still count as on the client. The bot
+     * cleared them on every respawn and fell through an arena pad it had already received (Grim GroundSpoof, scale-grim4).
+     */
+    @Test
+    public void aRespawnKeepsTheChunksUnlessTheDimensionChanges() {
+        toPlay();
+        handle(respawn(net.minecraft.world.level.Level.OVERWORLD));
+        bot.chunks().createEmptyChunk(0, 0);
+        bot.chunks().createEmptyChunk(1, 0);
+        assertEquals(2, bot.chunks().chunkCount());
+        handle(respawn(net.minecraft.world.level.Level.OVERWORLD));
+        assertEquals("same dimension: the level and its chunks stay", 2, bot.chunks().chunkCount());
+        handle(respawn(net.minecraft.world.level.Level.NETHER));
+        assertEquals("a new dimension is a new level", 0, bot.chunks().chunkCount());
+    }
+
+    /**
+     * ClientPacketListener.handlePlayerCombatKill opens the DeathScreen, whose respawn button DeathScreen.tick enables
+     * when its delayTicker reaches 20: no client with the death screen sends PERFORM_RESPAWN sooner. The bot sent it in
+     * the death's own tick (Grim AntiKB/Simulation on the killing blow, Phase 5 scale-grim6). With the immediate_respawn
+     * game rule (IMMEDIATE_RESPAWN game event, param 1) there is no screen and LocalPlayer.respawn() runs at once.
+     */
+    @Test
+    public void aDeathWaitsForTheDeathScreensButton() {
+        bot.setInboundOnTick(true);
+        toPlay();
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket(bot.playerId(),
+                net.minecraft.network.chat.Component.literal("HBot1 was slain")));
+        bot.tick(); // the death's tick: the queued kill is handled first
+        assertTrue("dead from the kill on, before any SetHealth(0)", bot.isDead());
+        for (int i = 1; i < 20; i++) {
+            bot.tick();
+            assertEquals("no respawn " + i + " ticks after the death", 0, respawns());
+        }
+        bot.tick();
+        assertEquals("the button's first tick", 1, respawns());
+        for (int i = 0; i < 40; i++) {
+            bot.tick();
+        }
+        assertEquals("one click", 1, respawns());
+        assertTrue("still dead until the server respawns it", bot.isDead());
+        handle(respawn(net.minecraft.world.level.Level.OVERWORLD));
+        assertFalse("respawned", bot.isDead());
+
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundGameEventPacket(
+                net.minecraft.network.protocol.game.ClientboundGameEventPacket.IMMEDIATE_RESPAWN, 1.0f));
+        bot.tick();
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket(bot.playerId(),
+                net.minecraft.network.chat.Component.literal("HBot1 was slain")));
+        bot.tick();
+        assertEquals("immediate_respawn: no death screen", 2, respawns());
+    }
+
+    private int respawns() {
+        int n = 0;
+        for (Packet<?> p : server.sent) {
+            if (p instanceof net.minecraft.network.protocol.game.ServerboundClientCommandPacket c
+                    && c.getAction() == net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** The bot's own handler for a packet the fake server cannot encode without the server's dimension registry. */
+    private void handle(Packet<?> packet) {
+        try {
+            java.lang.reflect.Method dispatch = HeadlessBot.class.getDeclaredMethod("dispatch", Object.class);
+            dispatch.setAccessible(true);
+            dispatch.invoke(bot, packet);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static net.minecraft.network.protocol.game.ClientboundRespawnPacket respawn(
+            net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim) {
+        net.minecraft.core.Holder<net.minecraft.world.level.dimension.DimensionType> type =
+                net.minecraft.core.Holder.Reference.createStandAlone(
+                        new net.minecraft.core.HolderOwner<net.minecraft.world.level.dimension.DimensionType>() { },
+                        net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION_TYPE,
+                                dim.identifier()));
+        return new net.minecraft.network.protocol.game.ClientboundRespawnPacket(
+                new net.minecraft.network.protocol.game.CommonPlayerSpawnInfo(type, dim, 0L,
+                        net.minecraft.world.level.GameType.SURVIVAL, java.util.Optional.empty(), false, true,
+                        java.util.Optional.empty(), 0, 63),
+                (byte) 0);
+    }
+
     private int indexOf(Class<?> type) {
         for (int i = 0; i < server.sent.size(); i++) {
             if (type.isInstance(server.sent.get(i))) return i;

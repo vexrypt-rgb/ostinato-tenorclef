@@ -1,0 +1,16 @@
+> Task :fabric:processResources UP-TO-DATE
+> Task :fabric:classes UP-TO-DATE
+> Task :fabric:compileTestJava NO-SOURCE
+> Task :fabric:processTestResources NO-SOURCE
+> Task :fabric:testClasses UP-TO-DATE
+> Task :fabric:test NO-SOURCE
+
+[Incubating] Problems report is available at: file:///home/user/ostinato-tenorclef/ostinato/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+
+
+BUILD SUCCESSFUL in 6m 41s
+14 actionable tasks: 2 executed, 12 up-to-date
+# test-results: 2596 tests, 408 classes, 26 skipped, 0 failures, 0 errors

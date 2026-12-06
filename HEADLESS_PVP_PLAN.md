@@ -822,14 +822,38 @@ Scale runs, 50 bots for 10 minutes on Grim:
 | Run | Fights | Grim flags |
 |---|---|---|
 | scale-grim1 | 1386 | 23 flags on 9 bots: AimModulo360 after teleports, AntiKB, NoSlow/Simulation, a one-second Timer burst |
-| scale-grim2 | 1334 | 727, all in the first 30 s (arena started 4 s after the fleet connected, during JIT warm-up); none after |
+| scale-grim2 | 1334 | 727, all in the first 30 s |
+| scale-grim3 | 1413 | 459, after a 60 s warm-up: so the cause is not warm-up |
+| scale-grim4 | 1403 | 14 GroundSpoof, all on the teleport of a bot that had just respawned |
+| scale-grim5 | 1417 | 260: a start burst after 176-184 ms first-fight ticks, then 9 GroundSpoof |
+| scale-grim6 | 1415 | 4: 2 GroundSpoof, AntiKB + Simulation on one killing blow |
+| scale-grim7 | 1278 | 6 GroundSpoof, 0 slow ticks; 11 Timer at join (before the arena); 8 timeouts |
+| scale-grim8 | 1325 | from fleet start: 0 at join, 0 timeouts; a 342-flag burst at arena start with packet logs on, then 3 |
 
 6. A teleport keeps the yaw continuous (Entity.setYRot) and seeds the movement's first look; this fixes AimModulo360.
 7. The server's sprint bit for this player sets the body's sprint state (handleSetEntityData); this targets AntiKB.
+8. The tick after a teleport runs the movement and sends its position, as Minecraft.runTick does; the bot sent a
+   bare ClientTickEnd. This is parity, and it ended the endless Timer/Simulation setback streaks (each setback lost
+   a tick of physics).
+9. A respawn in the same dimension keeps the level's chunks (handleRespawn makes a new level only on a dimension
+   change). Parity only: the server forgets the old view's chunks on respawn anyway.
+10. Over a chunk the client lacks, the vertical speed is -0.1 (0 at the world's bottom) instead of gravity
+    (LivingEntity.travelInAir); PlayerSim.World gained chunkLoaded/minY, defaults unchanged for the client.
+11. Every Baritone class is loaded and linked once at fleet start (HeadlessClassWarmup), as the client builds its
+    whole stack at game start. The first fight loaded them inside one bot tick, and the tick barrier spread the
+    103-184 ms stall to all 50 bots: the start burst.
+12. Death screen: PERFORM_RESPAWN waits the 20 ticks DeathScreen takes to enable its button (unless IMMEDIATE_RESPAWN),
+    and a dead body has no impulse or jump (LivingEntity.aiStep isImmobile).
+13. The fleet's tick loop starts before the first login, so no bot's packets queue up for 10 s (the join burst).
+14. Arena harness: a killed bot is not ready until the server respawns it (it was being teleported while dead).
 
-The bot's catch-up after a stall is capped at 250 ms, narrower than vanilla's 10 ticks per frame.
+Corrections: 1f4785a blamed scale-grim2's burst on JIT warm-up; scale-grim3 disproved it. An uncommitted draft then
+blamed 50 ms of Timer accounting per teleport; Grim 2.3.75 on 26.3 counts both packet shapes the same. The burst was
+fix 11's class loading (details in the phase 5 README).
 
-Still to do: confirm a warm-started scale run has zero flags, then Spartan, LightAntiCheat and NoCheatPlus.
+Open: a death-tick AntiKB/Simulation 0.2526 (1 in about 1300 fights) and GroundSpoof on the arena's teleport of a
+just-respawned bot (up to 6 per run). Still to do: a clean cold-start run (scale-grim9, no packet logs), then
+Spartan, LightAntiCheat and NoCheatPlus.
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.

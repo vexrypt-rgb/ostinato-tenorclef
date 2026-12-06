@@ -1,0 +1,6 @@
+# Grim flags by check, arena (from 09:07:26 )
+      6 GroundSpoof
+# join (fleet start to arena start)
+      6 Timer
+      5 TimerLimit
+# slow bot ticks (>100 ms): join 10, arena 0

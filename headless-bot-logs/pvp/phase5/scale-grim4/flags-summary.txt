@@ -1,0 +1,24 @@
+# Grim flags by check
+     14 GroundSpoof
+# each flag (all on the arena's teleport of a just-respawned bot)
+[08:05:12 INFO]: Grim ? G17 failed GroundSpoof (x1) claimed false
+[08:07:03 INFO]: Grim ? G4 failed GroundSpoof (x1) claimed false
+[08:08:14 INFO]: Grim ? G19 failed GroundSpoof (x1) claimed false
+[08:09:03 INFO]: Grim ? G6 failed GroundSpoof (x1) claimed false
+[08:09:29 INFO]: Grim ? G35 failed GroundSpoof (x1) claimed false
+[08:10:24 INFO]: Grim ? G22 failed GroundSpoof (x1) claimed false
+[08:11:08 INFO]: Grim ? G20 failed GroundSpoof (x1) claimed false
+[08:11:57 INFO]: Grim ? G12 failed GroundSpoof (x1) claimed false
+[08:12:01 INFO]: Grim ? G20 failed GroundSpoof (x2) claimed false
+[08:12:34 INFO]: Grim ? G16 failed GroundSpoof (x1) claimed false
+[08:13:10 INFO]: Grim ? G23 failed GroundSpoof (x1) claimed false
+[08:13:19 INFO]: Grim ? G3 failed GroundSpoof (x1) claimed false
+[08:13:19 INFO]: Grim ? G32 failed GroundSpoof (x1) claimed false
+[08:13:27 INFO]: Grim ? G11 failed GroundSpoof (x1) claimed false
+# slow bot ticks (over 100 ms) during the arena
+[08:03:56] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessTickScheduler] slow tick G1 145 ms
+[08:03:56] [headless-tick-worker-1/INFO]: [STDOUT]: [HeadlessTickScheduler] slow tick G4 137 ms
+[08:03:56] [headless-tick-worker-4/INFO]: [STDOUT]: [HeadlessTickScheduler] slow tick G3 137 ms
+[08:03:56] [headless-tick-worker-3/INFO]: [STDOUT]: [HeadlessTickScheduler] slow tick G2 146 ms
+[08:04:00] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessTickScheduler] slow tick G5 107 ms
+[08:04:05] [headless-tick-worker-2/INFO]: [STDOUT]: [HeadlessTickScheduler] slow tick G14 140 ms
