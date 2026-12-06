@@ -724,6 +724,17 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (tabList.handle(p) || teams.handle(p)) {
             return;
         }
+        // Ostinato: ClientPacketListener.handleSetEntityData assigns the server's values to the LocalPlayer too, and
+        // isSprinting() reads the shared flag: the server's sprint bit is the body's until aiStep changes it (and
+        // sendIsSprintingIfNeeded then tells the server). Ignored, a bot the server had marked sprinting attacked as a
+        // non-sprinter and skipped the knockback-hit slow-down Grim applied (AntiKB 0.16, Phase 5 scale-grim1).
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket data && data.id() == playerId) {
+            Boolean sprinting = HeadlessPlayer.sprintBit(data.packedItems());
+            HeadlessMovement self = movement;
+            if (sprinting != null && self != null) {
+                self.serverSprinting(sprinting);
+            }
+        }
         // Ostinato: while a fight is on, packets about this bot's own player (effects, cooldowns, absorption, hurt)
         if (entities.mirror() && HeadlessSelfMirror.handle(inventory.player(), p, playerId)) {
             return;
@@ -805,14 +816,17 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         float curYaw = yRot, curPitch = xRot;
         if (current0 != null && spawnKnown) {
             velocity = new Vec3(current0.sim().vx, current0.sim().vy, current0.sim().vz);
-            curYaw = current0.yaw();
+            curYaw = current0.continuityYaw();
             curPitch = current0.pitch();
         }
         PositionMoveRotation current = new PositionMoveRotation(new Vec3(x, y, z), velocity, curYaw, curPitch);
         PositionMoveRotation absolute = PositionMoveRotation.calculateAbsolute(current, p.change(), p.relatives());
         Vec3 pos = absolute.position();
-        float yaw = Mth.wrapDegrees(absolute.yRot());
-        float pitch = Mth.wrapDegrees(absolute.xRot());
+        // Entity.setYRot keeps the yaw as it is (a client's yRot is continuous: 400, not 40) and setXRot clamps the pitch;
+        // the accept carries both. Wrapped here, a relative teleport of a bot whose look had gone past 180 answered with
+        // a yaw 360 away from the one the server resolved, and the next look jumped back (Grim AimModulo360, scale-grim1).
+        float yaw = absolute.yRot();
+        float pitch = Math.clamp(absolute.xRot() % 360.0F, -90.0F, 90.0F);
         // Accept first, then publish spawnKnown, so a racing tick cannot emit a
         // MovePlayer packet the server would see as a move from 0,0,0 to spawn
         // ("moved too quickly") before the teleport is confirmed.
@@ -830,6 +844,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (driver != null) {
             driver.rotation(yRot, xRot);
             driver.resync(x, y, z, onGround, absolute.deltaMovement());
+            driver.teleportYaw(yaw);
         }
         if (spawnTeleports > 1) {
             corrections.incrementAndGet();
@@ -1058,8 +1073,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
         if (spawnKnown) {
             // Ostinato: the course step overwrites this yaw before the packet; a live driver reads it first.
-            driver.rotation(yRot, xRot);
-            driver.start(x, y, z, onGround);
+            driver.startAt(x, y, z, onGround, yRot, xRot);
         }
         event("movement driver attached (" + driver.status().trim().replace('\n', ' ') + ")");
     }
@@ -1402,8 +1416,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         } else if (live != null) {
             movement.setDriver(live);
             if (!movement.started() && spawnKnown) {
-                movement.rotation(yRot, xRot);
-                movement.start(x, y, z, onGround);
+                movement.startAt(x, y, z, onGround, yRot, xRot);
             }
         }
     }

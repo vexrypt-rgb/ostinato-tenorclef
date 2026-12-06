@@ -817,7 +817,19 @@ on the old code:
 5. Mirror entities are built in the client view, so 26.3's stepped interpolation applies to them. Before this, a foe
    added before the fight started snapped to every server move.
 
-Still to do: the scale run on Grim, then Spartan, LightAntiCheat and NoCheatPlus.
+Scale runs, 50 bots for 10 minutes on Grim:
+
+| Run | Fights | Grim flags |
+|---|---|---|
+| scale-grim1 | 1386 | 23 flags on 9 bots: AimModulo360 after teleports, AntiKB, NoSlow/Simulation, a one-second Timer burst |
+| scale-grim2 | 1334 | 727, all in the first 30 s (arena started 4 s after the fleet connected, during JIT warm-up); none after |
+
+6. A teleport keeps the yaw continuous (Entity.setYRot) and seeds the movement's first look; this fixes AimModulo360.
+7. The server's sprint bit for this player sets the body's sprint state (handleSetEntityData); this targets AntiKB.
+
+The bot's catch-up after a stall is capped at 250 ms, narrower than vanilla's 10 ticks per frame.
+
+Still to do: confirm a warm-started scale run has zero flags, then Spartan, LightAntiCheat and NoCheatPlus.
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.

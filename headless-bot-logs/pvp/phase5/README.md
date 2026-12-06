@@ -49,8 +49,42 @@ Evidence kept per run: ac.out, arena-sword.jsonl, gzipped fleet.out and the run'
 `match_reach.py RUN` and `lag.py VIEW_LOG OWN_LOG` reproduce the two tables. Full suite after these fixes:
 `gradlew-test.log` (2585 tests, 406 classes, BUILD SUCCESSFUL).
 
-Next: the scale run (50+ bots, 1000+ fights) on Grim, then Spartan, LightAntiCheat (+PacketEvents), NoCheatPlus if a
-26.3 build can be found.
+## Scale runs (50 bots, 10 minutes, Grim only)
+
+Fleet: `./gradlew runHeadlessMulti -PmultiXmx=6g -PmultiArgs="--bots 50 --prefix G --host 127.0.0.1 --port 25566
+--control-port 18085 --no-stdin --seconds 7200 --config-root R/config" -Dostinato.pvp.logdir=R/fights`, then
+`python3 ac_run.py R 50 600 sword`. Paper -Xmx4g, max-players 80, same 4-core host as the fleet.
+
+| Run | Code | Fights | Grim flags |
+|---|---|---|---|
+| scale-grim1 | b672528 | 1386 | 23 flags on 9 of 50 bots: AimModulo360 G7/G17/G50 right after the arena teleports; AntiKB 0.16 + Simulation G41; NoSlow 3 + Simulation 5 G49; Timer/TimerLimit/Simulation/NoSlow burst on G14/G43/G46 in one second (07:10:37) |
+| scale-grim2 | + teleport yaw, self sprint bit | 1334 | 727 flags on all 50 bots, **all between 07:23:55 and 07:24:25** (first 30 s); none in the remaining 9.5 minutes |
+
+Fixes after scale-grim1:
+- AimModulo360: a teleport's yaw was wrapped (Mth.wrapDegrees) where Entity.setYRot keeps it (400 stays 400), and a
+  relative teleport resolved against the wrapped look. The accept and the next look then differed by 360. Now the
+  teleport keeps the yaw continuous, the pitch is clamped as setXRot does, and every path that starts the movement sim
+  seeds the first look from it (HeadlessMovement.startAt). Test:
+  HeadlessPacketSequenceTest.aTeleportKeepsTheYawContinuousAsEntitySetYRotDoes.
+- AntiKB 0.16 = 0.4 x 0.40 on G41: ClientPacketListener.handleSetEntityData assigns the server's shared flags to the
+  LocalPlayer too, so the server's sprint bit for this player is the body's. The bot ignored it. Now
+  HeadlessBot.dispatch hands it to HeadlessMovement.serverSprinting. Test:
+  HeadlessPacketSequenceTest.theServersSprintBitForThisPlayerIsTheBodys.
+- Diagnostics: HeadlessCombatInput.attack prints the first three side-effect exceptions per bot and any sprint hit
+  that leaves the velocity unchanged. scale-grim2's fleet.out has none of either.
+
+scale-grim2's burst is load at start, not the fight code. The arena started at fleet tick 85 (4 s after the 50 bots
+connected; average tick work 27.7 ms, first tick 458 ms). In scale-grim1 it started at tick 290 (9.1 ms). Every
+bot flagged inside that window and none after it. Timer/TimerLimit (325) say the bots' packets came in bursts. GC
+was not the cause: the largest pause in the window was 46 ms (`gc/`, `flags-summary.txt`). That leaves JIT warm-up
+of 50 bots next to Paper on 4 cores. Catch-up after a stall is not wider than vanilla's.
+- Vanilla's Minecraft.runTick runs the queued tasks once per frame, then up to 10 ticks (500 ms).
+- HeadlessTickScheduler drains inbound packets before every tick and caps catch-up at 250 ms (MAX_CATCHUP_NANOS).
+
+So a stalled bot sends smaller bursts than a stalled vanilla client would. Next run: start the arena after the fleet
+is warm, and confirm zero flags past warm-up.
+
+Next: Spartan, LightAntiCheat (+PacketEvents), NoCheatPlus (built from source).
 
 debug1: two minutes with `grim consoledebug G1/G2` (predicted P vs actual A per tick). Open lead: Simulation flags
 where P = 0.6 x A exactly, i.e. Grim applied the attacker's knockback-hit slow-down (Player.causeExtraKnockback) and

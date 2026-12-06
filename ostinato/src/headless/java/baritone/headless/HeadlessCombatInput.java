@@ -260,10 +260,21 @@ public final class HeadlessCombatInput implements ICombatInput {
     private void attack(Entity entity) {
         controller.syncHeldItem();
         bot.send(new ServerboundAttackPacket(entity.getId()));
+        boolean sprintHit = player.isSprinting() && player.getAttackStrengthScale(0.5f) > 0.9f;
+        net.minecraft.world.phys.Vec3 before = player.getDeltaMovement();
         try {
             level.asClient(() -> player.attack(entity)); // the client's own side effects of an attack (sprint, slowdown)
         } catch (RuntimeException e) {
             sideEffectErrors++;
+            if (sideEffectErrors <= 3) {
+                System.err.println("[HeadlessCombat] " + player.getGameProfile().name() + " attack side effects failed: " + e);
+                e.printStackTrace(System.err);
+            }
+        }
+        if (sprintHit && player.getDeltaMovement().equals(before) && before.horizontalDistanceSqr() > 1.0E-8) {
+            // Player.attack slows a sprint hit's attacker (causeExtraKnockback); a velocity left as it was is a skipped slow-down
+            System.out.println("[HeadlessCombat] " + player.getGameProfile().name() + " sprint hit kept velocity " + before
+                    + " sprinting=" + player.isSprinting() + " target=" + entity.getId());
         }
         player.resetAttackStrengthTicker();
         attacks++;

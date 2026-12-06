@@ -113,6 +113,8 @@ public final class HeadlessMovement {
     private double lastSentZ = Double.NaN;
     private float lastSentYaw = Float.NaN;
     private float lastSentPitch = Float.NaN;
+    /** The continuous yaw a teleport set (Entity.setYRot, never wrapped): the next look continues from it. */
+    private float teleportYaw = Float.NaN;
     private boolean lastSentOnGround;
     private boolean lastSentCollidedH;
     private int positionReminder;
@@ -261,9 +263,20 @@ public final class HeadlessMovement {
         lastSentZ = Double.NaN;
         lastSentYaw = Float.NaN;
         lastSentPitch = Float.NaN;
+        teleportYaw = Float.NaN;
         positionReminder = 20;
         started = true;
         log.add(String.format("start sim=(%.9f,%.9f,%.9f) onGround=%s steps=%d", x, y, z, onGround, steps.size()));
+    }
+
+    /**
+     * Start the sim at the confirmed pose. {@code yaw} is the body's yRot as the teleport set it, unwrapped
+     * (Entity.setYRot): the first look continues from it, wherever the driver is attached from.
+     */
+    public void startAt(double x, double y, double z, boolean onGround, float yaw, float pitch) {
+        rotation(yaw, pitch);
+        start(x, y, z, onGround);
+        teleportYaw(yaw);
     }
 
     /** A server teleport/correction overrides the sim; everything after it is measured from here. */
@@ -367,8 +380,35 @@ public final class HeadlessMovement {
     /** Exactly one movement packet and one ClientTickEnd per 20 TPS tick. */
 
     /** Ostinato: last look written to a movement packet. Place only against this look. */
+    /**
+     * The server set this player's sprint flag (its entity data, as LocalPlayer takes it). The sim sprints from here on
+     * until its own tick stops it; the next tick tells the server when that differs from what it last sent.
+     */
+    public void serverSprinting(boolean sprinting) {
+        if (sim.sprinting != sprinting) {
+            log.add("sprint (server data) -> " + sprinting);
+        }
+        sim.sprinting = sprinting;
+    }
+
     public float lastSentYaw() {
         return lastSentYaw;
+    }
+
+    /**
+     * The body's continuous yaw, as a client's yRot: the last one sent, else the one a teleport set. Vanilla resolves a
+     * relative teleport's rotation against it (ClientPacketListener.setValuesFromPositionPacket), never a wrapped one.
+     */
+    public float continuityYaw() {
+        if (!Float.isNaN(lastSentYaw)) {
+            return lastSentYaw;
+        }
+        return Float.isNaN(teleportYaw) ? yaw : teleportYaw;
+    }
+
+    /** A teleport set the body's yaw to {@code yaw}, unwrapped (Entity.setYRot): later looks continue from it. Call after resync. */
+    public void teleportYaw(float yaw) {
+        this.teleportYaw = yaw;
     }
 
     public double lastSentX() {
@@ -405,21 +445,22 @@ public final class HeadlessMovement {
 
     private float continuousYaw(float requested) {
         float wrapped = Mth.wrapDegrees(requested);
-        if (Float.isNaN(lastSentYaw)) {
+        // after a teleport nothing was sent yet: continue from the yaw the teleport set (the client's yRot), not from 0
+        float base = Float.isNaN(lastSentYaw) ? teleportYaw : lastSentYaw;
+        if (Float.isNaN(base)) {
             return wrapped;
         }
-        float lastWrapped = Mth.wrapDegrees(lastSentYaw);
-        if (wrapped == lastWrapped) {
-            return lastSentYaw;
+        float baseWrapped = Mth.wrapDegrees(base);
+        if (wrapped == baseWrapped) {
+            return base;
         }
-        return lastSentYaw + Mth.wrapDegrees(wrapped - lastWrapped);
+        return base + Mth.wrapDegrees(wrapped - baseWrapped);
     }
 
     public void tick(HeadlessBot bot) {
         if (!started) {
             // Ostinato: seed the look the spawn packet confirmed before a live driver reads the body.
-            rotation(bot.yRot(), bot.xRot());
-            start(bot.x(), bot.y(), bot.z(), bot.onGround());
+            startAt(bot.x(), bot.y(), bot.z(), bot.onGround(), bot.yRot(), bot.xRot());
         }
         applyPendingVelocity();
         // Ostinato: live intent is selected before the one shared simulation/packet path.

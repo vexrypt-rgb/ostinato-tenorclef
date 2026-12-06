@@ -143,6 +143,16 @@ public final class HeadlessPlayer extends Player {
      * Ostinato: applies entity data the server sent about this player (absorption, the use-item flags, ...) except the
      * shared flags (sprinting, sneaking, swimming bits) and the pose, which PlayerSim owns and sync() writes each tick.
      */
+    /** The sprint bit of a shared-flags value in {@code values} (Entity.FLAG_SPRINTING), or null when they carry none. */
+    public static Boolean sprintBit(java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> values) {
+        for (var v : values) {
+            if (v.id() == DATA_SHARED_FLAGS_ID.id() && v.value() instanceof Byte flags) {
+                return (flags & (1 << 3)) != 0;
+            }
+        }
+        return null;
+    }
+
     public void applyServerData(java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> values) {
         java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> keep = new java.util.ArrayList<>(values.size());
         for (var v : values) {

@@ -282,6 +282,74 @@ public class HeadlessPacketSequenceTest {
         assertEquals("the next tick's agent sees that step", after, seen.get(before + 1), 1e-9);
     }
 
+    /**
+     * Entity.setYRot keeps a teleport's yaw as it is (a client's yRot is continuous: 400, not 40), setXRot clamps the
+     * pitch, and a relative rotation resolves against the continuous yaw. The accept carries that yaw and the next look
+     * continues from it. Wrapped, the bot answered 40 where the server resolved 400 and its next look read as a 360
+     * degree turn (Grim AimModulo360 right after the arena teleports, Phase 5 scale-grim1).
+     */
+    @Test
+    public void aTeleportKeepsTheYawContinuousAsEntitySetYRotDoes() {
+        toPlay();
+        server.deliver(new ClientboundPlayerPositionPacket(1,
+                new PositionMoveRotation(new Vec3(0.5, 70.0, 0.5), Vec3.ZERO, 400.0f, 100.0f), Set.of()));
+        ServerboundAcceptTeleportationPacket first = server.first(ServerboundAcceptTeleportationPacket.class);
+        assertEquals("the yaw as the packet set it", 400.0f, first.yRot(), 0.0f);
+        assertEquals("the pitch clamped as setXRot does", 90.0f, first.xRot(), 0.0f);
+        server.deliver(new ClientboundChunkBatchFinishedPacket(1));
+        bot.tick();
+        bot.tick();
+        int from = server.sent.size();
+        // a teleport that keeps the look (/tp x y z): rotation relative, deltas 0
+        server.deliver(new ClientboundPlayerPositionPacket(2,
+                new PositionMoveRotation(new Vec3(5.5, 70.0, 5.5), Vec3.ZERO, 0.0f, 0.0f),
+                java.util.EnumSet.of(net.minecraft.world.entity.Relative.Y_ROT, net.minecraft.world.entity.Relative.X_ROT)));
+        ServerboundAcceptTeleportationPacket second = null;
+        for (Packet<?> p : server.sent.subList(from, server.sent.size())) {
+            if (p instanceof ServerboundAcceptTeleportationPacket a) {
+                second = a;
+            }
+        }
+        assertNotNull(second);
+        assertEquals("a kept look stays 400, not 40", 400.0f, second.yRot(), 0.0f);
+        for (int i = 0; i < 4; i++) {
+            bot.tick();
+        }
+        int looks = 0;
+        for (Packet<?> p : server.sent) {
+            if (p instanceof ServerboundMovePlayerPacket m && m.hasRotation()) {
+                looks++;
+                assertEquals("every look continues from 400: " + m.getYRot(0f), 400.0f, m.getYRot(0f), 32.0f);
+            }
+        }
+        assertTrue("the bot looked at least once", looks > 0);
+    }
+
+    /**
+     * ClientPacketListener.handleSetEntityData assigns the server's values to the LocalPlayer as well, and isSprinting()
+     * reads the shared flag: what the server says about this player's sprint is the body's until its own tick changes
+     * it. The bot ignored it, and attacked as a non-sprinter right after the server had marked it sprinting, without the
+     * knockback-hit slow-down Grim then applied (AntiKB 0.16, Phase 5 scale-grim1).
+     */
+    @Test
+    public void theServersSprintBitForThisPlayerIsTheBodys() {
+        toPlay();
+        server.deliver(new ClientboundPlayerPositionPacket(1,
+                new PositionMoveRotation(new Vec3(0.5, 70.0, 0.5), Vec3.ZERO, 0.0f, 0.0f), Set.of()));
+        server.deliver(new ClientboundChunkBatchFinishedPacket(1));
+        bot.tick();
+        assertNotNull("the movement is up", bot.movement());
+        assertFalse(bot.movement().sim().sprinting);
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket(bot.playerId(), List.of(
+                new net.minecraft.network.syncher.SynchedEntityData.DataValue<>(0,
+                        net.minecraft.network.syncher.EntityDataSerializers.BYTE, (byte) 0x08))));
+        assertTrue("the server marked this player sprinting", bot.movement().sim().sprinting);
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket(bot.playerId(), List.of(
+                new net.minecraft.network.syncher.SynchedEntityData.DataValue<>(0,
+                        net.minecraft.network.syncher.EntityDataSerializers.BYTE, (byte) 0x00))));
+        assertFalse("and stopped it", bot.movement().sim().sprinting);
+    }
+
     @Test
     public void listenerProxyAnswersTheContractForAllThreePhases() {
         bot.start();
