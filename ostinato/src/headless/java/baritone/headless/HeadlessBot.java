@@ -36,6 +36,7 @@ import net.minecraft.network.protocol.configuration.ServerboundSelectKnownPacks;
 import net.minecraft.network.protocol.cookie.ClientboundCookieRequestPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.ClientboundChangeDifficultyPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
@@ -209,6 +210,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile int compressionThreshold = -1;
     private volatile int playerId = -1;
     private volatile String dimension = "";
+    /** The server's difficulty (ClientboundChangeDifficultyPacket), and the host level it is kept on once there is one. */
+    private volatile net.minecraft.world.Difficulty difficulty = net.minecraft.world.Difficulty.NORMAL;
+    private volatile boolean difficultyLocked;
+    private volatile HeadlessLevel hostLevel;
     private volatile int chunkCenterX;
     private volatile int chunkCenterZ;
     private volatile int chunkRadius = -1;
@@ -654,6 +659,13 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                     + " view=" + login.chunkRadius() + " retainedRadius=" + chunkRadius
                     + " sim=" + login.simulationDistance()
                     + " secureChat=" + login.enforcesSecureChat());
+            return;
+        }
+        if (p instanceof ClientboundChangeDifficultyPacket change) {
+            difficulty = change.difficulty();
+            difficultyLocked = change.locked();
+            HeadlessLevel l = hostLevel;
+            if (l != null) l.setDifficulty(difficulty, difficultyLocked);
             return;
         }
         if (p instanceof ClientboundPlayerPositionPacket) {
@@ -1427,6 +1439,8 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 }
                 HeadlessLevel level = HeadlessLevel.create(chunks, registryAccess);
                 level.bindEntityTracker(entities);
+                level.setDifficulty(difficulty, difficultyLocked);
+                hostLevel = level;
                 HeadlessPlayer player = new HeadlessPlayer(level, new GameProfile(uuid, username));
                 player.setId(playerId);
                 player.setPos(x, y, z);

@@ -383,4 +383,47 @@ public class HeadlessCombatInputTest {
         serverSetsUsing(r.me, true);
         assertTrue("and the server's flag starts one the client missed", r.me.isUsingItem());
     }
+
+    // Minecraft.continueAttack: a held attack key is a click the tick it goes down (START), then MultiPlayerGameMode
+    // .continueDestroyBlock every tick after (a Punch each), and STOP once the block's progress reaches 1; letting go
+    // mid-dig is stopDestroyBlock (ABORT). Before this the held key did nothing after its first tick, and a bot walled
+    // into a pit held it on the wall for 4329 ticks (ranked-kits-2, mace).
+    @Test
+    public void aHeldAttackKeyKeepsDiggingTheBlockUnderTheCrosshair() {
+        Rig r = new Rig(null);
+        BlockPos wall = new BlockPos(0, -59, 1);
+        r.bot.chunks().setBlockState(wall, Blocks.DIRT.defaultBlockState());
+        Runnable hold = () -> r.keys.setInputForceState(baritone.api.utils.input.Input.CLICK_LEFT, true);
+        List<ServerboundPlayerActionPacket> first = of(r.tick(hold), ServerboundPlayerActionPacket.class);
+        assertEquals(1, first.size());
+        assertEquals(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, first.get(0).getAction());
+        assertEquals(wall, first.get(0).getPos());
+        int ticks = 1, punches = 0;
+        ServerboundPlayerActionPacket stop = null;
+        while (stop == null && ticks < 40) {
+            List<Packet<?>> out = r.tick(hold);
+            ticks++;
+            punches += of(out, ServerboundPunchPacket.class).size();
+            for (ServerboundPlayerActionPacket a : of(out, ServerboundPlayerActionPacket.class)) {
+                assertEquals("no second START while the dig goes on", ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, a.getAction());
+                stop = a;
+            }
+        }
+        // startDestroyBlock leaves the progress at 0 and handleKeybinds continues the same tick (instantAttack is only a
+        // block broken outright), so 15 ticks of 1/15 (hardness 0.5, bare hands) reach 1 on the 15th tick
+        assertTrue("STOP on the 15th tick the key was down, came at " + ticks, stop != null && ticks == 15);
+        assertEquals(wall, stop.getPos());
+        assertEquals("a Punch every tick it mined", ticks - 1, punches);
+
+        Rig g = new Rig(null);
+        g.bot.chunks().setBlockState(wall, Blocks.DIRT.defaultBlockState());
+        Runnable gHold = () -> g.keys.setInputForceState(baritone.api.utils.input.Input.CLICK_LEFT, true);
+        g.tick(gHold);
+        g.tick(gHold);
+        List<ServerboundPlayerActionPacket> let = of(g.tick(() -> g.keys.setInputForceState(baritone.api.utils.input.Input.CLICK_LEFT, false)),
+                ServerboundPlayerActionPacket.class);
+        assertEquals(1, let.size());
+        assertEquals(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, let.get(0).getAction());
+        assertTrue("and nothing after", of(g.tick(), ServerboundPlayerActionPacket.class).isEmpty());
+    }
 }

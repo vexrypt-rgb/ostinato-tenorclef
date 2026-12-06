@@ -132,6 +132,11 @@ public final class HeadlessPlayerController implements IPlayerController {
         bot.send(new ServerboundPlayerActionPacket(action, pos, side));
     }
 
+    /** Vanilla's isDestroying: a START is out and neither STOP nor ABORT has followed. */
+    boolean destroying() {
+        return destroying;
+    }
+
     @Override
     public boolean hasBrokenBlock() {
         return !destroying && !awaitingBreak;
@@ -190,9 +195,11 @@ public final class HeadlessPlayerController implements IPlayerController {
         destroying = true;
         destroyPos = pos.immutable();
         destroySide = side;
-        progress = state.getDestroyProgress(player, level, pos);
+        // MultiPlayerGameMode.startDestroyBlock: an instant break finishes on START; anything slower starts at 0 and
+        // continueDestroyBlock adds the first tick's progress on the next tick
+        progress = 0f;
         // Ostinato: vanilla instant breaks finish on START; wait for the resulting block update.
-        if (progress >= 1f) {
+        if (state.getDestroyProgress(player, level, pos) >= 1f) {
             destroying = false;
             awaitingBreak = true;
             lastBroken = destroyPos;
