@@ -227,6 +227,61 @@ public class HeadlessPacketSequenceTest {
         return -1;
     }
 
+    /**
+     * Minecraft.tick runs pick and handleKeybinds, then level.tickEntities: a tick's crosshair and attack see each remote
+     * entity where the last tick left it, and the entity takes its interpolation step after them. The bot stepped remote
+     * entities first, so its agent saw a foe one interpolation step nearer than a client could (Grim Reach 3.0-3.6 on
+     * Paper 26.3, Phase 5 smoke-grim3).
+     */
+    @Test
+    public void theAgentSeesRemoteEntitiesWhereTheLastTickLeftThem() {
+        toPlay();
+        server.deliver(new ClientboundPlayerPositionPacket(1,
+                new PositionMoveRotation(new Vec3(0.5, 70.0, 0.5), Vec3.ZERO, 0.0f, 0.0f), Set.of()));
+        server.deliver(new ClientboundChunkBatchFinishedPacket(1));
+        List<Double> seen = new ArrayList<>();
+        bot.attachAgent(new baritone.api.headless.IHeadlessAgent() {
+            @Override
+            public void onAttach(baritone.api.context.BotContext context, baritone.api.headless.IHeadlessHost host) {
+            }
+
+            @Override
+            public void onTick() {
+                net.minecraft.world.entity.Entity foe = bot.entities().commonEntity(7);
+                seen.add(foe == null ? Double.NaN : foe.getZ());
+            }
+        });
+        bot.tick();
+        assertTrue("the host is up", bot.hostAttached());
+        bot.entities().setMirror(true);
+        UUID foeId = UUID.randomUUID();
+        // the tab list row, as the fight harness adds it (the packet's Entry constructor is not public)
+        bot.tabList().apply(java.util.EnumSet.of(
+                        net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
+                        net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE),
+                List.of(new net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.Entry(foeId,
+                        new GameProfile(foeId, "Foe"), true, 12, net.minecraft.world.level.GameType.SURVIVAL, null, true, 0,
+                        null)));
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundAddEntityPacket(7, foeId, 0.5, 70.0, 4.5, 0f, 0f,
+                net.minecraft.world.entity.EntityTypes.PLAYER, 0, Vec3.ZERO, 0.0));
+        bot.tick();
+        assertNotNull("the foe is mirrored", bot.entities().commonEntity(7));
+        double start = bot.entities().commonEntity(7).getZ();
+        assertEquals(4.5, start, 1e-9);
+        // two blocks nearer, as one relative move
+        net.minecraft.network.protocol.game.VecDeltaCodec codec = new net.minecraft.network.protocol.game.VecDeltaCodec();
+        codec.setBase(new Vec3(0.5, 70.0, 4.5));
+        server.deliver(new net.minecraft.network.protocol.game.ClientboundMoveEntityPacket.Pos(7,
+                codec.tryEncode(new Vec3(0.5, 70.0, 2.5)), true));
+        int before = seen.size();
+        bot.tick();
+        double after = bot.entities().commonEntity(7).getZ();
+        assertEquals("the tick's agent sees the foe where the last tick left it", start, seen.get(before), 1e-9);
+        assertTrue("the foe took its interpolation step after the agent: " + after, after < start - 1e-6);
+        bot.tick();
+        assertEquals("the next tick's agent sees that step", after, seen.get(before + 1), 1e-9);
+    }
+
     @Test
     public void listenerProxyAnswersTheContractForAllThreePhases() {
         bot.start();

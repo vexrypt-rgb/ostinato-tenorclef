@@ -1,0 +1,9 @@
+view lags own by -3 n 95 median 0.801 p90 1.157
+view lags own by -2 n 96 median 0.590 p90 0.887
+view lags own by -1 n 96 median 0.330 p90 0.586
+view lags own by 0 n 96 median 0.000 p90 0.255
+view lags own by 1 n 95 median 0.204 p90 0.411
+view lags own by 2 n 94 median 0.414 p90 0.755
+view lags own by 3 n 93 median 0.610 p90 1.045
+view lags own by 4 n 92 median 0.804 p90 1.254
+view lags own by 5 n 91 median 0.950 p90 1.453

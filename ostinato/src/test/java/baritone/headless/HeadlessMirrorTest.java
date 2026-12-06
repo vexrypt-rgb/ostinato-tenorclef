@@ -220,6 +220,29 @@ public class HeadlessMirrorTest {
         }
     }
 
+    /**
+     * The arena teleports both fighters onto a pad and starts the fight a moment later, so the foe is added while the
+     * mirror is still off. A client builds every entity in a client level, and 26.3 picks the entity's interpolation at
+     * construction (SteppedInterpolationHandler.create: a client level interpolates, a server level only tracks). Built
+     * outside the client view, the foe snapped to each move for the whole fight: the bot saw an approaching foe up to three
+     * steps nearer than a client could (Grim Reach 3.0-3.5 on sprint-in hits, Phase 5 smoke-grim4).
+     */
+    @Test
+    public void aFoeAddedBeforeTheMirrorWasOnIsInterpolatedOnceItIs() {
+        Fixture f = new Fixture(false);
+        f.tracker.setMirror(true);
+        LivingEntity alice = f.alice();
+        assertNotNull(alice);
+        VecDeltaCodec server = new VecDeltaCodec();
+        server.setBase(new Vec3(0, 64, 0));
+        f.tracker.handle(new ClientboundMoveEntityPacket.Pos(7, server.tryEncode(new Vec3(0.75, 64, 0)), true), 1);
+        assertTrue("the entity has not arrived yet: " + alice.getX(), alice.getX() < 0.75 - 0.1);
+        for (int i = 0; i < 6; i++) {
+            f.tracker.tick();
+        }
+        assertEquals("and arrives", 0.75, alice.getX(), 1e-3);
+    }
+
     // handleEntityEvent forwards everything but three sound/particle ids to the entity. For a mob the death event sets its
     // health to 0; for a player it does not (vanilla: "if (!(this instanceof Player))"): a player's death reaches the client
     // as its health in the entity data. Either way the entity stays until the server removes it.

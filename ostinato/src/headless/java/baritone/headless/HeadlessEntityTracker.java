@@ -285,6 +285,14 @@ public final class HeadlessEntityTracker {
         if (level == null || tracked == null) {
             return null;
         }
+        // A client builds its entities in a client level, and 26.3 picks an entity's interpolation in its constructor
+        // (SteppedInterpolationHandler.create: interpolate on a client level, only track on a server one). Built outside
+        // the client view (added before the mirror was on, or bound later), a fight's foe snapped to every move.
+        if (level instanceof HeadlessLevel hl && !hl.isClientSide()) {
+            Entity[] made = new Entity[1];
+            hl.asClient(() -> made[0] = createEntity(level, tracked));
+            return made[0];
+        }
         try {
             Entity e;
             if ("player".equals(tracked.typeId())) {

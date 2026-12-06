@@ -343,6 +343,47 @@ public class HeadlessPvpTest {
         assertTrue("the bot ate: " + uses, uses > 0);
     }
 
+    /**
+     * Ostinato Phase 5 (Grim Simulation, predicted = 0.6 x sent): Player.attack's knockback-hit slow-down acts on the
+     * attacker's velocity before this tick's travel (handleKeybinds runs before aiStep). Each tick that sends an Attack
+     * while sprinting at full charge leaves nothing pending for the next tick, and that tick's movement is the travel
+     * from the slowed velocity: its step is at most 0.6 of the step before plus one tick's sprint acceleration. The
+     * sim is put in a sprint before each tick (the attack reads the body's sprint, synced from the sim).
+     */
+    @Test
+    public void aSprintHitSlowsTheAttackerInTheSameTick() {
+        Fight f = new Fight(4.5);
+        f.pvp("Foe");
+        int sprintHits = 0;
+        double lastStep = Double.NaN;
+        StringBuilder hits = new StringBuilder();
+        for (int t = 0; t < 120; t++) {
+            int from = f.transport.sent.size();
+            f.movement.sim().sprinting = true; // the test fight does not sprint on its own; the rule does not care how
+            boolean sprinting = f.movement.sim().sprinting;
+            float charge = f.me.getAttackStrengthScale(0.5f);
+            double x0 = f.movement.sim().x, z0 = f.movement.sim().z;
+            f.tick(1);
+            double step = Math.hypot(f.movement.sim().x - x0, f.movement.sim().z - z0);
+            boolean attacked = f.transport.sent.subList(from, f.transport.sent.size()).stream()
+                    .anyMatch(p -> p instanceof net.minecraft.network.protocol.game.ServerboundAttackPacket);
+            if (attacked) {
+                hits.append(String.format(java.util.Locale.ROOT, " t%d:spr=%b,cd=%.2f,step=%.3f", t, sprinting, charge, step));
+            }
+            if (attacked && sprinting && charge > 0.9f) {
+                sprintHits++;
+                assertFalse("the slow-down is not left for the next tick", f.movement.hasPendingVelocity());
+                if (!Double.isNaN(lastStep)) {
+                    // travel from 0.6 v: 0.6 v x 0.546 (ground drag) + at most one tick's sprinting input (0.13)
+                    assertTrue("step " + step + " after " + lastStep, step <= 0.6 * lastStep + 0.131);
+                }
+            }
+            lastStep = step;
+        }
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        assertTrue("the bot landed a sprint hit:" + hits, sprintHits > 0);
+    }
+
     /** The dataset: a fight with pvpDataset on is one gzipped JSONL file with its manifest, tick rows and result. */
     @Test
     public void aFightIsWrittenToTheDataset() throws Exception {

@@ -1101,10 +1101,12 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             player.setXRot(desiredPitch);
         }
         // Player.attack on a knockback hit scales the attacker's own velocity by (0.6, 1, 0.6) and stops its sprint (the
-        // sprint stop is carried below with the pathing flow). The sim owns the velocity, so hand it the new one.
+        // sprint stop is carried below with the pathing flow). The sim owns the velocity: it travels from the slowed one
+        // this tick, as aiStep does after handleKeybinds. Handed over as a pending velocity it landed a tick late, over
+        // the next tick's (Grim Simulation, predicted = 0.6 x sent, Phase 5 debug1).
         Vec3 after = player.getDeltaMovement();
         if (!after.equals(before)) {
-            movement.applyVelocity(after);
+            movement.setVelocityThisTick(after);
         }
     }
 

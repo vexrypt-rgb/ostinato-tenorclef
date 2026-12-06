@@ -794,3 +794,30 @@ not a result to ship. The model stays off by default.
 - The client: the gate reads `pvpModel`/`pvpModelFile` through the same `PvpProcess` code; not run on the Windows client.
 - Inference cost at 50 bots was not measured on its own: the fleet's `avgTickWorkMs` read 5.7 ms during eval5 (half the
   bots gated), not compared with a run without a model. A forward pass is 38x64 + 64x64 + 64x5 multiply-adds.
+
+## 17. Phase 5 log: anticheat matrix (in progress)
+
+Details, commands and evidence: `headless-bot-logs/pvp/phase5/README.md`. Paper 26.3 build 273 + GrimAC 2.3.75,
+10 bots, 1v1 sword/shield kit, 3-minute smoke runs:
+
+| Run | Fights | Grim flags |
+|---|---|---|
+| smoke-grim (Phase 4 code) | 61 | NoSlow 7538, BadPacketsJ 2622, Simulation 514, Reach 107, AimModulo 27, Timer 13, AntiKB 9, TimerLimit 4, Hitboxes 3 |
+| smoke-grim2 | 90 | Simulation 829, NoSlow 173, Reach 116, Hitboxes 14, AntiKB 14 |
+| smoke-grim3 | 84 | Reach 146, Simulation 10, NoSlow 3, Hitboxes 3, AntiKB 1 |
+| smoke-grim4 | 91 | Reach 83, Hitboxes 7 |
+| smoke-grim5 | 81 | none |
+
+Every fix brought the bot closer to what vanilla 26.3 does. None is aimed at a check, and each has a test that fails
+on the old code:
+1. The keys go out against the rotation of the tick's move packet.
+2. Item use follows LocalPlayer's semantics and the use slow-down.
+3. The knockback-hit slow-down applies in the attack's own tick.
+4. Remote entities tick after the keys.
+5. Mirror entities are built in the client view, so 26.3's stepped interpolation applies to them. Before this, a foe
+   added before the fight started snapped to every server move.
+
+Still to do: the scale run on Grim, then Spartan, LightAntiCheat and NoCheatPlus.
+
+Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
+may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.

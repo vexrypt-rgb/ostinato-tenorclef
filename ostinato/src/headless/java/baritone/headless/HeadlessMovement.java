@@ -317,6 +317,18 @@ public final class HeadlessMovement {
         log.add("velocity -> " + v);
     }
 
+    /**
+     * A change the bot's own input made to its velocity during this tick, before its physics (Player.attack's 0.6 on a
+     * knockback hit). Vanilla's handleKeybinds runs before aiStep, so travel moves from the slowed velocity this same
+     * tick. Only from inside {@link #tick} (the live driver's step); a server's velocity goes through applyVelocity.
+     */
+    void setVelocityThisTick(Vec3 v) {
+        sim.vx = v.x;
+        sim.vy = v.y;
+        sim.vz = v.z;
+        log.add("velocity (own input) -> " + v);
+    }
+
     boolean hasPendingVelocity() {
         synchronized (velocityLock) {
             return pendingVelocity != null;

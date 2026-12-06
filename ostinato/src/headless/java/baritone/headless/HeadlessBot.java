@@ -923,7 +923,18 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             drainingInbound = null;
         }
         transport.tick();
-        entities.tick(); // Ostinato: remote entities, when the fight mirror is on
+        try {
+            tickAfterInbound(n);
+        } finally {
+            // Ostinato: remote entities, when the fight mirror is on. Minecraft.tick: pick, handleKeybinds, THEN
+            // level.tickEntities, so a tick's crosshair and attack see the others where the last tick left them. Stepped
+            // before the keys, the bot's crosshair saw a foe one interpolation step nearer than a client could (Grim
+            // Reach 3.0-3.6, Phase 5 smoke-grim3).
+            entities.tick();
+        }
+    }
+
+    private void tickAfterInbound(long n) {
         HeadlessLiveDriver physicsHost = live;
         if (physicsHost != null) {
             physicsHost.physics().tick(); // Ostinato: world changes since the last tick, then the engine's tick
