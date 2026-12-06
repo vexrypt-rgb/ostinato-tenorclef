@@ -876,3 +876,39 @@ Phase 5 closed (the bot's behaviour is judged close enough to vanilla). Deferred
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.
+
+## 18. Combat academy (training simulator)
+
+The academy does for PvP training what the Living City does for building. A plan of cells runs on the fleet's
+headless bots, one arena at a time. Each cell is a combination of:
+
+- a fight format: any team count and size, including uneven sides;
+- a kit from `KitCatalogue`: 18 families × 7 weapon tiers × 8 armour tiers, 624 kits in all;
+- a mode: kit check, fight, dataset, train, eval or tune.
+
+The results go to `matrix.jsonl` and `report.md`, and the Command Center shows them with `--layout academy`. Usage is in
+`ostinato/docs/combat-academy.md`; the evidence, with exact commands and numbers, is in
+`headless-bot-logs/pvp/academy/README.md`.
+
+Live results on Paper 26.3 with 16 bots:
+
+- **Kit check.** 624 of 624 kits passed (1246 item checks, 0 failures, 0 admin errors). Negative controls (a bad item, a
+  bad slot, an absent player, an over-stacked pearl) are each caught.
+- **curriculum-1 (55 cells, 0 failed).** Every format, from 1v1 to ffa8 and uneven:1v2, decided every match.
+  - The model trained on that run's own tagged dataset (96 fights) showed no lift: rate 0.2-0.4 against a fair share
+    of 0.33-0.5, with every 95% interval containing the fair share.
+- **Bugs found and fixed.** Both are in the shared combat code, so they also change the client #pvp path, but only in
+  the states that were broken:
+  1. The copper sword and axe were missing from `CombatInventory.SWORDS`/`AXES`, so copper kits fought barehanded
+     (0/4 decided). After the fix: 8/8 in 1v1 and 2v2. `CombatWeaponTiersTest` now checks the lists against the item
+     registry.
+  2. With no sword, axe, spear or mace (fists, a bow, a crossbow, a thrown trident), `CombatMelee.prepare` selected
+     slot -1 and decided "swap" every tick. Before the fix, bare, bow, crossbow and trident each decided 0/4; after it,
+     8/8 each, and trident beat axe 6/8. `HeadlessPvpTest.aFighterWithNoMeleeWeaponStillFights` failed before the fix
+     and passes after it.
+- **Still open.**
+  - Crystal mirrors run past 90 s; their fighters are active (3 totems each).
+  - Spear mirrors are slow.
+  - Bow and crossbow lose to melee (bow vs sword 1/8).
+  - A thrown trident is never picked up again.
+  - 2v2 bare fights time out half the time.

@@ -1,0 +1,8 @@
+{"runId":"curriculum-1","dir":"/tmp/claude-0/-home-user/78ccebbe-a5e8-5e7e-a209-df015ae5016d/scratchpad/acad/runs","origin":[1000,-60,1000],"maxPads":8,"timeoutMs":90000,"budgetMs":360000,
+ "stages":[
+  {"mode":"fight","formats":["1v1","2v2","3v3","4v4","2v2v2","2v2v2v2","ffa4","ffa8","uneven:1v2"],"kits":"sword","matches":6},
+  {"mode":"fight","formats":["1v1"],"kits":"*,sword.*,sword.diamond@*","matches":4},
+  {"mode":"fight","formats":["1v1"],"matches":8,"matchups":[["sword","axe"],["mace","shield"],["spear","sword"],["bow","sword"],["crossbow","shield"],["trident","axe"],["sword.netherite","sword.wooden"]]},
+  {"mode":"dataset","formats":["1v1","2v2"],"kits":"sword,axe","matches":8},
+  {"mode":"train","args":["--epochs","20"]},
+  {"mode":"eval","formats":["1v1","2v2","2v2v2"],"kits":"sword","matches":10,"model":"@trained"}]}

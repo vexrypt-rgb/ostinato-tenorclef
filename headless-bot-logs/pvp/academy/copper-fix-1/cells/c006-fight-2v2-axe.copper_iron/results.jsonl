@@ -1,0 +1,8 @@
+{"match":1,"format":"2v2","pad":0,"sides":[["G1","G10"],["G11","G12"]],"result":"decided","winner":1,"eliminated":["G1","G10"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":6250,"endMs":1796565796041}
+{"match":2,"format":"2v2","pad":1,"sides":[["G13","G15"],["G16","G2"]],"result":"decided","winner":0,"eliminated":["G2","G16"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":6750,"endMs":1796565796541}
+{"match":3,"format":"2v2","pad":2,"sides":[["G3","G4"],["G5","G6"]],"result":"decided","winner":0,"eliminated":["G3","G5","G6"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":8500,"endMs":1796565798291}
+{"match":5,"format":"2v2","pad":1,"sides":[["G1","G11"],["G12","G13"]],"result":"decided","winner":1,"eliminated":["G11","G1"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":6250,"endMs":1796565804291}
+{"match":4,"format":"2v2","pad":0,"sides":[["G7","G8"],["G9","G14"]],"result":"decided","winner":0,"eliminated":["G9","G14"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":7750,"endMs":1796565805291}
+{"match":6,"format":"2v2","pad":2,"sides":[["G15","G16"],["G2","G10"]],"result":"decided","winner":1,"eliminated":["G16","G10","G15"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":9750,"endMs":1796565809541}
+{"match":7,"format":"2v2","pad":1,"sides":[["G3","G4"],["G5","G6"]],"result":"decided","winner":0,"eliminated":["G5","G6"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":5750,"endMs":1796565811541}
+{"match":8,"format":"2v2","pad":0,"sides":[["G11","G12"],["G13","G7"]],"result":"decided","winner":1,"eliminated":["G11","G7","G12"],"kits":["axe.copper@iron","axe.copper@iron"],"fightMs":12500,"endMs":1796565819291}
