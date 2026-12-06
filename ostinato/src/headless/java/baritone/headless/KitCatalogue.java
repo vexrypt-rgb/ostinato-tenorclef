@@ -23,6 +23,11 @@ import java.util.Set;
  * was used up or dropped. Nothing here is per bot or mutable: the catalogue is a pure function of the name.
  * <p>
  * Elytra kits are left out: the arena's barrier walls are 4 high, and a glide would leave the pad.
+ * <p>
+ * Ranked kits ({@code ranked:<name>}, see {@link #RANKED}) are fixed, enchanted kits copied from a competitive tier list
+ * (PvPTiers' published testing kits, fetched 2026-12-06): {@code ranked:pot}, {@code ranked:nethpot}, {@code ranked:smp},
+ * {@code ranked:mace}, {@code ranked:crystal.lt} and {@code ranked:crystal.ht}. Their armour is part of the kit, so they
+ * take no {@code @armour}; {@code ranked} (or {@code ranked:*}) picks them all.
  */
 public final class KitCatalogue {
 
@@ -77,6 +82,133 @@ public final class KitCatalogue {
 
     private static final String HEAL_II = "splash_potion[potion_contents={potion:\"minecraft:strong_healing\"}]";
 
+    /** The prefix of the ranked kits' names. */
+    public static final String RANKED_PREFIX = "ranked:";
+    /** Ranked kits by name (without the prefix), in catalogue order. */
+    private static final Map<String, Kit> RANKED = new LinkedHashMap<>();
+
+    /** An item with enchantments, as the item argument writes them ({@code sharpness:5,unbreaking:3}). */
+    static String ench(String item, String enchantments) {
+        return item + "[enchantments={" + enchantments + "}]";
+    }
+
+    /** A potion ({@code potion}, {@code splash_potion}) of a vanilla potion type ({@code strong_strength}). */
+    static String potion(String kind, String type) {
+        return kind + "[potion_contents={potion:\"minecraft:" + type + "\"}]";
+    }
+
+    /** A ranked kit's contents in fill order: the hotbar first, then the main inventory; the offhand and armour apart. */
+    private static final class Ranked {
+        final List<String[]> fill = new ArrayList<>(); // {item, count}
+        final List<Item> fixed = new ArrayList<>();
+
+        Ranked add(String item, int count, int stacks) {
+            for (int i = 0; i < stacks; i++) fill.add(new String[]{item, Integer.toString(count)});
+            return this;
+        }
+
+        Ranked add(String item, int count) {
+            return add(item, count, 1);
+        }
+
+        Ranked offhand(String item, int count) {
+            fixed.add(new Item("weapon.offhand", item, count));
+            return this;
+        }
+
+        Ranked armour(String material, String enchantments, String feetExtra, String legsInstead) {
+            fixed.add(new Item("armor.head", ench(material + "_helmet", enchantments), 1));
+            fixed.add(new Item("armor.chest", ench(material + "_chestplate", enchantments), 1));
+            fixed.add(new Item("armor.legs", ench(material + "_leggings", legsInstead != null ? legsInstead : enchantments), 1));
+            fixed.add(new Item("armor.feet", ench(material + "_boots", feetExtra != null ? enchantments + "," + feetExtra : enchantments), 1));
+            return this;
+        }
+
+        Kit kit(String name, String armour) {
+            if (fill.size() > 36) throw new IllegalStateException(name + ": " + fill.size() + " stacks do not fit 36 slots");
+            List<Item> items = new ArrayList<>();
+            for (int i = 0; i < fill.size(); i++) {
+                String slot = i < 9 ? "hotbar." + i : "inventory." + (i - 9);
+                items.add(new Item(slot, fill.get(i)[0], Integer.parseInt(fill.get(i)[1])));
+            }
+            items.addAll(fixed);
+            return new Kit(RANKED_PREFIX + name, RANKED_PREFIX + name, null, armour, items);
+        }
+    }
+
+    private static void ranked(Kit k) {
+        RANKED.put(k.name().substring(RANKED_PREFIX.length()), k);
+    }
+
+    static {
+        String strength2 = "strong_strength", speed2 = "strong_swiftness"; // II, 1:30
+        // Pot: "Diamond Sword - Sharpness 5; Bow - Power 5, Punch 2; Diamond armour Protection 4, Unbreaking 3;
+        // 24 Instant Health II; 3 each Strength II, Speed II (90 s), Regeneration I (90 s); 20 steak". The bow has no
+        // arrows in the published list: 64 go in the offhand (the hotbar and inventory are full).
+        Ranked pot = new Ranked()
+                .add(ench("diamond_sword", "sharpness:5"), 1).add(ench("bow", "power:5,punch:2"), 1)
+                .add(HEAL_II, 1, 24)
+                .add(potion("potion", strength2), 1, 3).add(potion("potion", speed2), 1, 3)
+                .add(potion("potion", "long_regeneration"), 1, 3).add("cooked_beef", 20)
+                .offhand("arrow", 64).armour("diamond", "protection:4,unbreaking:3", null, null);
+        ranked(pot.kit("pot", "diamond"));
+        // Netherite Pot: "3 totems; 2 stacks XP bottles; 1 stack golden apples; 15 splash Instant Health II; 6 splash
+        // Strength II; 6 splash Speed II; 3 splash Fire Resistance; Netherite Sword Sharpness V, Fire Aspect II;
+        // full Netherite Protection IV, Unbreaking III, Mending". One totem in the offhand.
+        Ranked neth = new Ranked()
+                .add(ench("netherite_sword", "sharpness:5,fire_aspect:2"), 1).add("golden_apple", 64).add("experience_bottle", 64, 2)
+                .add(HEAL_II, 1, 15).add(potion("splash_potion", strength2), 1, 6).add(potion("splash_potion", speed2), 1, 6)
+                .add(potion("splash_potion", "fire_resistance"), 1, 3).add("totem_of_undying", 1, 2)
+                .offhand("totem_of_undying", 1).armour("netherite", "protection:4,unbreaking:3,mending:1", null, null);
+        ranked(neth.kit("nethpot", "netherite"));
+        // SMP: "Netherite Axe Sharpness 5, Unbreaking 3; Netherite Sword Sharpness 5, Fire Aspect 2, Unbreaking 3; a
+        // second with Knockback 1; Shield Unbreaking 3, Mending; full Netherite Unbreaking 3, Mending, Protection 4, boots
+        // Feather Falling 4; 2 stacks golden apples; 2 stacks XP bottles; 3 stacks ender pearls; 1 totem; 11 sets of
+        // Strength II and Speed II; 3 Fire Resistance". With the shield in the offhand it is exactly 36 stacks.
+        String smpArmour = "protection:4,unbreaking:3,mending:1";
+        Ranked smp = new Ranked()
+                .add(ench("netherite_sword", "sharpness:5,fire_aspect:2,unbreaking:3"), 1)
+                .add(ench("netherite_axe", "sharpness:5,unbreaking:3"), 1)
+                .add(ench("netherite_sword", "sharpness:5,fire_aspect:2,knockback:1,unbreaking:3"), 1)
+                .add("golden_apple", 64, 2).add("ender_pearl", 16, 3).add("experience_bottle", 64, 2).add("totem_of_undying", 1)
+                .add(potion("potion", strength2), 1, 11).add(potion("potion", speed2), 1, 11)
+                .add(potion("potion", "fire_resistance"), 1, 3)
+                .offhand(ench("shield", "unbreaking:3,mending:1"), 1).armour("netherite", smpArmour, "feather_falling:4", null);
+        ranked(smp.kit("smp", "netherite"));
+        // Mace: "Armor protection 4, unbreaking 3, mending 1; Sword sharpness 5, unbreaking 3; Axe sharpness 5, unbreaking
+        // 3; Mace 1 density 4, unbreaking 3, wind burst 2; Mace 2 breach 3, unbreaking 3; Shield unbreaking 3, mending 1;
+        // 2 stacks golden apples; 3 stacks ender pearls; 2 stacks wind charges; 32 XP bottles; 10 Strength 2 & Speed 2
+        // splash potions; 2 totems; 1 leaping potion". The elytra is left out (4-high walls); the material is not
+        // stated: netherite. "10 Strength 2 & Speed 2" is read as 10 of each (35 stacks with the shield in the offhand).
+        Ranked mace = new Ranked()
+                .add(ench("mace", "density:4,unbreaking:3,wind_burst:2"), 1).add(ench("mace", "breach:3,unbreaking:3"), 1)
+                .add(ench("netherite_sword", "sharpness:5,unbreaking:3"), 1).add(ench("netherite_axe", "sharpness:5,unbreaking:3"), 1)
+                .add("wind_charge", 64, 2).add("golden_apple", 64, 2).add("ender_pearl", 16, 3).add("experience_bottle", 32)
+                .add("totem_of_undying", 1, 2).add(potion("splash_potion", strength2), 1, 10).add(potion("splash_potion", speed2), 1, 10)
+                .add(potion("potion", "leaping"), 1)
+                .offhand(ench("shield", "unbreaking:3,mending:1"), 1).armour("netherite", smpArmour, null, null);
+        ranked(mace.kit("mace", "netherite"));
+        // Crystal: the tier list gives rules, not a kit: respawn anchors (at most 64), glowstone, crystals, obsidian,
+        // ender chests, XP bottles, pearls and totems (14 below HT3, 8 from HT3); 4 armour pieces, one of them Blast
+        // Protection; no elytra here (and none is required). The sword and pickaxe are this catalogue's choice.
+        for (String[] t : new String[][]{{"crystal.lt", "14"}, {"crystal.ht", "8"}}) {
+            Ranked c = new Ranked()
+                    .add(ench("netherite_sword", "sharpness:5,unbreaking:3"), 1).add("end_crystal", 64).add("obsidian", 64)
+                    .add("respawn_anchor", 64).add("glowstone", 64).add("golden_apple", 64).add("ender_pearl", 16)
+                    .add("experience_bottle", 64).add(ench("netherite_pickaxe", "efficiency:5,unbreaking:3"), 1)
+                    .add("end_crystal", 64).add("obsidian", 64).add("glowstone", 64).add("ender_chest", 16)
+                    .add("experience_bottle", 64).add("ender_pearl", 16).add("totem_of_undying", 1, Integer.parseInt(t[1]) - 1)
+                    .offhand("totem_of_undying", 1)
+                    .armour("netherite", smpArmour, "feather_falling:4", "blast_protection:4,unbreaking:3,mending:1");
+            ranked(c.kit(t[0], "netherite"));
+        }
+    }
+
+    /** The ranked kits, in catalogue order. */
+    public static List<Kit> ranked() {
+        return List.copyOf(RANKED.values());
+    }
+
     private static final Map<String, Family> FAMILIES = new LinkedHashMap<>();
 
     static {
@@ -129,6 +261,13 @@ public final class KitCatalogue {
     /** One kit by name: {@code family[.tier][@armour]}, tier and armour defaulting to diamond and iron. */
     public static Kit kit(String spec) {
         String s = spec.trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith(RANKED_PREFIX)) {
+            String name = s.substring(RANKED_PREFIX.length());
+            if (name.contains("@")) throw new IllegalArgumentException(spec + ": a ranked kit's armour is part of it");
+            Kit k = RANKED.get(name);
+            if (k == null) throw new IllegalArgumentException("no ranked kit " + name + " (" + String.join(", ", RANKED.keySet()) + ")");
+            return k;
+        }
         String armour = DEFAULT_ARMOUR;
         int at = s.indexOf('@');
         if (at >= 0) {
@@ -160,13 +299,22 @@ public final class KitCatalogue {
     /**
      * Every kit a pattern names, in catalogue order, without repeats. A comma-separated list is the union of its parts;
      * {@code *} as the family, tier or armour takes every one; {@code all} is {@code *.*} in the default armour and
-     * {@code everything} is {@code *.*@*}.
+     * {@code everything} is {@code *.*@*}; {@code ranked} is every ranked kit.
      */
     public static List<Kit> expand(String pattern) {
         Map<String, Kit> out = new LinkedHashMap<>();
         for (String part : pattern.split(",")) {
             String p = part.trim().toLowerCase(Locale.ROOT);
             if (p.isEmpty()) continue;
+            if (p.equals("ranked") || p.equals(RANKED_PREFIX + "*")) {
+                for (Kit k : RANKED.values()) out.putIfAbsent(k.name(), k);
+                continue;
+            }
+            if (p.startsWith(RANKED_PREFIX)) {
+                Kit k = kit(p);
+                out.putIfAbsent(k.name(), k);
+                continue;
+            }
             if (p.equals("all")) p = "*.*";
             if (p.equals("everything")) p = "*.*@*";
             String armourPat = DEFAULT_ARMOUR;
