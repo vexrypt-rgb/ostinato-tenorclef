@@ -1,4 +1,4 @@
-# Phase 5: anticheat matrix (in progress)
+# Phase 5: anticheat matrix (done)
 
 Server: Paper 26.3 build 273 (sha256 2279e4e0...), offline, flat, Easy, mobs/time/weather off, bots not op.
 Plugins (Modrinth, sha512-verified): GrimAC 2.3.75-f319e16, PacketEvents 2.14.0 (spigot), Spartan (Legacy) 4.0.9.0,
@@ -245,7 +245,8 @@ needs spigotmc.org, which this host cannot reach). Not a bot result either way.
   classes inside a tick, or the server's anticheat competes for the same 4 cores. Open: a class-load log of the
   first fight would separate the two. Under Grim a 120 ms stall is a Timer flag, so this matters there.
 
-Open, NCP: get ProtocolLib 5.5 (a jar from the user, or permission to build 974db12 here), then scale-ncp2 with it.
+Phase 5 closed. Deferred: NCP with ProtocolLib 5.5 (a jar, or permission to build 974db12 here), then scale-ncp2;
+the first-fight slow ticks; LAC on a Spigot server.
 
 debug1: two minutes with `grim consoledebug G1/G2` (predicted P vs actual A per tick). Open lead: Simulation flags
 where P = 0.6 x A exactly, i.e. Grim applied the attacker's knockback-hit slow-down (Player.causeExtraKnockback) and

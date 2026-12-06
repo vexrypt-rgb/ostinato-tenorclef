@@ -795,7 +795,7 @@ not a result to ship. The model stays off by default.
 - Inference cost at 50 bots was not measured on its own: the fleet's `avgTickWorkMs` read 5.7 ms during eval5 (half the
   bots gated), not compared with a run without a model. A forward pass is 38x64 + 64x64 + 64x5 multiply-adds.
 
-## 17. Phase 5 log: anticheat matrix (in progress)
+## 17. Phase 5 log: anticheat matrix (done)
 
 Details, commands and evidence: `headless-bot-logs/pvp/phase5/README.md`. Paper 26.3 build 273 + GrimAC 2.3.75,
 10 bots, 1v1 sword/shield kit, 3-minute smoke runs:
@@ -869,8 +869,10 @@ hit. Paper 26.3's Player.attack fires PlayerVelocityEvent with oldMovement and s
 knockback; without ProtocolLib, NCP takes its velocity from the event. The bot moved as the server's SetEntityMotion
 said (h 0.40, dy 0.3608), as any client would, and the setbacks and kicks follow from there. NCP wants ProtocolLib
 5.5+ on 26.x. Maven Central has only 5.4.0, which does not load, and building ProtocolLib master here was not
-permitted. Still to do: NCP with ProtocolLib 5.5, the first-fight slow ticks (116-183 ms, open), and LAC on a Spigot
-server if one can be built.
+permitted.
+
+Phase 5 closed (the bot's behaviour is judged close enough to vanilla). Deferred, not started: NCP with ProtocolLib
+5.5, the first-fight slow ticks (116-183 ms), LAC on a Spigot server, and the client-vs-headless parity run.
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.
