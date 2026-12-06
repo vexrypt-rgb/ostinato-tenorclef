@@ -51,4 +51,23 @@ Output: `before-train-1v1-2.txt`.
 
 `logs/fight-20261206-194509-G15-47-G5.log.gz` shows the pattern. At ticks 911 and 1020, the bot is falling at vy -1.0, 1.3 to 2.7 blocks from a grounded, unblocking target. Each tick shows `dec=mace kE|A` and `scr=InventoryScreen`, and there's no hurt flash afterwards.
 
-After: see `after-*.txt`, from the first run on the fixed build.
+After, on the first 24 mace fight logs of train-1v1-3, the first run on the fixed build (c22aed5). The run started at epoch 1796589144, and the same commands were used with `-newermt @1796589144`. Output: `after-train-1v1-3.txt`.
+
+| bucket | registered | lost |
+|---|---|---|
+| dive, mace, screen opened on the tick | 0 | 1 |
+| dive, mace, no screen | 181 | 151 |
+| all mace dive hits | 181 of 333 (54%) | before: 99 of 1876 (5.3%) |
+
+Whole-fight effect, from `fightstats.py fights <since> [until]`:
+- before: `fights 1796583092 1796589144` (train-1v1-2);
+- after: `fights 1796589144` (train-1v1-3, partial).
+
+Outputs: `fightstats-before.txt` and `fightstats-after.txt`.
+
+| | mace logs | wins | damage dealt per log |
+|---|---|---|---|
+| train-1v1-2 (before) | 91 | 1 | 81.9 |
+| train-1v1-3 (after) | 54 | 4 | 103.9 |
+
+Most fights still don't finish within 240 s, because a gapple-and-totem ranked kit outlasts the damage. The 46% of dive hits that still don't register were not looked into here.
