@@ -12,7 +12,7 @@ import java.util.Map;
  */
 public record AcademyTelemetryFeed(boolean present, boolean running, String runId, String dir, int cellIndex, int cellsTotal,
                                    int cellsDone, int cellsFailed, int bots, int ready, String model, Cell current,
-                                   List<Cell> cells) {
+                                   List<Cell> cells, List<Cell> active, int concurrent) {
 
     /**
      * One cell: its plan (mode, format, kit label, target matches) and what it has done. {@code kits}: kit name to
@@ -50,7 +50,7 @@ public record AcademyTelemetryFeed(boolean present, boolean running, String runI
     }
 
     public static final AcademyTelemetryFeed EMPTY = new AcademyTelemetryFeed(false, false, "", "", 0, 0, 0, 0, 0, 0, "", null,
-            List.of());
+            List.of(), List.of(), 1);
 
     /** The formats of the plan's matrix cells (not kit checks or training), in plan order. */
     public List<String> formats() {
@@ -88,10 +88,12 @@ public record AcademyTelemetryFeed(boolean present, boolean running, String runI
         List<Cell> cells = new ArrayList<>();
         for (Map<String, Object> c : Json.objs(o, "cells")) cells.add(cell(c));
         Map<String, Object> cur = Json.obj(o, "current");
+        List<Cell> active = new ArrayList<>();
+        for (Map<String, Object> c : Json.objs(o, "active")) active.add(cell(c));
         return new AcademyTelemetryFeed(true, Json.bool(o, "running", false), Json.str(o, "runId", ""), Json.str(o, "dir", ""),
                 Json.i32(o, "cellIndex", 0), Json.i32(o, "cellsTotal", cells.size()), Json.i32(o, "cellsDone", 0),
                 Json.i32(o, "cellsFailed", 0), Json.i32(o, "bots", 0), Json.i32(o, "ready", 0), Json.str(o, "model", ""),
-                cur == null ? null : cell(cur), List.copyOf(cells));
+                cur == null ? null : cell(cur), List.copyOf(cells), List.copyOf(active), Json.i32(o, "concurrent", 1));
     }
 
     static Cell cell(Map<String, Object> c) {

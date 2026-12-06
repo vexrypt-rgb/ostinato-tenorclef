@@ -1,0 +1,2 @@
+{"runId":"mixed-c8","dir":"/tmp/claude-0/-home-user/78ccebbe-a5e8-5e7e-a209-df015ae5016d/scratchpad/acad/runs","origin":[1000,-60,1000],"maxPads":8,"timeoutMs":90000,"budgetMs":600000,"concurrent":8,
+ "stages":[{"mode":"fight","formats":["1v1","2v2","uneven:2v3","3v3","uneven:4v4v5"],"kits":"sword","matches":6}]}

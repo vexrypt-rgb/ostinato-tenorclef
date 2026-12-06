@@ -64,10 +64,14 @@ final class AcademyRunner {
     /**
      * From {@code POST /academy/start}: the plan ({@link CombatAcademy#plan}) and {"dir": "headless-bot-logs/pvp/academy",
      * "runId": "...", "origin": [x,y,z], "padSpacing": 128, "wallRadius": 16, "radius": 3, "settleMs": 1500,
-     * "maxPads": 16, "bots": 0, "scale": true, "scalePrefix": "Academy", "padReset": "grass_block" (null: none),
+     * "maxPads": 16, "concurrent": 8 (cells at once, each on its own row of pads; 1: one at a time),
+     * "bots": 0, "scale": true, "scalePrefix": "Academy", "padReset": "grass_block" (null: none),
      * "datasetRoot": "...", "python": "python3", "trainScript": "tools/train/train_gate.py",
      * "rcon": {"host","port","password"} (default: -Dostinato.rcon.host, .port, .password), "worldRules": [...]}.
      */
+    /** Cells at once when the plan does not say: enough rows of pads that a fleet's bots are rarely idle. */
+    static final int DEFAULT_CONCURRENT = 8;
+
     static AcademyRunner start(JsonObject req, HeadlessFleetController fleet) {
         List<CombatAcademy.Cell> cells = CombatAcademy.plan(req);
         String runId = CombatAcademy.str(req, "runId", CombatAcademy.newRunId()).replaceAll("[^A-Za-z0-9_.-]", "_");
@@ -85,7 +89,7 @@ final class AcademyRunner {
                 CombatAcademy.num(req, "maxPads", 16), CombatAcademy.num(req, "bots", 0),
                 !req.has("scale") || req.get("scale").getAsBoolean(),
                 req.has("padReset") && req.get("padReset").isJsonNull() ? null : CombatAcademy.str(req, "padReset", "grass_block"),
-                root == null ? null : Path.of(root));
+                root == null ? null : Path.of(root), CombatAcademy.num(req, "concurrent", DEFAULT_CONCURRENT));
         JsonObject rcon = req.has("rcon") ? req.getAsJsonObject("rcon") : new JsonObject();
         // the fleet's own RCON defaults (-Dostinato.rcon.host/port/password at launch), so the Command Center's Start needs no secret
         ArenaAdmin admin = new RconAdmin(CombatAcademy.str(rcon, "host", System.getProperty("ostinato.rcon.host", "127.0.0.1")),

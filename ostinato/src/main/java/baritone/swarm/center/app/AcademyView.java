@@ -62,6 +62,12 @@ public final class AcademyView implements LayoutView {
                 Json.map("mode", "fight", "formats", List.of("2v2", "2v2v2", "2v2v2v2", "ffa4"), "kits", "sword,axe", "matches", 10)))));
         PRESETS.put("Outnumbered: 1v2 and 2v3", Json.write(Json.map("stages", List.of(
                 Json.map("mode", "fight", "formats", List.of("uneven:1v2", "uneven:2v3"), "kits", "sword,totem,shield", "matches", 10)))));
+        PRESETS.put("Mixed formats at once: 1v1, 2v3, 4v4v5", Json.write(Json.map("concurrent", 8, "stages", List.of(
+                Json.map("mode", "fight", "formats", List.of("1v1", "uneven:2v3", "uneven:4v4v5"), "kits", "sword,axe", "matches", 10)))));
+        // ranked fights (healing potions, totems, golden apples) last minutes: live, 10 of 12 timed out at 120 s
+        PRESETS.put("Ranked kits: pot, nethpot, smp, mace, crystal", Json.write(Json.map("concurrent", 8, "timeoutMs", 300000, "stages", List.of(
+                Json.map("mode", "kitcheck", "kits", "ranked"),
+                Json.map("mode", "fight", "formats", List.of("1v1", "2v2"), "kits", "ranked", "matches", 10)))));
         PRESETS.put("Matchups: weapon against weapon", Json.write(Json.map("stages", List.of(
                 Json.map("mode", "fight", "formats", List.of("1v1"), "matches", 20, "matchups", List.of(
                         List.of("sword", "axe"), List.of("mace", "shield"), List.of("spear", "sword"), List.of("bow", "sword"),
@@ -286,8 +292,19 @@ public final class AcademyView implements LayoutView {
         progress.setValue(permille);
         progress.setString(String.format(Locale.ROOT, "%.1f%%", permille / 10.0));
         AcademyTelemetryFeed.Cell cur = last.current();
-        hudCurrent.setText(cur == null ? "Current: none" : "Current: " + cur.mode() + " " + cur.format() + " " + cur.kit()
-                + " (" + cur.finished() + "/" + cur.target() + ", " + cur.active() + " on " + cur.pads() + " pads)");
+        if (last.active().size() > 1) {
+            // several cells side by side: name each format, with its matches done of its target
+            StringBuilder sb = new StringBuilder("Running " + last.active().size() + " cells: ");
+            for (int i = 0; i < last.active().size(); i++) {
+                AcademyTelemetryFeed.Cell c = last.active().get(i);
+                sb.append(i > 0 ? ", " : "").append(c.format()).append(' ').append(c.kit()).append(" ")
+                        .append(c.finished()).append('/').append(c.target());
+            }
+            hudCurrent.setText(sb.toString());
+        } else {
+            hudCurrent.setText(cur == null ? "Current: none" : "Current: " + cur.mode() + " " + cur.format() + " " + cur.kit()
+                    + " (" + cur.finished() + "/" + cur.target() + ", " + cur.active() + " on " + cur.pads() + " pads)");
+        }
         hudModel.setText(last.model().isEmpty() ? "Model: none trained" : "Model: " + last.model());
         int checked = 0, passed = 0;
         for (AcademyTelemetryFeed.Cell c : last.cells()) {

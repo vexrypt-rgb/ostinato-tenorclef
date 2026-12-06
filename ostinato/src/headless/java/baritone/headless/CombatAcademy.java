@@ -39,6 +39,13 @@ import java.util.function.Function;
  *   this run), the others with the heuristic alone; the cell reports the model side's wins against its fair share.</li>
  *   <li>{@code tune}: the fleet's shared learner (FleetSpsa) tunes in duels, into the cell's own directory.</li>
  * </ul>
+ * Several cells can run at once ({@link Settings#concurrent}): each running cell has its own row of pads (one pad
+ * spacing further along z per row) and its own bots, reserved by name, so a 1v1, a 2v3 and a 4v4v5 fight side by side
+ * on one fleet. The free bots are shared out between the cells waiting for them, the largest formats first; the first
+ * waiting cell that does not fit keeps its bots' worth back from the smaller ones, so it is not starved by them.
+ * A train cell starts once every cell before it is over, and an eval of {@code @trained} once every train cell before
+ * it is. With {@code concurrent} 1 the cells run one at a time on the whole fleet, as before.
+ * <p>
  * The fleet is scaled up to the largest cell's players when it is short (live, as the City's scaler). Everything a run
  * writes goes under {@code dir/<runId>/}: the plan, one directory per cell with its match results, {@code matrix.jsonl}
  * (one summary line per cell) and {@code report.md} (the kit by format matrix, matchups, model evaluation, kit check).
@@ -110,10 +117,23 @@ public final class CombatAcademy {
         }
     }
 
-    /** Settings shared by every cell. */
+    /**
+     * Settings shared by every cell. {@code concurrent}: how many cells may run at once (each on its own row of pads);
+     * 1 runs them one at a time on the whole fleet.
+     */
     public record Settings(Path runDir, String runId, int originX, int originY, int originZ, int padSpacing, int wallRadius,
                            double radius, long settleMs, int maxPads, int bots, boolean scale, String padReset,
-                           Path datasetRoot) {
+                           Path datasetRoot, int concurrent) {
+        public Settings {
+            concurrent = Math.max(1, concurrent);
+        }
+
+        /** One cell at a time. */
+        public Settings(Path runDir, String runId, int originX, int originY, int originZ, int padSpacing, int wallRadius,
+                        double radius, long settleMs, int maxPads, int bots, boolean scale, String padReset, Path datasetRoot) {
+            this(runDir, runId, originX, originY, originZ, padSpacing, wallRadius, radius, settleMs, maxPads, bots, scale,
+                    padReset, datasetRoot, 1);
+        }
     }
 
     private enum State { PENDING, WAITING, RUNNING, STOPPING, TRAINING, DONE, SKIPPED, FAILED }
@@ -124,10 +144,31 @@ public final class CombatAcademy {
         HeadlessArena arena;
         baritone.process.FleetSpsa learner;
         CompletableFuture<Path> training;
-        long startMs = -1, endMs = -1, waitSinceMs = -1, stopAtMs = -1;
+        long startMs = -1, endMs = -1, shortSinceMs = -1, stopAtMs = -1;
         String error;
         JsonObject summary;
         boolean asked;
+        /** The row of pads this cell's arena uses (0: the origin's), -1 before it has one. */
+        int lane = -1;
+        /** The bots this cell fights with, by name; null: the whole fleet (one cell at a time). */
+        java.util.Set<String> reserved;
+
+        boolean terminal() {
+            return state == State.DONE || state == State.SKIPPED || state == State.FAILED;
+        }
+
+        boolean active() {
+            return state == State.WAITING || state == State.RUNNING || state == State.STOPPING || state == State.TRAINING;
+        }
+
+        /** This cell's seats: its reserved bots, or the whole fleet. */
+        List<ArenaSeat> seats() {
+            List<ArenaSeat> all = fleet.seats();
+            if (reserved == null) return all;
+            List<ArenaSeat> out = new ArrayList<>();
+            for (ArenaSeat s : all) if (reserved.contains(s.name())) out.add(s);
+            return out;
+        }
 
         Run(Cell cell) {
             this.cell = cell;
@@ -147,7 +188,6 @@ public final class CombatAcademy {
     private final Fleet fleet;
     private final Trainer trainer;
     private final Function<Path, Object> modelLoader;
-    private int current;
     private boolean running = true, aborted, reported;
     private Path trainedModel;
     private final long createdMs;
@@ -250,21 +290,27 @@ public final class CombatAcademy {
     // ------------------------------------------------------------------ stepping
 
     public synchronized boolean finished() {
-        return current >= runs.size();
+        for (Run r : runs) if (!r.terminal()) return false;
+        return true;
     }
 
     /** Every cell over and the report written. */
     public synchronized boolean done() {
-        return current >= runs.size() && reported;
+        return finished() && reported;
     }
 
-    /** Stop: the current cell's matches end as usual (or at once with {@code abort}), no later cell starts. */
+    /** The first cell not over yet (the plan's position), or the number of cells. */
+    private int firstOpen() {
+        for (int i = 0; i < runs.size(); i++) if (!runs.get(i).terminal()) return i;
+        return runs.size();
+    }
+
+    /** Stop: the running cells' matches end as usual (or at once with {@code abort}), no other cell starts. */
     public synchronized void stop(boolean abort, long nowMs) {
         running = false;
         aborted |= abort;
-        if (current < runs.size()) {
-            Run r = runs.get(current);
-            if (r.arena != null) {
+        for (Run r : runs) {
+            if (r.arena != null && (r.state == State.RUNNING || r.state == State.STOPPING)) {
                 r.arena.stop(abort, nowMs);
                 if (r.state == State.RUNNING) {
                     r.state = State.STOPPING;
@@ -274,68 +320,78 @@ public final class CombatAcademy {
             if (r.state == State.PENDING || r.state == State.WAITING) {
                 r.state = State.SKIPPED;
                 r.error = "stopped";
-                current++;
-            }
-        }
-        if (!running) {
-            for (int i = current; i < runs.size(); i++) {
-                Run r = runs.get(i);
-                if (r.state == State.PENDING) {
-                    r.state = State.SKIPPED;
-                    r.error = "stopped";
-                }
             }
         }
     }
 
-    /** One academy step: start, step and finish the current cell. */
+    /** One academy step: step the running cells, start the cells that may start, seat the ones waiting for bots. */
     public synchronized void step(long nowMs) {
-        if (current >= runs.size()) {
+        if (finished()) {
             if (!reported) {
                 reported = true;
                 writeReport();
             }
             return;
         }
-        Run r = runs.get(current);
-        switch (r.state) {
-            case PENDING -> begin(r, nowMs);
-            case WAITING -> waitForBots(r, nowMs);
-            case RUNNING -> {
-                r.arena.step(nowMs);
-                JsonObject st = r.arena.statusJson();
-                int finished = st.get("finished").getAsInt();
-                if (finished >= r.cell.matches() && r.arena.idle()) {
-                    finish(r, nowMs);
-                } else if (nowMs - r.startMs >= r.cell.budgetMs()) {
-                    r.arena.stop(false, nowMs);
-                    r.state = State.STOPPING;
-                    r.stopAtMs = nowMs;
-                }
-            }
-            case STOPPING -> {
-                r.arena.step(nowMs);
-                if (!r.arena.idle() && nowMs - r.stopAtMs > r.cell.timeoutMs() + 10_000) r.arena.stop(true, nowMs);
-                if (r.arena.idle()) finish(r, nowMs);
-            }
-            case TRAINING -> {
-                if (r.training.isDone()) {
-                    try {
-                        trainedModel = r.training.join();
-                    } catch (RuntimeException e) {
-                        r.error = "training failed: " + (e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+        for (Run r : runs) {
+            switch (r.state) {
+                case RUNNING -> {
+                    r.arena.step(nowMs);
+                    JsonObject st = r.arena.statusJson();
+                    int finished = st.get("finished").getAsInt();
+                    if (finished >= r.cell.matches() && r.arena.idle()) {
+                        finish(r, nowMs);
+                    } else if (nowMs - r.startMs >= r.cell.budgetMs()) {
+                        r.arena.stop(false, nowMs);
+                        r.state = State.STOPPING;
+                        r.stopAtMs = nowMs;
                     }
-                    finish(r, nowMs);
+                }
+                case STOPPING -> {
+                    r.arena.step(nowMs);
+                    if (!r.arena.idle() && nowMs - r.stopAtMs > r.cell.timeoutMs() + 10_000) r.arena.stop(true, nowMs);
+                    if (r.arena.idle()) finish(r, nowMs);
+                }
+                case TRAINING -> {
+                    if (r.training.isDone()) {
+                        try {
+                            trainedModel = r.training.join();
+                        } catch (RuntimeException e) {
+                            r.error = "training failed: " + (e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+                        }
+                        finish(r, nowMs);
+                    }
+                }
+                default -> {
                 }
             }
-            default -> current++;
         }
+        int active = 0;
+        for (Run r : runs) if (r.active()) active++;
+        for (int i = 0; i < runs.size() && active < settings.concurrent(); i++) {
+            Run r = runs.get(i);
+            if (r.state != State.PENDING || !mayStart(i)) continue;
+            begin(r, nowMs);
+            if (r.active()) active++;
+        }
+        seat(nowMs);
+    }
+
+    /** A train cell waits for every cell before it; an eval of this run's trained model waits for every train cell before it. */
+    private boolean mayStart(int i) {
+        Cell c = runs.get(i).cell;
+        for (int j = 0; j < i; j++) {
+            Run e = runs.get(j);
+            if (e.terminal()) continue;
+            if (c.mode() == Mode.TRAIN) return false;
+            if (c.mode() == Mode.EVAL && "@trained".equals(c.model()) && e.cell.mode() == Mode.TRAIN) return false;
+        }
+        return true;
     }
 
     private void begin(Run r, long nowMs) {
         if (!running) {
             r.state = State.SKIPPED;
-            current++;
             return;
         }
         r.startMs = nowMs;
@@ -367,39 +423,117 @@ public final class CombatAcademy {
             return;
         }
         r.state = State.WAITING;
-        r.waitSinceMs = nowMs;
-        waitForBots(r, nowMs);
     }
 
-    private void waitForBots(Run r, long nowMs) {
-        int need = r.cell.format().players();
-        int ready = 0;
-        for (ArenaSeat s : fleet.seats()) if (s.ready()) ready++;
-        if (ready < need) {
-            if (settings.scale() && !r.asked && fleet.size() < need) {
-                fleet.scaleTo(Math.min(100, Math.max(need, settings.bots())));
-                r.asked = true;
-            }
-            if (nowMs - r.waitSinceMs > WAIT_FOR_BOTS_MS) {
-                r.state = State.SKIPPED;
-                r.error = "needs " + need + " ready bots, had " + ready;
-                r.endMs = nowMs;
-                summarise(r);
-                current++;
-            }
-            return;
+    /**
+     * Seats the waiting cells, the largest formats first (plan order among equals). A cell the whole fleet's ready bots
+     * cannot hold asks for a bigger fleet and, short for {@link #WAIT_FOR_BOTS_MS}, is skipped. The others share the free
+     * ready bots in two passes: first one pad (one match) each, so as many formats as fit fight side by side; the first
+     * cell that does not fit holds its players back from the smaller ones, so it starts as soon as enough bots come free. Then the bots left over
+     * go round the seated cells a pad at a time, up to {@code maxPads} and the cell's matches (a cell's own {@code pads}
+     * is taken as asked).
+     */
+    private void seat(long nowMs) {
+        List<Run> waiting = new ArrayList<>();
+        for (Run r : runs) if (r.state == State.WAITING) waiting.add(r);
+        if (waiting.isEmpty()) return;
+        // largest formats first (plan order among equals), the smaller ones fill the bots left over: a 4v4v5 seated
+        // after the small cells waits for them to end and is the run's critical path (live: mixed-c8 waited 56 s)
+        waiting.sort(java.util.Comparator.comparingInt((Run r) -> -r.cell.format().players()));
+        List<ArenaSeat> all = fleet.seats();
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        boolean wholeFleetTaken = false;
+        for (Run r : runs) {
+            if (!r.active() || r.state == State.WAITING || r.state == State.TRAINING) continue;
+            if (r.reserved == null) wholeFleetTaken = true;
+            else taken.addAll(r.reserved);
         }
-        int pads = r.cell.pads() > 0 ? r.cell.pads() : Math.max(1, Math.min(settings.maxPads(), ready / need));
+        int totalReady = 0;
+        List<ArenaSeat> free = new ArrayList<>();
+        for (ArenaSeat s : all) {
+            if (!s.ready()) continue;
+            totalReady++;
+            if (!wholeFleetTaken && !taken.contains(s.name())) free.add(s);
+        }
+        int avail = free.size(), held = 0;
+        List<Run> seated = new ArrayList<>();
+        List<int[]> pads = new ArrayList<>(); // {pads, cap}
+        for (Run r : waiting) {
+            int need = r.cell.format().players();
+            if (totalReady < need) {
+                if (settings.scale() && !r.asked && fleet.size() < need) {
+                    fleet.scaleTo(Math.min(100, Math.max(need, settings.bots())));
+                    r.asked = true;
+                }
+                if (r.shortSinceMs < 0) r.shortSinceMs = nowMs;
+                if (nowMs - r.shortSinceMs > WAIT_FOR_BOTS_MS) {
+                    r.state = State.SKIPPED;
+                    r.error = "needs " + need + " ready bots, had " + totalReady;
+                    r.endMs = nowMs;
+                    summarise(r);
+                }
+                continue;
+            }
+            r.shortSinceMs = -1;
+            if (avail - held < need) {
+                if (held == 0) held = need;
+                continue;
+            }
+            int cap = r.cell.pads() > 0 ? r.cell.pads() : Math.max(1, Math.min(settings.maxPads(), r.cell.matches()));
+            seated.add(r);
+            pads.add(new int[]{1, cap});
+            avail -= need;
+        }
+        for (boolean grew = true; grew; ) {
+            grew = false;
+            for (int i = 0; i < seated.size(); i++) {
+                int need = seated.get(i).cell.format().players();
+                int[] p = pads.get(i);
+                if (p[0] < p[1] && avail - held >= need) {
+                    p[0]++;
+                    avail -= need;
+                    grew = true;
+                }
+            }
+        }
+        for (int i = 0; i < seated.size(); i++) {
+            Run r = seated.get(i);
+            int n = pads.get(i)[0], need = r.cell.format().players();
+            if (settings.concurrent() > 1) {
+                java.util.Set<String> mine = new java.util.LinkedHashSet<>();
+                for (java.util.Iterator<ArenaSeat> it = free.iterator(); it.hasNext() && mine.size() < n * need; ) {
+                    mine.add(it.next().name());
+                    it.remove();
+                }
+                r.reserved = mine;
+            } else {
+                r.reserved = null; // one cell at a time: the whole fleet, as before
+            }
+            startArena(r, r.cell.pads() > 0 ? r.cell.pads() : n, nowMs);
+        }
+    }
+
+    /** The lowest row of pads no running cell uses. */
+    private int freeLane() {
+        java.util.Set<Integer> used = new java.util.HashSet<>();
+        for (Run r : runs) if (r.active() && r.lane >= 0) used.add(r.lane);
+        int lane = 0;
+        while (used.contains(lane)) lane++;
+        return lane;
+    }
+
+    private void startArena(Run r, int pads, long nowMs) {
         String tag = settings.runId() + "/" + r.cell.id();
         List<HeadlessArena.SideKit> sideKits = new ArrayList<>();
         for (KitCatalogue.Kit k : r.cell.kits()) sideKits.add(new HeadlessArena.SideKit(k.name(), k.commands(), k.itemIds()));
+        int lane = freeLane();
         HeadlessArena.Config config = new HeadlessArena.Config(r.cell.format(), pads, settings.originX(), settings.originY(),
-                settings.originZ(), settings.padSpacing(), settings.radius(), settings.settleMs(), r.cell.timeoutMs(),
-                HeadlessArena.Config.defaultKit(), r.dir().resolve("results.jsonl"), r.cell.matches(), settings.wallRadius(),
-                sideKits);
+                settings.originZ() + lane * settings.padSpacing(), settings.padSpacing(), settings.radius(), settings.settleMs(),
+                r.cell.timeoutMs(), HeadlessArena.Config.defaultKit(), r.dir().resolve("results.jsonl"), r.cell.matches(),
+                settings.wallRadius(), sideKits);
         HeadlessArena arena;
         try {
-            arena = new HeadlessArena(config, admin, fleet::seats);
+            arena = new HeadlessArena(config, admin, r::seats);
         } catch (IllegalArgumentException e) {
             fail(r, nowMs, e.getMessage());
             return;
@@ -419,15 +553,16 @@ public final class CombatAcademy {
             }
         }
         if (r.cell.mode() == Mode.DATASET) {
-            for (ArenaSeat s : fleet.seats()) s.dataset(tag);
+            for (ArenaSeat s : r.seats()) s.dataset(tag);
         }
         if (r.cell.mode() == Mode.TUNE) {
             r.learner = new baritone.process.FleetSpsa(r.dir().resolve("tune"), r.cell.index() * 7919L + 1, 16, 0.16,
                     line -> System.out.println("[CombatAcademy " + r.cell.id() + "] " + line));
-            for (ArenaSeat s : fleet.seats()) s.tuning(r.learner);
+            for (ArenaSeat s : r.seats()) s.tuning(r.learner);
             arena.setTuning(r.learner);
         }
         r.arena = arena;
+        r.lane = lane;
         r.state = State.RUNNING;
         r.startMs = nowMs; // the cell's budget counts from its first match, not from the wait
         arena.step(nowMs);
@@ -438,7 +573,6 @@ public final class CombatAcademy {
         r.error = why;
         r.endMs = nowMs;
         summarise(r);
-        current++;
     }
 
     private void finish(Run r, long nowMs) {
@@ -447,15 +581,14 @@ public final class CombatAcademy {
             List<String> release = r.arena.releaseCommands();
             if (!release.isEmpty()) admin.run(release);
         }
-        if (r.cell.mode() == Mode.DATASET) for (ArenaSeat s : fleet.seats()) s.dataset(null);
+        if (r.cell.mode() == Mode.DATASET) for (ArenaSeat s : r.seats()) s.dataset(null);
         if (r.learner != null) {
-            for (ArenaSeat s : fleet.seats()) s.tuning(null);
+            for (ArenaSeat s : r.seats()) s.tuning(null);
             r.learner.save();
         }
         r.state = r.error == null ? State.DONE : State.FAILED;
         if (r.cell.mode() != Mode.TRAIN && aborted) r.error = r.error == null ? "aborted" : r.error;
         summarise(r);
-        current++;
     }
 
     // ------------------------------------------------------------------ results
@@ -667,11 +800,13 @@ public final class CombatAcademy {
 
     public synchronized JsonObject statusJson() {
         JsonObject o = new JsonObject();
-        o.addProperty("running", running && current < runs.size());
+        o.addProperty("running", running && !finished());
         o.addProperty("runId", settings.runId());
         o.addProperty("dir", settings.runDir().toString());
-        o.addProperty("cellIndex", Math.min(current, runs.size()));
+        int open = firstOpen();
+        o.addProperty("cellIndex", open);
         o.addProperty("cellsTotal", runs.size());
+        o.addProperty("concurrent", settings.concurrent());
         int done = 0, failed = 0;
         for (Run r : runs) {
             if (r.state == State.DONE) done++;
@@ -685,30 +820,46 @@ public final class CombatAcademy {
         o.addProperty("ready", ready);
         o.addProperty("createdMs", createdMs);
         if (trainedModel != null) o.addProperty("model", trainedModel.toString());
-        if (current < runs.size()) {
-            Run r = runs.get(current);
-            JsonObject c = cellHead(r);
-            if (r.arena != null) {
-                JsonObject st = r.arena.statusJson();
-                c.addProperty("started", st.get("started").getAsInt());
-                c.addProperty("finished", st.get("finished").getAsInt());
-                c.addProperty("timeouts", st.get("timeouts").getAsInt());
-                c.addProperty("pads", st.get("pads").getAsInt());
-                c.addProperty("active", st.getAsJsonArray("active").size());
-                if (st.has("modelEval")) c.add("modelEval", st.getAsJsonObject("modelEval"));
-            }
-            o.add("current", c);
-        }
+        if (open < runs.size()) o.add("current", live(runs.get(open)));
+        JsonArray now = new JsonArray();
+        for (Run r : runs) if (r.active()) now.add(live(r));
+        o.add("active", now);
         JsonArray cells = new JsonArray();
-        for (Run r : runs) cells.add(r.summary != null ? r.summary : cellHead(r));
+        for (Run r : runs) cells.add(r.summary != null ? r.summary : live(r));
         o.add("cells", cells);
         return o;
     }
 
-    /** The current cell's arena status (tests: the referee reads the matches fighting now). Null between arenas. */
+    /** A cell's head with its arena's live counts (when it has an arena). */
+    private JsonObject live(Run r) {
+        JsonObject c = cellHead(r);
+        if (r.arena != null) {
+            JsonObject st = r.arena.statusJson();
+            c.addProperty("started", st.get("started").getAsInt());
+            c.addProperty("finished", st.get("finished").getAsInt());
+            c.addProperty("timeouts", st.get("timeouts").getAsInt());
+            c.addProperty("pads", st.get("pads").getAsInt());
+            c.addProperty("active", st.getAsJsonArray("active").size());
+            c.addProperty("lane", r.lane);
+            if (r.reserved != null) c.addProperty("bots", r.reserved.size());
+            if (st.has("modelEval")) c.add("modelEval", st.getAsJsonObject("modelEval"));
+        }
+        return c;
+    }
+
+    /** The matches fighting now in every running cell's arena (tests: the referee reads them). Null with no arena. */
     synchronized JsonObject arenaStatusForTest() {
-        if (current >= runs.size() || runs.get(current).arena == null) return null;
-        return runs.get(current).arena.statusJson();
+        JsonArray active = new JsonArray();
+        boolean any = false;
+        for (Run r : runs) {
+            if (r.arena == null || !(r.state == State.RUNNING || r.state == State.STOPPING)) continue;
+            any = true;
+            active.addAll(r.arena.statusJson().getAsJsonArray("active"));
+        }
+        if (!any) return null;
+        JsonObject o = new JsonObject();
+        o.add("active", active);
+        return o;
     }
 
     // ------------------------------------------------------------------ helpers

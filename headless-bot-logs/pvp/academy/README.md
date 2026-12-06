@@ -125,3 +125,53 @@ The fix: `CombatMelee.prepare` fights with whatever is in hand when there is no 
 - Bow and crossbow lose to melee (bow vs sword 1/8).
 - 2v2 bare fights often time out.
 - The thrown trident is never picked up again.
+
+## 5. ranked-kits-1 and ranked-kits-2: the ranked kits
+
+The `ranked:` kits copy PvPTiers' published testing kits (pvptiers.com `/api/tierlists`, fetched 2026-12-06): pot,
+nethpot, smp, mace, crystal.lt and crystal.ht. Their contents and the differences from the published lists are in
+`ostinato/docs/combat-academy.md`. Both runs used 20 bots and `"concurrent": 8`.
+
+- **Kit check (ranked-kits-1, `plan-ranked.json`).** 6 of 6 kits passed: every enchanted item and potion was accepted
+  by the server and reached every fighter, with 0 admin errors. Separately, `KitCatalogueTest` parses every item with
+  the game's own `ItemParser`.
+- **Fights with a 120 s timeout (ranked-kits-1).** Only SMP was decided: 6/6 in 1v1 (36.6 s mean) and 6/6 in 2v2
+  (57.6 s). Pot, nethpot, mace and both crystal kits timed out in every match, in 1v1 and 2v2 (5 of 5 each). These are
+  real fights: the logs show 132 hits, 57 potions and 43 eats in one 120 s pot fight. Healing potions, totems and
+  golden apples simply last longer than 120 s.
+- **Fights with a 300 s timeout (ranked-kits-2, `plan-ranked2.json`), 1v1, 4 matches each:**
+
+| Kit | Decided | Mean decided fight |
+|---|---|---|
+| ranked:pot | 4/4 | 194.7 s |
+| ranked:nethpot | 4/4 | 242.2 s |
+| ranked:smp | 4/4 | 42.9 s |
+| ranked:mace | 1/4 | 155.5 s |
+| ranked:crystal.lt | 0/4 | - |
+| ranked:crystal.ht | 0/4 | - |
+
+In the crystal fights, both fighters' health drops to 1-1.7 (a G6 vs G7 log: 3177 crystal decisions, 1296 eat, 216
+mend), but 8 or 14 totems, golden apples and Mending outlast 300 s. The ranked preset now uses a 300 s timeout.
+
+## 6. mixed-c1, mixed-c8, mixed-c8b: several cells at once
+
+The same plan was run three ways: 1v1, 2v2, uneven:2v3, 3v3 and uneven:4v4v5, diamond sword, 6 matches each,
+20 bots. Wall time runs from the first match's start to the last match's end, read from `results.jsonl`.
+
+| Run | `concurrent` | Seating | Decided | Wall time |
+|---|---|---|---|---|
+| mixed-c1 | 1 | one cell at a time | 29/30 (1 timeout in 3v3) | 270.0 s |
+| mixed-c8 | 8 | plan order | 30/30 | 199.5 s |
+| mixed-c8b | 8 | largest formats first | 30/30 | 142.5 s |
+
+- **mixed-c8.** The four small cells started together on lanes 0-3. The 4v4v5 (13 players) waited for their bots and
+  was the critical path.
+- **mixed-c8b.** The 4v4v5 and the 3v3 started together (19 of 20 bots); the smaller cells followed as bots came free.
+- **Caveat.** mixed-c1 lost about 90 s to its one timeout, so the speed-up of seating side by side for this plan is
+  about 1.4× to 1.9×.
+
+Unit tests:
+- `CombatAcademyTest.mixedFormatsFightSideBySideOnTheirOwnPadsAndBots`: a 1v1, a 2v3 and a 4v4v5 at once, on 3 rows
+  of pads with 20 distinct bots, and no fighter in two matches.
+- `largeFormatsAreSeatedFirstAndACellThatDoesNotFitHoldsItsPlace`
+- `trainingWaitsForEveryEarlierCellAndTheEvalForTraining`

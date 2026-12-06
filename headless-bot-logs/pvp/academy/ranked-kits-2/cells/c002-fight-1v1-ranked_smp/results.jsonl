@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G17"],["G18"]],"result":"decided","winner":1,"eliminated":["G17"],"kits":["ranked:smp","ranked:smp"],"fightMs":26750,"endMs":1796572841213}
+{"match":2,"format":"1v1","pad":1,"sides":[["G19"],["G2"]],"result":"decided","winner":1,"eliminated":["G19"],"kits":["ranked:smp","ranked:smp"],"fightMs":55000,"endMs":1796572869463}
+{"match":4,"format":"1v1","pad":1,"sides":[["G2"],["G19"]],"result":"decided","winner":1,"eliminated":["G2"],"kits":["ranked:smp","ranked:smp"],"fightMs":24750,"endMs":1796572896963}
+{"match":3,"format":"1v1","pad":0,"sides":[["G18"],["G17"]],"result":"decided","winner":0,"eliminated":["G17"],"kits":["ranked:smp","ranked:smp"],"fightMs":65000,"endMs":1796572908963}

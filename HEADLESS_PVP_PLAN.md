@@ -912,3 +912,18 @@ Live results on Paper 26.3 with 16 bots:
   - Bow and crossbow lose to melee (bow vs sword 1/8).
   - A thrown trident is never picked up again.
   - 2v2 bare fights time out half the time.
+
+Added afterwards:
+
+- **Ranked kits.** `ranked:pot`, `ranked:nethpot`, `ranked:smp`, `ranked:mace`, `ranked:crystal.lt` and
+  `ranked:crystal.ht` copy PvPTiers' published testing kits (fetched 2026-12-06).
+  - The kit check passed 6 of 6.
+  - With a 300 s timeout, 1v1 decided pot 4/4 (194.7 s), nethpot 4/4 (242.2 s), smp 4/4 (42.9 s), mace 1/4, and
+    crystal 0/4 (both fighters drop to 1-2 health, but 8-14 totems outlast 300 s).
+  - The tier list's Axe, Sword and UHC kits could not be fetched; our own versions stay.
+- **Several cells at once (`"concurrent"`, default 8 from `/academy/start`).** Each running cell has its own row of
+  pads and its own bots. The largest formats are seated first; a cell that does not fit holds its place; a train cell
+  waits for every earlier cell, and an `@trained` eval waits for training.
+  - The same 30-match mixed plan (1v1 to 4v4v5) took 270.0 s one at a time, 199.5 s side by side in plan order, and
+    142.5 s side by side with the largest formats first.
+

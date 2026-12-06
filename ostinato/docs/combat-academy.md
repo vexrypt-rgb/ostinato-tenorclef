@@ -58,6 +58,23 @@ The name pattern is `family[.tier][@armour]`. The tier defaults to diamond and t
 | `anchor` | no | respawn anchors, glowstone, golden apples, 2 totems |
 | `bare` | no | fists |
 
+### Ranked kits
+
+Competitive tier lists publish the exact kit each gamemode is tested with. The `ranked:` kits copy PvPTiers' published
+testing kits (pvptiers.com, fetched 2026-12-06), with their enchantments and potions. Their armour is part of the kit,
+so they take no `@armour`. `ranked` (or `ranked:*`) picks them all; `everything` does not include them.
+
+| Kit | Contents | Differences from the published kit |
+|---|---|---|
+| `ranked:pot` | Diamond Sword Sharpness 5, Bow Power 5 Punch 2, diamond armour Protection 4 Unbreaking 3, 24 splash Instant Health II, 3 each of Strength II, Speed II and Regeneration I (90 s), 20 steak | 64 arrows in the offhand (the list gives the bow none) |
+| `ranked:nethpot` | Netherite Sword Sharpness V Fire Aspect II, netherite armour Protection IV Unbreaking III Mending, 3 totems, 2 stacks XP bottles, 64 golden apples, 15 splash Instant Health II, 6 splash Strength II, 6 splash Speed II, 3 splash Fire Resistance | none |
+| `ranked:smp` | Netherite Axe Sharpness 5 Unbreaking 3, two Netherite Swords Sharpness 5 Fire Aspect 2 Unbreaking 3 (one with Knockback 1), Shield Unbreaking 3 Mending, netherite armour Protection 4 Unbreaking 3 Mending (boots Feather Falling 4), 2 stacks golden apples, 2 stacks XP bottles, 3 stacks ender pearls, 1 totem, 11 each of Strength II and Speed II, 3 Fire Resistance | none: with the shield in the offhand it fills all 36 slots |
+| `ranked:mace` | Mace Density 4 Wind Burst 2, Mace Breach 3, Sword and Axe Sharpness 5, Shield, armour Protection 4 Unbreaking 3 Mending, 2 stacks golden apples, 3 stacks pearls, 2 stacks wind charges, 32 XP bottles, 10 each of splash Strength II and Speed II, 2 totems, 1 Leaping potion | no elytra (the walls are 4 high); netherite where the list names no material |
+| `ranked:crystal.lt`, `ranked:crystal.ht` | Crystal is a set of rules, not a kit; these follow them: end crystals, obsidian, 64 respawn anchors, glowstone, ender chests, XP bottles, pearls, golden apples, 14 (LT) or 8 (HT) totems, netherite armour with one Blast Protection piece | the sword and the pickaxe are this catalogue's choice |
+
+The tier list's Axe, Sword and UHC kits could not be fetched (the site's response was cut off), so `axe`, `sword` and
+`uhc` remain this catalogue's own kits.
+
 Patterns that pick several kits:
 
 | Pattern | Picks |
@@ -82,6 +99,21 @@ Elytra kits are left out because the barrier walls are only 4 blocks high. `KitC
 | `train` | `python3 tools/train/train_gate.py --data <dataset root> --tag <run> --out <cell>/gate.bin <args>` | The model file and `train.log`. |
 | `eval` | One random side of every match fights with the model (a file, or `@trained`: this run's last trained model); the other sides use the heuristic alone. | The model side's win rate with a 95% interval against its fair share (1/number of sides), and the lift (rate ÷ fair share). |
 | `tune` | Duels only. The fleet's FleetSpsa learner tunes into the cell's own `tune/` directory. | The learner's report. |
+
+### Several cells at once
+
+With `"concurrent": N` (default 8 from `/academy/start`; 1 runs one cell at a time on the whole fleet), up to N cells
+fight at once: a 1v1, a 2v3 and a 4v4v5 side by side.
+
+- **Pads.** Each running cell gets its own row of pads, one pad spacing further along z per row.
+- **Bots.** Each running cell reserves its own bots by name, so no fighter is in two matches at once.
+- **Sharing.** The free bots are shared in two passes. First every waiting cell gets one pad, the largest formats first
+  (plan order among equals), so a 4v4v5 is not left waiting behind the small cells. The first cell that does not fit
+  holds its players back from the smaller cells, so it starts as soon as enough bots come free and is never starved by
+  them (a few bots can sit idle meanwhile). Then the bots left over go round the seated cells, a pad at a time, up to
+  `maxPads` and the cell's matches.
+- **Order.** A `train` cell waits for every cell before it, and an `eval` of `@trained` waits for training. A cell that
+  waits for busy bots is not skipped; only a cell the whole fleet cannot hold is.
 
 Every match also runs the kit check. In every mode, a kit the server refused or a client never received shows up in
 that cell's summary.
@@ -117,7 +149,8 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 | Key | Default | Notes |
 |---|---|---|
 | `pads` | auto: ready bots ÷ players, at most `maxPads` | per stage |
-| `maxPads` | 16 | |
+| `maxPads` | 16 | per cell |
+| `concurrent` | 8 | cells at once; 1 runs them one at a time |
 | `timeoutMs` | 120000 | per stage |
 | `budgetMs` | 1800000 | per stage; when a cell runs out of budget it takes no new matches |
 | `wallRadius` | 16 | |

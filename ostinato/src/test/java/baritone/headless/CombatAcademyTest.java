@@ -360,4 +360,150 @@ public class CombatAcademyTest {
         assertNull(fleet.seats.get(0).learner);
         assertTrue(Files.isDirectory(dir.resolve("run1").resolve("cells").resolve(cells.get(0).id()).resolve("tune")));
     }
+
+    private CombatAcademy.Settings concurrent(Path dir, int cells) {
+        return new CombatAcademy.Settings(dir.resolve("run1"), "run1", 1000, -60, 1000, 128, 16, 3.0, 1500, 4, 0, false,
+                "grass_block", dir.resolve("fights"), cells);
+    }
+
+    /** No fighter is in two matches at once, across every running cell's arena. */
+    private static void assertNoSeatTwice(CombatAcademy a) {
+        JsonObject arena = a.arenaStatusForTest();
+        if (arena == null) return;
+        Set<String> seen = new TreeSet<>();
+        for (JsonElement e : arena.getAsJsonArray("active")) {
+            for (JsonElement side : e.getAsJsonObject().getAsJsonArray("sides")) {
+                for (JsonElement n : side.getAsJsonArray()) assertTrue("in two matches: " + n, seen.add(n.getAsString()));
+            }
+        }
+    }
+
+    /**
+     * A 1v1, a 2v3 and a 4v4v5 on twenty bots: all three fight at once, each on its own row of pads (z 1000, 1128, 1256)
+     * with its own bots, and every cell runs its matches to the end.
+     */
+    @Test
+    public void mixedFormatsFightSideBySideOnTheirOwnPadsAndBots() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 20);
+        Path dir = tmp.getRoot().toPath();
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString(
+                "{\"mode\":\"fight\",\"formats\":[\"1v1\",\"uneven:2v3\",\"uneven:4v4v5\"],\"kits\":\"sword\",\"matches\":2}").getAsJsonObject());
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, null, p -> null, 0);
+        a.step(0);
+        JsonArray active = a.statusJson().getAsJsonArray("active");
+        assertEquals("three cells at once", 3, active.size());
+        Set<Integer> lanes = new TreeSet<>();
+        int bots = 0;
+        for (JsonElement e : active) {
+            lanes.add(e.getAsJsonObject().get("lane").getAsInt());
+            bots += e.getAsJsonObject().get("bots").getAsInt();
+        }
+        assertEquals(Set.of(0, 1, 2), lanes);
+        assertEquals("1v1, 2v3 and 4v4v5: 2 + 5 + 13 bots", 20, bots);
+        for (int z : new int[]{1000, 1128, 1256}) {
+            assertTrue("a pad row at z " + z, server.ran.stream().anyMatch(c -> c.startsWith("forceload add 984 " + (z - 16) + " ")));
+        }
+        long now = 250;
+        while (!a.done() && now < 600_000) {
+            a.step(now);
+            now += 250;
+            assertNoSeatTwice(a);
+            referee(a, fleet, m -> 0);
+        }
+        assertTrue(a.done());
+        for (JsonElement e : a.statusJson().getAsJsonArray("cells")) {
+            JsonObject c = e.getAsJsonObject();
+            assertEquals(c.get("cell").getAsString(), "done", c.get("state").getAsString());
+            assertEquals(c.get("cell").getAsString(), 2, c.get("decided").getAsInt());
+        }
+        assertEquals(3, Files.readAllLines(dir.resolve("run1").resolve("matrix.jsonl")).size());
+    }
+
+    /**
+     * Seventeen bots: the 4v4v5 (13) is seated first, and the 2v3 (5) does not fit in the four left: it holds its place,
+     * so neither 1v1 takes the bots it is waiting for (a stream of small cells cannot starve it); it is not skipped while
+     * it waits on busy bots, and it runs once they come free.
+     */
+    @Test
+    public void largeFormatsAreSeatedFirstAndACellThatDoesNotFitHoldsItsPlace() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 17);
+        Path dir = tmp.getRoot().toPath();
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString("""
+                {"stages":[{"mode":"fight","formats":["1v1","uneven:2v3","uneven:4v4v5"],"kits":"sword","matches":1,"timeoutMs":400000},
+                           {"mode":"fight","formats":["1v1"],"kits":"axe","matches":1}]}""").getAsJsonObject());
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, null, p -> null, 0);
+        a.step(0);
+        JsonArray cs = a.statusJson().getAsJsonArray("cells");
+        assertEquals("the 4v4v5 first", "running", cs.get(2).getAsJsonObject().get("state").getAsString());
+        assertEquals("the 2v3 does not fit", "waiting", cs.get(1).getAsJsonObject().get("state").getAsString());
+        assertEquals("the 1v1 does not take the 2v3's bots", "waiting", cs.get(0).getAsJsonObject().get("state").getAsString());
+        assertEquals("the later 1v1 does not take its bots", "waiting", cs.get(3).getAsJsonObject().get("state").getAsString());
+        // hold every fight open past the skip window: the 2v3 is waiting on busy bots, not on a short fleet
+        long now = 250;
+        for (; now < CombatAcademy.WAIT_FOR_BOTS_MS + 5_000; now += 250) a.step(now);
+        assertEquals("waiting", a.statusJson().getAsJsonArray("cells").get(1).getAsJsonObject().get("state").getAsString());
+        while (!a.done() && now < 2_000_000) {
+            a.step(now);
+            now += 250;
+            assertNoSeatTwice(a);
+            referee(a, fleet, m -> 0);
+        }
+        assertTrue(a.done());
+        for (JsonElement e : a.statusJson().getAsJsonArray("cells")) {
+            assertEquals(e.toString(), "done", e.getAsJsonObject().get("state").getAsString());
+        }
+    }
+
+    /**
+     * Side by side, the AI cycle keeps its order: the train cell starts only when every cell before it is over, and the
+     * eval of the trained model only after training; a later plain cell does not wait for either.
+     */
+    @Test
+    public void trainingWaitsForEveryEarlierCellAndTheEvalForTraining() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 8);
+        Path dir = tmp.getRoot().toPath();
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString("""
+                {"stages":[{"mode":"dataset","formats":["1v1","2v2"],"kits":"sword","matches":2},
+                           {"mode":"train"},
+                           {"mode":"eval","format":"1v1","kits":"sword","matches":2,"model":"@trained"},
+                           {"mode":"fight","format":"1v1","kits":"axe","matches":2}]}""").getAsJsonObject());
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        CombatAcademy.Trainer trainer = (tag, out, args, log) -> {
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            Files.writeString(out, "model");
+            return out;
+        };
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, trainer, p -> new Object(), 0);
+        a.step(0);
+        JsonArray cs = a.statusJson().getAsJsonArray("cells");
+        assertEquals("running", cs.get(0).getAsJsonObject().get("state").getAsString());
+        assertEquals("running", cs.get(1).getAsJsonObject().get("state").getAsString());
+        assertEquals("train waits for the dataset cells", "pending", cs.get(2).getAsJsonObject().get("state").getAsString());
+        assertEquals("eval waits for training", "pending", cs.get(3).getAsJsonObject().get("state").getAsString());
+        assertEquals("the plain fight does not wait", "running", cs.get(4).getAsJsonObject().get("state").getAsString());
+        long now = 250;
+        boolean sawTraining = false;
+        while (!a.done() && now < 600_000) {
+            a.step(now);
+            now += 250;
+            referee(a, fleet, m -> 0);
+            JsonArray c = a.statusJson().getAsJsonArray("cells");
+            String train = c.get(2).getAsJsonObject().get("state").getAsString();
+            if (train.equals("training")) {
+                sawTraining = true;
+                assertEquals("done", c.get(0).getAsJsonObject().get("state").getAsString());
+                assertEquals("done", c.get(1).getAsJsonObject().get("state").getAsString());
+                assertEquals("pending", c.get(3).getAsJsonObject().get("state").getAsString());
+                release.countDown();
+            }
+        }
+        assertTrue(sawTraining);
+        assertTrue(a.done());
+        JsonObject eval = a.statusJson().getAsJsonArray("cells").get(3).getAsJsonObject();
+        assertEquals("done", eval.get("state").getAsString());
+        assertEquals(2, eval.getAsJsonObject("modelEval").get("modelWins").getAsInt() + eval.getAsJsonObject("modelEval").get("modelLosses").getAsInt());
+    }
 }
