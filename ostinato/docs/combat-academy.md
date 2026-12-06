@@ -1,0 +1,161 @@
+# Combat academy
+
+The combat academy trains and tests the headless fleet's fighters the way the Living City runs its build plan. You
+give it a plan of cells; it runs them one arena at a time on the fleet's bots and writes a matrix of results. Each cell
+is a combination of:
+
+- a **fight format**: how many teams, and how many fighters on each;
+- a **kit**, or a matchup with one kit per side;
+- a **mode**: kit check, plain fights, dataset recording, model training, model evaluation or tuning.
+
+| Piece | Where |
+|---|---|
+| Formats: any team count and size, uneven sides; kits per side; kit check; pad reset; team-aware model evaluation | `src/headless/java/baritone/headless/HeadlessArena.java` |
+| Every kit, by name | `src/headless/java/baritone/headless/KitCatalogue.java` |
+| The curriculum runner | `src/headless/java/baritone/headless/CombatAcademy.java`, `AcademyRunner.java` |
+| Control endpoints | `HeadlessControlServer`: `POST /academy/start`, `POST /academy/stop`, `GET /academy`, and `"academy"` in `/center/snapshot` |
+| Command Center layout | `--layout academy`: `src/main/java/baritone/swarm/center/app/AcademyView.java`, `feed/AcademyTelemetryFeed.java` |
+| Dataset tags for the AI | setting `pvpDatasetTag`: `CombatDataset` writes tagged fights to `dataset/<tag>/`; `tools/train/train_gate.py --tag` |
+| Tests | `HeadlessArenaTest`, `KitCatalogueTest`, `CombatAcademyTest`, `CombatDatasetTagTest`, `HeadlessPvpTest.theDatasetTagIsPerBot...`, center-app `AcademyViewTest`, `tools/train/test_train_gate.py` |
+
+## Formats
+
+| Written | Means |
+|---|---|
+| `1v1`, `2v2`, ... `8v8` | two teams of N |
+| `2v2v2`, `3v3v3v3` | three, four (up to 16) teams of the same size |
+| `3x4` | 3 teams of 4 (the same as `4v4v4`) |
+| `ffa4`, `5x1` | a free-for-all of 4 (5) |
+| `uneven:1v2`, `uneven:2v3v3` | sides of different sizes; it must be written with `uneven:`, so that a mistyped `2v3` is still refused |
+
+The rules for a match:
+
+- **Teams.** Any side with more than one fighter makes every side a scoreboard team with friendly fire off. The bots
+  read the team packets and never target a teammate.
+- **Fight orders.** A duel gets `pvp <foe>`; every other format gets `pvp`, which fights every player in range.
+- **Positions.** The sides stand round the pad, each side abreast with 1.5 blocks between fighters. The radius grows
+  with the team count and size so that neighbouring sides keep 3 blocks apart (`Format.spawnRadius`).
+- **Walls.** A format too wide for the walls is refused.
+- **Limits.** At most 32 players, 16 sides, and 8 fighters per side.
+
+## Kits
+
+The name pattern is `family[.tier][@armour]`. The tier defaults to diamond and the armour to iron.
+
+- **Tiers:** wooden, stone, copper, iron, golden, diamond, netherite. `wood` and `gold` also work.
+- **Armour:** none, leather, chainmail, copper, iron, golden, diamond, netherite.
+
+| Family | Tiers | Items |
+|---|---|---|
+| `sword`, `axe`, `spear` | yes | the weapon |
+| `shield`, `axeshield` | yes | sword or axe, and a shield in the offhand |
+| `rod`, `pearl`, `potion`, `gapple`, `totem` | yes | a sword, plus: a fishing rod / 16 ender pearls / 4 splash potions of Healing II / 8 golden apples / 2 totems (one in the offhand) |
+| `mace` | no | a mace and 32 wind charges |
+| `trident` | no | a trident |
+| `bow`, `crossbow` | no | the bow, and 128 arrows |
+| `uhc` | no | diamond sword and axe, bow and arrows, water and lava buckets, cobwebs, golden apples, cobblestone, shield |
+| `crystal` | no | end crystals, obsidian, golden apples, pearls, 3 totems |
+| `anchor` | no | respawn anchors, glowstone, golden apples, 2 totems |
+| `bare` | no | fists |
+
+Patterns that pick several kits:
+
+| Pattern | Picks |
+|---|---|
+| `sword.*` | every sword tier |
+| `*@netherite` | every family in netherite armour |
+| `sword.diamond@*` | the diamond sword in every armour |
+| `all` | every family at every tier it has, in iron armour |
+| `everything` | every family, tier and armour: 624 kits |
+| `a, b, c` | the union of the parts |
+
+Elytra kits are left out because the barrier walls are only 4 blocks high. `KitCatalogueTest` parses every item of all
+624 kits with the game's own `ItemParser` and checks every slot name with `SlotRanges`.
+
+## Modes
+
+| Mode | Does | Reports |
+|---|---|---|
+| `kitcheck` | Hands out every kit of the stage, one per side, rotating, then ends the match. | Per kit: did the server accept every command, and does every fighter's client hold every item. |
+| `fight` | Plain matches. | Decided, timeouts, mean and median decided fight length, wins per side, wins per kit (matchups). |
+| `dataset` | Plain matches, with every bot recording its fights as training data, tagged `<run>/<cell>`. | As `fight`. |
+| `train` | `python3 tools/train/train_gate.py --data <dataset root> --tag <run> --out <cell>/gate.bin <args>` | The model file and `train.log`. |
+| `eval` | One random side of every match fights with the model (a file, or `@trained`: this run's last trained model); the other sides use the heuristic alone. | The model side's win rate with a 95% interval against its fair share (1/number of sides), and the lift (rate ÷ fair share). |
+| `tune` | Duels only. The fleet's FleetSpsa learner tunes into the cell's own `tune/` directory. | The learner's report. |
+
+Every match also runs the kit check. In every mode, a kit the server refused or a client never received shows up in
+that cell's summary.
+
+When needed, the fleet is scaled up live to a cell's player count, as the City's scaler does. If a cell can't get
+enough ready bots within 3 minutes, it is skipped and the reason is recorded.
+
+## Running it
+
+Start the fleet with the RCON defaults and the dataset root:
+
+```
+./gradlew runHeadlessMulti -PmultiXmx=6g -PmultiArgs="--bots 16 --prefix G --host 127.0.0.1 --port 25566 --control-port 18085 --no-stdin --seconds 14400 --config-root $R/config" \
+    -Dostinato.pvp.logdir=$R/fights -Dostinato.rcon.port=25576 -Dostinato.rcon.password=...
+```
+
+Then send a plan to the fleet:
+
+```
+curl -X POST 127.0.0.1:18085/academy/start -H 'Content-Type: application/json' -d '{
+  "runId": "curriculum-1", "dir": "headless-bot-logs/pvp/academy", "origin": [1000,-60,1000], "maxPads": 8,
+  "stages": [
+    {"mode": "kitcheck", "kits": "everything"},
+    {"mode": "fight", "formats": ["1v1","2v2","2v2v2","ffa4","uneven:1v2"], "kits": "sword,axe,mace", "matches": 10},
+    {"mode": "fight", "formats": ["1v1"], "matchups": [["sword","axe"],["mace","shield"]], "matches": 20},
+    {"mode": "dataset", "formats": ["1v1","2v2"], "kits": "sword,axe", "matches": 30},
+    {"mode": "train", "args": ["--epochs","30"]},
+    {"mode": "eval", "formats": ["1v1","2v2v2"], "kits": "sword", "matches": 30, "model": "@trained"}]}'
+```
+
+These keys apply to every cell; a stage can override the ones marked "per stage":
+
+| Key | Default | Notes |
+|---|---|---|
+| `pads` | auto: ready bots ÷ players, at most `maxPads` | per stage |
+| `maxPads` | 16 | |
+| `timeoutMs` | 120000 | per stage |
+| `budgetMs` | 1800000 | per stage; when a cell runs out of budget it takes no new matches |
+| `wallRadius` | 16 | |
+| `padSpacing` | 128 | |
+| `settleMs` | 1500 | |
+| `bots` | 0 | scale the fleet to this many at the start |
+| `scale` | true | |
+| `padReset` | `grass_block` | `null` turns the reset off. The reset clears the inside of the walls, refills the floor and removes everything but players before each match, so crystals, anchors, buckets and cobwebs don't change later matches. |
+| `rcon` | the fleet's `-Dostinato.rcon.*` | |
+| `worldRules` | `keep_inventory true`, kill items | |
+| `datasetRoot` | `-Dostinato.pvp.logdir` | |
+| `python` | `python3` | |
+| `trainScript` | `tools/train/train_gate.py` | |
+
+`POST /academy/stop` with `{"abort": true}` ends the running matches at once; without it, they finish first. The
+academy and `/arena` share the pads, so each one refuses to start while the other is running.
+
+In the Command Center, `--layout academy` shows the run:
+
+- **Matrix:** rows are kits (with their mode), columns are formats. A toolbar toggle colours the cells by progress,
+  decided rate, fight length or model lift. Click a cell to inspect it.
+- **Plans:** presets for the kit check, weapons, team sizes, team counts, outnumbered fights, matchups, the AI cycle
+  (dataset, train, eval) and tuning. The plan box is editable and is sent exactly as written.
+- **Controls:** Start, Stop, Abort, and the live bot scaler.
+
+## Output
+
+Each run writes these files under `dir/<runId>/`:
+
+| File | Contents |
+|---|---|
+| `plan.json` | the request as sent |
+| `cells/<cell>/results.jsonl` | one line per match: format, sides, kits, winner, elimination order, fight length, `kitMissing`, `adminErrors`, `modelSide` |
+| `cells/<cell>/gate.bin`, `train.log` | training cells only |
+| `cells/<cell>/tune/` | tuning cells only |
+| `matrix.jsonl` | one summary line per cell |
+| `report.md` | the cell table, the kit × format matrix, matchups, model evaluation and the kit check |
+
+Cell ids look like `c012-fight-2v2v2-sword.diamond_iron`. Dataset fights are written under
+`<logdir>/<bot>/dataset/<runId>/<cell>/`, with `"tag"` in the manifest. The trainer's `--tag <runId>` selects the whole
+run.

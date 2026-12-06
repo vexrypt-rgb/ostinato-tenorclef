@@ -79,8 +79,8 @@ final class ArenaRunner {
     }
 
     /**
-     * From {@code POST /arena/start}: {"format":"1v1|2v2|3v3|4v4|ffaN", "pads":N, "origin":[x,y,z], "padSpacing":128,
-     * "radius":3, "settleMs":1500, "timeoutMs":120000, "maxMatches":0, "wallRadius":16 (0: no walls), "results":"path.jsonl", "kit":[...],
+     * From {@code POST /arena/start}: {"format":"1v1|2v2|2v2v2|KxS|ffaN|uneven:1v2", "pads":N, "origin":[x,y,z], "padSpacing":128,
+     * "radius":3, "settleMs":1500, "timeoutMs":120000, "maxMatches":0, "wallRadius":16 (0: no walls), "results":"path.jsonl", "kit":[...] or "kit":"sword.netherite@diamond" (KitCatalogue), "matchup":["sword","axe"],
      * "bots":[names...], "rcon":{"host":"127.0.0.1","port":25575,"password":"..."}}.
      */
     static ArenaRunner start(JsonObject req, HeadlessFleetController fleet) {
@@ -92,15 +92,26 @@ final class ArenaRunner {
             for (int i = 0; i < 3; i++) origin[i] = o.get(i).getAsInt();
         }
         List<String> kit = HeadlessArena.Config.defaultKit();
-        if (req.has("kit")) {
+        List<HeadlessArena.SideKit> sideKits = new ArrayList<>();
+        if (req.has("kit") && req.get("kit").isJsonPrimitive()) {
+            // Ostinato: a kit by name from the catalogue ("sword.netherite@diamond", "mace", "uhc"), checked every match
+            KitCatalogue.Kit k = KitCatalogue.kit(req.get("kit").getAsString());
+            kit = k.commands();
+            sideKits.add(k.sideKit());
+        } else if (req.has("kit")) {
             kit = new ArrayList<>();
             for (JsonElement e : req.getAsJsonArray("kit")) kit.add(e.getAsString());
+        }
+        // Ostinato: "matchup": ["sword", "axe"]: one catalogue kit per side, rotating a side each match
+        if (req.has("matchup")) {
+            sideKits.clear();
+            for (JsonElement e : req.getAsJsonArray("matchup")) sideKits.add(KitCatalogue.kit(e.getAsString()).sideKit());
         }
         Path results = Path.of(str(req, "results", "headless-bot-logs/pvp/arena/results.jsonl"));
         HeadlessArena.Config config = new HeadlessArena.Config(format, pads, origin[0], origin[1], origin[2],
                 num(req, "padSpacing", 128), req.has("radius") ? req.get("radius").getAsDouble() : 3.0,
                 num(req, "settleMs", 1500), num(req, "timeoutMs", 120_000), kit, results, num(req, "maxMatches", 0),
-                num(req, "wallRadius", 16));
+                num(req, "wallRadius", 16), sideKits);
         JsonObject rcon = req.has("rcon") ? req.getAsJsonObject("rcon") : new JsonObject();
         ArenaAdmin admin = new RconAdmin(str(rcon, "host", "127.0.0.1"), num(rcon, "port", 25575), str(rcon, "password", ""));
         Set<String> only = new HashSet<>();

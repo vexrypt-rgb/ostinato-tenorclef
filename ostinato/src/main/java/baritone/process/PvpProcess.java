@@ -313,7 +313,8 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                     dataset = new CombatDataset(rec != null ? rec.resolve("dataset") : stateDir(baritone).resolve("pvpdataset"), world == null ? null : world.botId());
                 }
                 ICombatModel m = model();
-                dataset.begin(target.getName().getString(), tuneKit, tuneContext, policy.setting(), m == null ? null : m.name(), false);
+                dataset.begin(target.getName().getString(), tuneKit, tuneContext, policy.setting(), m == null ? null : m.name(), false,
+                        Baritone.settings().pvpDatasetTag.value);
             }
         }
         if (!bombardFightActive) {

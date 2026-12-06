@@ -484,5 +484,6 @@
  "raceChecklistJobs": "Ostinato: reserved for later enchant/netherite filters on the live checklist. Empty means the interact yard only (the first live checklist stage).",
  "pvpDataset": "Ostinato: write each PvP fight as a training record (per tick: the fight's feature vector, the stage of the decision chain that acted and the dec= token; the result at the end), one gzipped JSONL file per fight with a manifest beside it, under pvpdataset/. Nothing is written while off.",
  "pvpModel": "Ostinato: let a trained combat model (pvpModelFile) veto optional stages of the PvP decision chain. It can only make the process skip a stage it would have taken, never add one. Off: the process is exactly the heuristic.",
- "pvpModelFile": "Ostinato: the model file pvpModel loads (written by tools/train/train_gate.py)."
+ "pvpModelFile": "Ostinato: the model file pvpModel loads (written by tools/train/train_gate.py).",
+ "pvpDatasetTag": "Ostinato: a label for the fights pvpDataset writes (the combat academy sets one per training cell): the files go to a subdirectory of that name under the dataset directory and the manifest carries it as tag. Empty: no label, the files and manifests as before. Only letters, digits, - _ . and / are kept."
 }

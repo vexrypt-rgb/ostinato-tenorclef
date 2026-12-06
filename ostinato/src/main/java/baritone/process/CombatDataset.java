@@ -30,6 +30,8 @@ final class CombatDataset {
     private int n;
     private StringBuilder rows;
     private String manifest, name;
+    /** Ostinato: the directory this fight is written to (the dataset directory, or its tag's subdirectory). */
+    private Path fightDir;
     private int ticks;
     private final java.util.Map<String, Integer> stages = new java.util.TreeMap<>();
 
@@ -43,7 +45,17 @@ final class CombatDataset {
     }
 
     void begin(String foe, String kit, String context, String setting, String model, boolean exploring) {
+        begin(foe, kit, context, setting, model, exploring, null);
+    }
+
+    /**
+     * {@code tag}: the academy cell this fight belongs to (null or empty: none). A tagged fight goes to {@code <dir>/<tag>/}
+     * and its manifest has {@code "tag"}; an untagged one is written exactly as before.
+     */
+    void begin(String foe, String kit, String context, String setting, String model, boolean exploring, String tag) {
         n++;
+        String cleanTag = cleanTag(tag);
+        fightDir = cleanTag == null ? dir : dir.resolve(cleanTag);
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(new Date());
         String foeName = foe == null ? "-" : foe.replaceAll("[^A-Za-z0-9_.-]", "_");
         name = "fight-" + stamp + "-" + bot + "-" + n + "-" + foeName;
@@ -56,7 +68,9 @@ final class CombatDataset {
         m.append("],\"bot\":").append(str(bot)).append(",\"foe\":").append(str(foe)).append(",\"kit\":").append(str(kit))
                 .append(",\"context\":").append(str(context)).append(",\"setting\":").append(str(setting))
                 .append(",\"model\":").append(str(model)).append(",\"exploring\":").append(exploring)
-                .append(",\"start\":").append(System.currentTimeMillis()).append('}');
+                .append(",\"start\":").append(System.currentTimeMillis());
+        if (cleanTag != null) m.append(",\"tag\":").append(str(cleanTag));
+        m.append('}');
         manifest = m.toString();
     }
 
@@ -89,8 +103,9 @@ final class CombatDataset {
         if (r == null || ticks == 0) return null;
         String last = "{\"kind\":\"result\",\"result\":" + str(result) + ",\"ticks\":" + ticks + ",\"end\":" + System.currentTimeMillis() + "}";
         try {
-            Files.createDirectories(dir);
-            Path file = dir.resolve(name + ".jsonl.gz");
+            Path out = fightDir == null ? dir : fightDir;
+            Files.createDirectories(out);
+            Path file = out.resolve(name + ".jsonl.gz");
             try (OutputStream o = new GZIPOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW))) {
                 o.write((manifest + "\n").getBytes(StandardCharsets.UTF_8));
                 o.write(r.toString().getBytes(StandardCharsets.UTF_8));
@@ -101,7 +116,7 @@ final class CombatDataset {
             int k = 0;
             for (var e : stages.entrySet()) side.append(k++ > 0 ? "," : "").append(str(e.getKey())).append(':').append(e.getValue());
             side.append("},\"file\":").append(str(file.getFileName().toString())).append('}');
-            try (Writer w = Files.newBufferedWriter(dir.resolve(name + ".manifest.json"), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW)) {
+            try (Writer w = Files.newBufferedWriter(out.resolve(name + ".manifest.json"), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW)) {
                 w.write(side.toString());
                 w.write('\n');
             }
@@ -110,6 +125,19 @@ final class CombatDataset {
             System.out.println("CombatDataset: " + e);
             return null;
         }
+    }
+
+    /** A tag as a relative path: letters, digits, {@code - _ .} and {@code /}; no empty, {@code .} or {@code ..} parts. */
+    static String cleanTag(String tag) {
+        if (tag == null) return null;
+        StringBuilder out = new StringBuilder();
+        for (String part : tag.replace('\\', '/').split("/")) {
+            String p = part.replaceAll("[^A-Za-z0-9_.-]", "_");
+            if (p.isEmpty() || p.equals(".") || p.equals("..")) continue;
+            if (out.length() > 0) out.append('/');
+            out.append(p);
+        }
+        return out.length() == 0 ? null : out.toString();
     }
 
     private static String str(String s) {

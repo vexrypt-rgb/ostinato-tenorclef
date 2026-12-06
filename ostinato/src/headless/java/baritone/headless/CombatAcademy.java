@@ -1,0 +1,731 @@
+/*
+ * Ostinato: the combat academy, a training curriculum for the fleet. New file.
+ */
+package baritone.headless;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+
+/**
+ * Ostinato: trains and tests the fleet's fighters over a plan of cells, one {@link HeadlessArena} at a time, the way
+ * the Living City runs its build plan: each cell is a fight format (team count and team size), a kit (or a matchup of
+ * kits, one per side) and a mode:
+ * <ul>
+ *   <li>{@code kitcheck}: every kit of the stage handed out once per side, then the fight ends at once; a kit passes when
+ *   the server took every command and every fighter's client holds every item of it.</li>
+ *   <li>{@code fight}: plain matches; the cell reports how they went (decided, timeouts, fight length, which kit won).</li>
+ *   <li>{@code dataset}: as fight, and every fighter's fights are written as training data, tagged {@code run/cell}.</li>
+ *   <li>{@code train}: the gate model is trained on this run's dataset cells (tools/train/train_gate.py {@code --tag run}).</li>
+ *   <li>{@code eval}: one side of every match fights with a model (a file, or {@code @trained}: the last one trained in
+ *   this run), the others with the heuristic alone; the cell reports the model side's wins against its fair share.</li>
+ *   <li>{@code tune}: the fleet's shared learner (FleetSpsa) tunes in duels, into the cell's own directory.</li>
+ * </ul>
+ * The fleet is scaled up to the largest cell's players when it is short (live, as the City's scaler). Everything a run
+ * writes goes under {@code dir/<runId>/}: the plan, one directory per cell with its match results, {@code matrix.jsonl}
+ * (one summary line per cell) and {@code report.md} (the kit by format matrix, matchups, model evaluation, kit check).
+ * <p>
+ * A fleet service: one per fleet, all state under this object's lock, stepped from one thread (or from a test).
+ */
+public final class CombatAcademy {
+
+    public enum Mode { KITCHECK, FIGHT, DATASET, TRAIN, EVAL, TUNE;
+
+        static Mode parse(String s) {
+            try {
+                return valueOf(s.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("mode " + s + ": kitcheck, fight, dataset, train, eval or tune");
+            }
+        }
+
+        String wire() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /** What the academy needs of the fleet: its seats, its size, and a live scale. */
+    public interface Fleet {
+        List<ArenaSeat> seats();
+
+        int size();
+
+        /** Asks for {@code bots} bots (asynchronous; the academy waits for them to be ready). */
+        void scaleTo(int bots);
+
+        static Fleet of(HeadlessFleetController fleet, String prefix) {
+            return new Fleet() {
+                @Override
+                public List<ArenaSeat> seats() {
+                    List<ArenaSeat> out = new ArrayList<>();
+                    for (HeadlessFleetController.ManagedBot b : fleet.listBots()) out.add(ArenaSeat.of(fleet, b));
+                    return out;
+                }
+
+                @Override
+                public int size() {
+                    return fleet.botCount();
+                }
+
+                @Override
+                public void scaleTo(int bots) {
+                    fleet.scaleToAsync(bots, 200, prefix);
+                }
+            };
+        }
+    }
+
+    /** Trains a model on the fights tagged under {@code tag}; blocking; returns the model file. */
+    public interface Trainer {
+        Path train(String tag, Path out, List<String> args, Path log) throws Exception;
+    }
+
+    /** One cell of the plan. {@code kits}: one kit (every side the same) or one per side of a matchup. */
+    public record Cell(int index, String id, Mode mode, HeadlessArena.Format format, List<KitCatalogue.Kit> kits, int matches,
+                       int pads, long timeoutMs, long budgetMs, String model, List<String> trainArgs) {
+        public String kitLabel() {
+            if (kits.isEmpty()) return "-";
+            if (mode == Mode.KITCHECK) return kits.size() + " kits";
+            List<String> names = new ArrayList<>();
+            for (KitCatalogue.Kit k : kits) names.add(k.name());
+            return String.join(" vs ", names);
+        }
+    }
+
+    /** Settings shared by every cell. */
+    public record Settings(Path runDir, String runId, int originX, int originY, int originZ, int padSpacing, int wallRadius,
+                           double radius, long settleMs, int maxPads, int bots, boolean scale, String padReset,
+                           Path datasetRoot) {
+    }
+
+    private enum State { PENDING, WAITING, RUNNING, STOPPING, TRAINING, DONE, SKIPPED, FAILED }
+
+    private final class Run {
+        final Cell cell;
+        State state = State.PENDING;
+        HeadlessArena arena;
+        baritone.process.FleetSpsa learner;
+        CompletableFuture<Path> training;
+        long startMs = -1, endMs = -1, waitSinceMs = -1, stopAtMs = -1;
+        String error;
+        JsonObject summary;
+        boolean asked;
+
+        Run(Cell cell) {
+            this.cell = cell;
+        }
+
+        Path dir() {
+            return settings.runDir().resolve("cells").resolve(cell.id());
+        }
+    }
+
+    /** How long a cell waits for enough ready bots before it is skipped. */
+    static final long WAIT_FOR_BOTS_MS = 180_000;
+
+    private final Settings settings;
+    private final List<Run> runs = new ArrayList<>();
+    private final ArenaAdmin admin;
+    private final Fleet fleet;
+    private final Trainer trainer;
+    private final Function<Path, Object> modelLoader;
+    private int current;
+    private boolean running = true, aborted, reported;
+    private Path trainedModel;
+    private final long createdMs;
+
+    public CombatAcademy(Settings settings, List<Cell> cells, ArenaAdmin admin, Fleet fleet, Trainer trainer,
+                         Function<Path, Object> modelLoader, long nowMs) {
+        this.settings = settings;
+        this.admin = admin;
+        this.fleet = fleet;
+        this.trainer = trainer;
+        this.modelLoader = modelLoader;
+        this.createdMs = nowMs;
+        for (Cell c : cells) runs.add(new Run(c));
+        if (settings.bots() > 0 && settings.scale() && fleet.size() < settings.bots()) fleet.scaleTo(Math.min(100, settings.bots()));
+    }
+
+    // ------------------------------------------------------------------ plan
+
+    /**
+     * The cells of a plan: {@code "stages": [{...}, ...]} or one stage at the top level. A stage: {@code mode},
+     * {@code formats} (or {@code format}), {@code kits} (a pattern or a list of them, see {@link KitCatalogue#expand}),
+     * {@code matchups} ({@code [["sword","axe"], ...]}), {@code matches}, {@code pads}, {@code timeoutMs},
+     * {@code budgetMs}, {@code model} (eval: a file or {@code @trained}), {@code args} (train: trainer arguments).
+     */
+    public static List<Cell> plan(JsonObject req) {
+        List<JsonObject> stages = new ArrayList<>();
+        if (req.has("stages")) for (JsonElement e : req.getAsJsonArray("stages")) stages.add(e.getAsJsonObject());
+        else stages.add(req);
+        List<Cell> cells = new ArrayList<>();
+        for (JsonObject st : stages) {
+            Mode mode = Mode.parse(str(st, "mode", "fight"));
+            int matches = num(st, "matches", 20), pads = num(st, "pads", num(req, "pads", 0));
+            long timeoutMs = lng(st, "timeoutMs", lng(req, "timeoutMs", 120_000));
+            long budgetMs = lng(st, "budgetMs", lng(req, "budgetMs", 30 * 60_000L));
+            String model = str(st, "model", null);
+            List<String> args = new ArrayList<>();
+            if (st.has("args")) for (JsonElement e : st.getAsJsonArray("args")) args.add(e.getAsString());
+            if (mode == Mode.TRAIN) {
+                cells.add(new Cell(cells.size(), id(cells.size(), mode, null, "gate"), mode, HeadlessArena.Format.parse("1v1"),
+                        List.of(), 0, 0, 0, budgetMs, null, args));
+                continue;
+            }
+            List<String> formats = new ArrayList<>();
+            if (st.has("formats")) for (JsonElement e : st.getAsJsonArray("formats")) formats.add(e.getAsString());
+            else formats.add(str(st, "format", "1v1"));
+            List<KitCatalogue.Kit> kits = new ArrayList<>();
+            if (st.has("kits")) {
+                JsonElement k = st.get("kits");
+                if (k.isJsonArray()) {
+                    StringBuilder all = new StringBuilder();
+                    for (JsonElement e : k.getAsJsonArray()) all.append(all.length() > 0 ? "," : "").append(e.getAsString());
+                    kits.addAll(KitCatalogue.expand(all.toString()));
+                } else {
+                    kits.addAll(KitCatalogue.expand(k.getAsString()));
+                }
+            }
+            List<List<KitCatalogue.Kit>> matchups = new ArrayList<>();
+            if (st.has("matchups")) {
+                for (JsonElement e : st.getAsJsonArray("matchups")) {
+                    List<KitCatalogue.Kit> m = new ArrayList<>();
+                    for (JsonElement k : e.getAsJsonArray()) m.add(KitCatalogue.kit(k.getAsString()));
+                    if (m.size() < 2) throw new IllegalArgumentException("a matchup needs two kits or more");
+                    matchups.add(m);
+                }
+            }
+            if (kits.isEmpty() && matchups.isEmpty()) kits.add(KitCatalogue.kit("sword"));
+            if (mode == Mode.KITCHECK) {
+                // one cell for all the stage's kits: each match is two kits, one per side, rotating through the list
+                HeadlessArena.Format f = HeadlessArena.Format.parse(formats.get(0));
+                List<KitCatalogue.Kit> all = new ArrayList<>(kits);
+                matchups.forEach(all::addAll);
+                cells.add(new Cell(cells.size(), id(cells.size(), mode, f, all.size() + "kits"), mode, f, all,
+                        st.has("matches") ? matches : all.size(), pads, 1, budgetMs, null, List.of()));
+                continue;
+            }
+            for (String fs : formats) {
+                HeadlessArena.Format f = HeadlessArena.Format.parse(fs);
+                if (mode == Mode.TUNE && !f.duel()) throw new IllegalArgumentException("tune cells are duels (1v1), not " + f.name());
+                for (KitCatalogue.Kit k : kits) {
+                    cells.add(new Cell(cells.size(), id(cells.size(), mode, f, k.name()), mode, f, List.of(k), matches, pads,
+                            timeoutMs, budgetMs, model, List.of()));
+                }
+                for (List<KitCatalogue.Kit> m : matchups) {
+                    List<String> names = new ArrayList<>();
+                    for (KitCatalogue.Kit k : m) names.add(k.name());
+                    cells.add(new Cell(cells.size(), id(cells.size(), mode, f, String.join("-vs-", names)), mode, f, m, matches,
+                            pads, timeoutMs, budgetMs, model, List.of()));
+                }
+            }
+        }
+        if (cells.isEmpty()) throw new IllegalArgumentException("the plan has no cells");
+        return cells;
+    }
+
+    static String id(int index, Mode mode, HeadlessArena.Format f, String what) {
+        String raw = String.format(Locale.ROOT, "c%03d-%s-%s%s", index, mode.wire(), f == null ? "" : f.name() + "-", what);
+        return raw.replaceAll("[^A-Za-z0-9_.-]", "_");
+    }
+
+    // ------------------------------------------------------------------ stepping
+
+    public synchronized boolean finished() {
+        return current >= runs.size();
+    }
+
+    /** Every cell over and the report written. */
+    public synchronized boolean done() {
+        return current >= runs.size() && reported;
+    }
+
+    /** Stop: the current cell's matches end as usual (or at once with {@code abort}), no later cell starts. */
+    public synchronized void stop(boolean abort, long nowMs) {
+        running = false;
+        aborted |= abort;
+        if (current < runs.size()) {
+            Run r = runs.get(current);
+            if (r.arena != null) {
+                r.arena.stop(abort, nowMs);
+                if (r.state == State.RUNNING) {
+                    r.state = State.STOPPING;
+                    r.stopAtMs = nowMs;
+                }
+            }
+            if (r.state == State.PENDING || r.state == State.WAITING) {
+                r.state = State.SKIPPED;
+                r.error = "stopped";
+                current++;
+            }
+        }
+        if (!running) {
+            for (int i = current; i < runs.size(); i++) {
+                Run r = runs.get(i);
+                if (r.state == State.PENDING) {
+                    r.state = State.SKIPPED;
+                    r.error = "stopped";
+                }
+            }
+        }
+    }
+
+    /** One academy step: start, step and finish the current cell. */
+    public synchronized void step(long nowMs) {
+        if (current >= runs.size()) {
+            if (!reported) {
+                reported = true;
+                writeReport();
+            }
+            return;
+        }
+        Run r = runs.get(current);
+        switch (r.state) {
+            case PENDING -> begin(r, nowMs);
+            case WAITING -> waitForBots(r, nowMs);
+            case RUNNING -> {
+                r.arena.step(nowMs);
+                JsonObject st = r.arena.statusJson();
+                int finished = st.get("finished").getAsInt();
+                if (finished >= r.cell.matches() && r.arena.idle()) {
+                    finish(r, nowMs);
+                } else if (nowMs - r.startMs >= r.cell.budgetMs()) {
+                    r.arena.stop(false, nowMs);
+                    r.state = State.STOPPING;
+                    r.stopAtMs = nowMs;
+                }
+            }
+            case STOPPING -> {
+                r.arena.step(nowMs);
+                if (!r.arena.idle() && nowMs - r.stopAtMs > r.cell.timeoutMs() + 10_000) r.arena.stop(true, nowMs);
+                if (r.arena.idle()) finish(r, nowMs);
+            }
+            case TRAINING -> {
+                if (r.training.isDone()) {
+                    try {
+                        trainedModel = r.training.join();
+                    } catch (RuntimeException e) {
+                        r.error = "training failed: " + (e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+                    }
+                    finish(r, nowMs);
+                }
+            }
+            default -> current++;
+        }
+    }
+
+    private void begin(Run r, long nowMs) {
+        if (!running) {
+            r.state = State.SKIPPED;
+            current++;
+            return;
+        }
+        r.startMs = nowMs;
+        try {
+            Files.createDirectories(r.dir());
+        } catch (IOException e) {
+            fail(r, nowMs, "cell directory: " + e.getMessage());
+            return;
+        }
+        if (r.cell.mode() == Mode.TRAIN) {
+            Path root = settings.datasetRoot();
+            if (root == null) {
+                fail(r, nowMs, "no dataset root: start the fleet with -Dostinato.pvp.logdir, or give \"datasetRoot\"");
+                return;
+            }
+            if (trainer == null) {
+                fail(r, nowMs, "no trainer");
+                return;
+            }
+            Path out = r.dir().resolve("gate.bin"), log = r.dir().resolve("train.log");
+            r.training = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return trainer.train(settings.runId(), out, r.cell.trainArgs(), log);
+                } catch (Exception e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            });
+            r.state = State.TRAINING;
+            return;
+        }
+        r.state = State.WAITING;
+        r.waitSinceMs = nowMs;
+        waitForBots(r, nowMs);
+    }
+
+    private void waitForBots(Run r, long nowMs) {
+        int need = r.cell.format().players();
+        int ready = 0;
+        for (ArenaSeat s : fleet.seats()) if (s.ready()) ready++;
+        if (ready < need) {
+            if (settings.scale() && !r.asked && fleet.size() < need) {
+                fleet.scaleTo(Math.min(100, Math.max(need, settings.bots())));
+                r.asked = true;
+            }
+            if (nowMs - r.waitSinceMs > WAIT_FOR_BOTS_MS) {
+                r.state = State.SKIPPED;
+                r.error = "needs " + need + " ready bots, had " + ready;
+                r.endMs = nowMs;
+                summarise(r);
+                current++;
+            }
+            return;
+        }
+        int pads = r.cell.pads() > 0 ? r.cell.pads() : Math.max(1, Math.min(settings.maxPads(), ready / need));
+        String tag = settings.runId() + "/" + r.cell.id();
+        List<HeadlessArena.SideKit> sideKits = new ArrayList<>();
+        for (KitCatalogue.Kit k : r.cell.kits()) sideKits.add(new HeadlessArena.SideKit(k.name(), k.commands(), k.itemIds()));
+        HeadlessArena.Config config = new HeadlessArena.Config(r.cell.format(), pads, settings.originX(), settings.originY(),
+                settings.originZ(), settings.padSpacing(), settings.radius(), settings.settleMs(), r.cell.timeoutMs(),
+                HeadlessArena.Config.defaultKit(), r.dir().resolve("results.jsonl"), r.cell.matches(), settings.wallRadius(),
+                sideKits);
+        HeadlessArena arena;
+        try {
+            arena = new HeadlessArena(config, admin, fleet::seats);
+        } catch (IllegalArgumentException e) {
+            fail(r, nowMs, e.getMessage());
+            return;
+        }
+        if (settings.padReset() != null) arena.setPadReset(settings.padReset());
+        if (r.cell.mode() == Mode.EVAL && r.cell.model() != null) {
+            Path model = r.cell.model().equals("@trained") ? trainedModel : Path.of(r.cell.model());
+            if (model == null) {
+                fail(r, nowMs, "no model trained yet in this run");
+                return;
+            }
+            try {
+                arena.setEvalModel(modelLoader.apply(model));
+            } catch (RuntimeException e) {
+                fail(r, nowMs, "model " + model + ": " + e.getMessage());
+                return;
+            }
+        }
+        if (r.cell.mode() == Mode.DATASET) {
+            for (ArenaSeat s : fleet.seats()) s.dataset(tag);
+        }
+        if (r.cell.mode() == Mode.TUNE) {
+            r.learner = new baritone.process.FleetSpsa(r.dir().resolve("tune"), r.cell.index() * 7919L + 1, 16, 0.16,
+                    line -> System.out.println("[CombatAcademy " + r.cell.id() + "] " + line));
+            for (ArenaSeat s : fleet.seats()) s.tuning(r.learner);
+            arena.setTuning(r.learner);
+        }
+        r.arena = arena;
+        r.state = State.RUNNING;
+        r.startMs = nowMs; // the cell's budget counts from its first match, not from the wait
+        arena.step(nowMs);
+    }
+
+    private void fail(Run r, long nowMs, String why) {
+        r.state = State.FAILED;
+        r.error = why;
+        r.endMs = nowMs;
+        summarise(r);
+        current++;
+    }
+
+    private void finish(Run r, long nowMs) {
+        r.endMs = nowMs;
+        if (r.arena != null) {
+            List<String> release = r.arena.releaseCommands();
+            if (!release.isEmpty()) admin.run(release);
+        }
+        if (r.cell.mode() == Mode.DATASET) for (ArenaSeat s : fleet.seats()) s.dataset(null);
+        if (r.learner != null) {
+            for (ArenaSeat s : fleet.seats()) s.tuning(null);
+            r.learner.save();
+        }
+        r.state = r.error == null ? State.DONE : State.FAILED;
+        if (r.cell.mode() != Mode.TRAIN && aborted) r.error = r.error == null ? "aborted" : r.error;
+        summarise(r);
+        current++;
+    }
+
+    // ------------------------------------------------------------------ results
+
+    /** The cell's summary from its results file: one line of matrix.jsonl. */
+    private void summarise(Run r) {
+        JsonObject o = cellHead(r);
+        List<JsonObject> lines = readResults(r.dir().resolve("results.jsonl"));
+        int decided = 0, timeouts = 0, aborted = 0;
+        List<Long> fightMs = new ArrayList<>();
+        Map<String, int[]> perKit = new LinkedHashMap<>(); // kit -> {sides played, wins, kit check failed, admin errors}
+        for (KitCatalogue.Kit k : r.cell.kits()) perKit.put(k.name(), new int[4]);
+        int[] sideWins = new int[r.cell.format().teams()];
+        for (JsonObject l : lines) {
+            String how = l.get("result").getAsString();
+            if (how.equals("decided")) decided++;
+            else if (how.equals("timeout")) timeouts++;
+            else aborted++;
+            if (how.equals("decided")) fightMs.add(l.get("fightMs").getAsLong());
+            int winner = l.get("winner").getAsInt();
+            if (winner >= 0 && winner < sideWins.length) sideWins[winner]++;
+            JsonArray sides = l.getAsJsonArray("sides");
+            JsonArray kits = l.has("kits") ? l.getAsJsonArray("kits") : null;
+            JsonObject missing = l.has("kitMissing") ? l.getAsJsonObject("kitMissing") : new JsonObject();
+            JsonArray adminErrors = l.has("adminErrors") ? l.getAsJsonArray("adminErrors") : new JsonArray();
+            for (int t = 0; kits != null && t < kits.size() && t < sides.size(); t++) {
+                int[] k = perKit.computeIfAbsent(kits.get(t).getAsString(), x -> new int[4]);
+                k[0]++;
+                if (winner == t) k[1]++;
+                for (JsonElement who : sides.get(t).getAsJsonArray()) {
+                    String name = who.getAsString();
+                    if (missing.has(name)) k[2]++;
+                    for (JsonElement ae : adminErrors) if (ae.getAsString().contains(" " + name + " ")) k[3]++;
+                }
+            }
+        }
+        o.addProperty("matches", lines.size());
+        o.addProperty("decided", decided);
+        o.addProperty("timeouts", timeouts);
+        o.addProperty("aborted", aborted);
+        if (!fightMs.isEmpty()) {
+            Collections.sort(fightMs);
+            o.addProperty("meanFightMs", fightMs.stream().mapToLong(Long::longValue).sum() / fightMs.size());
+            o.addProperty("medianFightMs", fightMs.get(fightMs.size() / 2));
+        }
+        JsonArray sw = new JsonArray();
+        for (int w : sideWins) sw.add(w);
+        o.add("sideWins", sw);
+        JsonObject kits = new JsonObject();
+        perKit.forEach((name, k) -> {
+            JsonObject x = new JsonObject();
+            x.addProperty("played", k[0]);
+            x.addProperty("wins", k[1]);
+            x.addProperty("kitMissing", k[2]);
+            x.addProperty("adminErrors", k[3]);
+            x.addProperty("ok", k[0] > 0 && k[2] == 0 && k[3] == 0);
+            kits.add(name, x);
+        });
+        o.add("kits", kits);
+        if (r.arena != null) {
+            JsonObject st = r.arena.statusJson();
+            o.addProperty("kitChecked", st.get("kitChecked").getAsInt());
+            o.addProperty("kitFailed", st.get("kitFailed").getAsInt());
+            o.addProperty("adminErrors", st.get("adminErrors").getAsInt());
+            if (st.has("modelEval")) o.add("modelEval", st.getAsJsonObject("modelEval"));
+            if (st.has("tuning")) o.add("tuning", st.getAsJsonArray("tuning"));
+        }
+        if (r.cell.mode() == Mode.TRAIN && trainedModel != null && r.error == null) o.addProperty("model", trainedModel.toString());
+        r.summary = o;
+        append(settings.runDir().resolve("matrix.jsonl"), o.toString());
+    }
+
+    private JsonObject cellHead(Run r) {
+        JsonObject o = new JsonObject();
+        o.addProperty("cell", r.cell.id());
+        o.addProperty("index", r.cell.index());
+        o.addProperty("mode", r.cell.mode().wire());
+        o.addProperty("format", r.cell.format().name());
+        o.addProperty("players", r.cell.format().players());
+        o.addProperty("kit", r.cell.kitLabel());
+        o.addProperty("target", r.cell.matches());
+        o.addProperty("state", r.state.name().toLowerCase(Locale.ROOT));
+        if (r.error != null) o.addProperty("error", r.error);
+        if (r.startMs >= 0 && r.endMs >= 0) o.addProperty("durationMs", r.endMs - r.startMs);
+        return o;
+    }
+
+    private static List<JsonObject> readResults(Path f) {
+        List<JsonObject> out = new ArrayList<>();
+        if (!Files.isRegularFile(f)) return out;
+        try {
+            for (String l : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                if (!l.isBlank()) out.add(JsonParser.parseString(l).getAsJsonObject());
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("[CombatAcademy] " + f + ": " + e);
+        }
+        return out;
+    }
+
+    private static void append(Path f, String line) {
+        try {
+            Files.createDirectories(f.getParent());
+            try (Writer w = Files.newBufferedWriter(f, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+                w.write(line);
+                w.write('\n');
+            }
+        } catch (IOException e) {
+            System.err.println("[CombatAcademy] " + f + ": " + e);
+        }
+    }
+
+    /** {@code report.md}: the cells, the kit by format matrix, matchups, model evaluation and the kit check. */
+    public synchronized String report() {
+        StringBuilder md = new StringBuilder("# Combat academy ").append(settings.runId()).append("\n\n");
+        md.append("| Cell | Mode | Format | Kit | Matches | Decided | Timeouts | Mean fight s | State |\n|---|---|---|---|---|---|---|---|---|\n");
+        for (Run r : runs) {
+            JsonObject s = r.summary != null ? r.summary : cellHead(r);
+            md.append("| ").append(r.cell.id()).append(" | ").append(r.cell.mode().wire()).append(" | ").append(r.cell.format().name())
+                    .append(" | ").append(r.cell.kitLabel()).append(" | ").append(i(s, "matches")).append(" | ").append(i(s, "decided"))
+                    .append(" | ").append(i(s, "timeouts")).append(" | ")
+                    .append(s.has("meanFightMs") ? String.format(Locale.ROOT, "%.1f", s.get("meanFightMs").getAsLong() / 1000.0) : "-")
+                    .append(" | ").append(s.get("state").getAsString()).append(s.has("error") ? " (" + s.get("error").getAsString() + ")" : "")
+                    .append(" |\n");
+        }
+        // kit x format: mean fight seconds of the mirror cells (fight, dataset, eval)
+        List<String> formats = new ArrayList<>(), kits = new ArrayList<>();
+        Map<String, String> grid = new LinkedHashMap<>();
+        for (Run r : runs) {
+            if (r.summary == null || r.cell.kits().size() != 1 || r.cell.mode() == Mode.KITCHECK || r.cell.mode() == Mode.TRAIN) continue;
+            String f = r.cell.format().name(), k = r.cell.kits().get(0).name();
+            if (!formats.contains(f)) formats.add(f);
+            if (!kits.contains(k)) kits.add(k);
+            JsonObject s = r.summary;
+            grid.put(k + "|" + f, s.has("meanFightMs")
+                    ? String.format(Locale.ROOT, "%.1f s (%d/%d)", s.get("meanFightMs").getAsLong() / 1000.0, i(s, "decided"), i(s, "matches"))
+                    : i(s, "decided") + "/" + i(s, "matches"));
+        }
+        if (!grid.isEmpty()) {
+            md.append("\n## Kit by format\n\nMean decided fight length (decided / matches).\n\n| Kit |");
+            formats.forEach(f -> md.append(' ').append(f).append(" |"));
+            md.append("\n|---|");
+            formats.forEach(f -> md.append("---|"));
+            md.append('\n');
+            for (String k : kits) {
+                md.append("| ").append(k).append(" |");
+                for (String f : formats) md.append(' ').append(grid.getOrDefault(k + "|" + f, "")).append(" |");
+                md.append('\n');
+            }
+        }
+        StringBuilder mu = new StringBuilder();
+        for (Run r : runs) {
+            if (r.summary == null || r.cell.kits().size() < 2 || r.cell.mode() == Mode.KITCHECK) continue;
+            JsonObject ks = r.summary.getAsJsonObject("kits");
+            mu.append("| ").append(r.cell.format().name()).append(" |");
+            for (KitCatalogue.Kit k : r.cell.kits()) {
+                JsonObject x = ks.has(k.name()) ? ks.getAsJsonObject(k.name()) : null;
+                int played = x == null ? 0 : x.get("played").getAsInt(), wins = x == null ? 0 : x.get("wins").getAsInt();
+                mu.append(' ').append(k.name()).append(": ").append(wins).append('/').append(played).append(';');
+            }
+            mu.append(" | ").append(i(r.summary, "decided")).append(" decided of ").append(i(r.summary, "matches")).append(" |\n");
+        }
+        if (mu.length() > 0) md.append("\n## Matchups\n\nWins per side played.\n\n| Format | Kits: wins/played | Matches |\n|---|---|---|\n").append(mu);
+        StringBuilder ev = new StringBuilder();
+        for (Run r : runs) {
+            if (r.summary == null || !r.summary.has("modelEval")) continue;
+            JsonObject e = r.summary.getAsJsonObject("modelEval");
+            ev.append(String.format(Locale.ROOT, "| %s | %s | %d-%d-%d | %.3f [%.3f, %.3f] | %.3f | %.2f |\n", r.cell.format().name(),
+                    r.cell.kitLabel(), i(e, "modelWins"), i(e, "modelLosses"), i(e, "draws"), e.get("rate").getAsDouble(),
+                    e.get("ci95Low").getAsDouble(), e.get("ci95High").getAsDouble(), e.get("fairShare").getAsDouble(),
+                    e.get("lift").getAsDouble()));
+        }
+        if (ev.length() > 0) md.append("\n## Model evaluation\n\n| Format | Kit | W-L-D | Rate [95%] | Fair share | Lift |\n|---|---|---|---|---|---|\n").append(ev);
+        StringBuilder kc = new StringBuilder();
+        int passed = 0, checked = 0;
+        for (Run r : runs) {
+            if (r.summary == null || r.cell.mode() != Mode.KITCHECK) continue;
+            JsonObject ks = r.summary.getAsJsonObject("kits");
+            for (Map.Entry<String, JsonElement> e : ks.entrySet()) {
+                JsonObject x = e.getValue().getAsJsonObject();
+                checked++;
+                if (x.get("ok").getAsBoolean()) passed++;
+                else kc.append("| ").append(e.getKey()).append(" | ").append(x.get("played").getAsInt()).append(" | ")
+                        .append(x.get("kitMissing").getAsInt()).append(" | ").append(x.get("adminErrors").getAsInt()).append(" |\n");
+            }
+        }
+        if (checked > 0) {
+            md.append("\n## Kit check\n\n").append(passed).append(" of ").append(checked).append(" kits passed")
+                    .append(" (every command accepted, every item in every fighter's inventory).\n");
+            if (kc.length() > 0) md.append("\n| Failed kit | Sides | Fighters missing items | Admin errors |\n|---|---|---|---|\n").append(kc);
+        }
+        return md.toString();
+    }
+
+    private void writeReport() {
+        try {
+            Files.createDirectories(settings.runDir());
+            Files.writeString(settings.runDir().resolve("report.md"), report(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.err.println("[CombatAcademy] report: " + e);
+        }
+    }
+
+    private static int i(JsonObject o, String k) {
+        return o.has(k) ? o.get(k).getAsInt() : 0;
+    }
+
+    // ------------------------------------------------------------------ status
+
+    public synchronized JsonObject statusJson() {
+        JsonObject o = new JsonObject();
+        o.addProperty("running", running && current < runs.size());
+        o.addProperty("runId", settings.runId());
+        o.addProperty("dir", settings.runDir().toString());
+        o.addProperty("cellIndex", Math.min(current, runs.size()));
+        o.addProperty("cellsTotal", runs.size());
+        int done = 0, failed = 0;
+        for (Run r : runs) {
+            if (r.state == State.DONE) done++;
+            if (r.state == State.FAILED || r.state == State.SKIPPED) failed++;
+        }
+        o.addProperty("cellsDone", done);
+        o.addProperty("cellsFailed", failed);
+        o.addProperty("bots", fleet.size());
+        int ready = 0;
+        for (ArenaSeat s : fleet.seats()) if (s.ready()) ready++;
+        o.addProperty("ready", ready);
+        o.addProperty("createdMs", createdMs);
+        if (trainedModel != null) o.addProperty("model", trainedModel.toString());
+        if (current < runs.size()) {
+            Run r = runs.get(current);
+            JsonObject c = cellHead(r);
+            if (r.arena != null) {
+                JsonObject st = r.arena.statusJson();
+                c.addProperty("started", st.get("started").getAsInt());
+                c.addProperty("finished", st.get("finished").getAsInt());
+                c.addProperty("timeouts", st.get("timeouts").getAsInt());
+                c.addProperty("pads", st.get("pads").getAsInt());
+                c.addProperty("active", st.getAsJsonArray("active").size());
+                if (st.has("modelEval")) c.add("modelEval", st.getAsJsonObject("modelEval"));
+            }
+            o.add("current", c);
+        }
+        JsonArray cells = new JsonArray();
+        for (Run r : runs) cells.add(r.summary != null ? r.summary : cellHead(r));
+        o.add("cells", cells);
+        return o;
+    }
+
+    /** The current cell's arena status (tests: the referee reads the matches fighting now). Null between arenas. */
+    synchronized JsonObject arenaStatusForTest() {
+        if (current >= runs.size() || runs.get(current).arena == null) return null;
+        return runs.get(current).arena.statusJson();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    static String str(JsonObject o, String k, String d) {
+        return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString() : d;
+    }
+
+    static int num(JsonObject o, String k, int d) {
+        return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsInt() : d;
+    }
+
+    static long lng(JsonObject o, String k, long d) {
+        return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsLong() : d;
+    }
+
+    static String newRunId() {
+        return "academy-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+    }
+}

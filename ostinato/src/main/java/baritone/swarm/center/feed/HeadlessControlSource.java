@@ -38,6 +38,7 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
     private final ConcurrentHashMap<String, HeadlessEndpoint> botOwners = new ConcurrentHashMap<>();
     private final CityVoxelWorld cityWorld = new CityVoxelWorld();
     private volatile CityTelemetryFeed cityTelemetry = CityTelemetryFeed.EMPTY;
+    private volatile AcademyTelemetryFeed academyTelemetry = AcademyTelemetryFeed.EMPTY;
     private volatile boolean worldInitialized = false;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
@@ -77,6 +78,41 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
 
     public CityTelemetryFeed cityTelemetry() {
         return cityTelemetry;
+    }
+
+    /** Ostinato: the combat academy as the last snapshot reported it ({@link AcademyTelemetryFeed#EMPTY}: none has run). */
+    public AcademyTelemetryFeed academyTelemetry() {
+        return academyTelemetry;
+    }
+
+    /**
+     * Ostinato: starts a combat academy plan ({@code POST /academy/start}) on the primary endpoint; {@code onReply} gets
+     * the server's answer (the academy's status, or its error), off the Swing thread.
+     */
+    public void startAcademy(String planJson, java.util.function.Consumer<String> onReply) {
+        postAcademy("/academy/start", planJson, onReply);
+    }
+
+    /** Ostinato: stops the academy ({@code POST /academy/stop}); {@code abort} ends the running matches at once. */
+    public void stopAcademy(boolean abort, java.util.function.Consumer<String> onReply) {
+        postAcademy("/academy/stop", "{\"abort\":" + abort + "}", onReply);
+    }
+
+    private void postAcademy(String path, String body, java.util.function.Consumer<String> onReply) {
+        if (endpoints.isEmpty() || closed.get()) {
+            if (onReply != null) onReply.accept("{\"error\":\"no headless endpoint\"}");
+            return;
+        }
+        HttpRequest req = HttpRequest.newBuilder(endpoints.get(0).httpUri(path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((resp, err) -> {
+            if (onReply == null) return;
+            if (err != null) onReply.accept("{\"error\":" + Json.write(String.valueOf(err.getMessage())) + "}");
+            else onReply.accept(resp.body());
+        });
     }
 
     /** Sends an asynchronous live fleet scale request ({@code POST /bots/scale}) to the primary headless endpoint. */
@@ -166,6 +202,10 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
                     leases.addAll(cf.leases());
                     observations.addAll(cf.observations());
                     obsTotal += cf.observationTotal();
+                }
+                Map<String, Object> academyMap = Json.obj(root, "academy");
+                if (academyMap != null) {
+                    academyTelemetry = AcademyTelemetryFeed.fromAcademyObject(academyMap);
                 }
                 Map<String, Object> cityMap = Json.obj(root, "city");
                 if (cityMap != null) {

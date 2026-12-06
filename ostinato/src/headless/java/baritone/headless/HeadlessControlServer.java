@@ -56,6 +56,16 @@ public final class HeadlessControlServer implements AutoCloseable {
     private final HeadlessFleetController fleet;
     /** Ostinato: the fleet's arena, if one was started. */
     private volatile ArenaRunner arena;
+    /** Ostinato: the fleet's combat academy, if one was started. */
+    private volatile AcademyRunner academy;
+
+    /** The Command Center snapshot, with the academy's status when one has run ({@code "academy"}). */
+    private JsonObject snapshotJson() {
+        JsonObject snap = fleet.centerSnapshotJson(port());
+        AcademyRunner a = academy;
+        if (a != null) snap.add("academy", a.statusJson());
+        return snap;
+    }
     private final ServerSocket serverSocket;
     private final ExecutorService workers;
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -153,7 +163,7 @@ public final class HeadlessControlServer implements AutoCloseable {
                 return jsonResponse(200, "OK", fleet.scaleTo(target, stagger, prefix));
             }
             if ("GET".equals(method) && "/center/snapshot".equals(path)) {
-                return jsonResponse(200, "OK", fleet.centerSnapshotJson(port()));
+                return jsonResponse(200, "OK", snapshotJson());
             }
             if ("GET".equals(method) && "/center/world/snapshot".equals(path)) {
                 int maxSec = parseIntParam(params, "maxSections", HeadlessWorldDiffTracker.MAX_SECTIONS);
@@ -200,6 +210,12 @@ public final class HeadlessControlServer implements AutoCloseable {
                         res.addProperty("error", "an arena is already running; POST /arena/stop first");
                         return jsonResponse(409, "Conflict", res);
                     }
+                    AcademyRunner ac = academy;
+                    if (ac != null && ac.alive()) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", "the combat academy is running its own arena; POST /academy/stop first");
+                        return jsonResponse(409, "Conflict", res);
+                    }
                     arena = ArenaRunner.start(payload, fleet);
                     return jsonResponse(200, "OK", arena.statusJson());
                 }
@@ -207,6 +223,46 @@ public final class HeadlessControlServer implements AutoCloseable {
             if ("POST".equals(method) && "/arena/stop".equals(path)) {
                 JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
                 ArenaRunner a = arena;
+                JsonObject res = new JsonObject();
+                if (a == null) {
+                    res.addProperty("running", false);
+                } else {
+                    a.stop(payload.has("abort") && payload.get("abort").getAsBoolean());
+                    res = a.statusJson();
+                }
+                return jsonResponse(200, "OK", res);
+            }
+            // Ostinato: the combat academy (CombatAcademy): a training plan of format x kit x mode cells, run one arena at a time
+            if ("GET".equals(method) && "/academy".equals(path)) {
+                AcademyRunner a = academy;
+                JsonObject res = a == null ? new JsonObject() : a.statusJson();
+                if (a == null) res.addProperty("running", false);
+                return jsonResponse(200, "OK", res);
+            }
+            if ("POST".equals(method) && "/academy/start".equals(path)) {
+                JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
+                synchronized (this) {
+                    AcademyRunner a = academy;
+                    ArenaRunner ar = arena;
+                    if ((a != null && a.alive()) || (ar != null && ar.alive())) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", (a != null && a.alive() ? "an academy" : "an arena")
+                                + " is already running; stop it first");
+                        return jsonResponse(409, "Conflict", res);
+                    }
+                    try {
+                        academy = AcademyRunner.start(payload, fleet);
+                    } catch (IllegalArgumentException e) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", e.getMessage());
+                        return jsonResponse(400, "Bad Request", res);
+                    }
+                    return jsonResponse(200, "OK", academy.statusJson());
+                }
+            }
+            if ("POST".equals(method) && "/academy/stop".equals(path)) {
+                JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
+                AcademyRunner a = academy;
                 JsonObject res = new JsonObject();
                 if (a == null) {
                     res.addProperty("running", false);
@@ -410,7 +466,7 @@ public final class HeadlessControlServer implements AutoCloseable {
                                 JsonObject msg = new JsonObject();
                                 msg.addProperty("ok", true);
                                 msg.addProperty("event", "snapshot");
-                                msg.add("data", fleet.centerSnapshotJson(port()));
+                                msg.add("data", snapshotJson());
                                 synchronized (writeLock) {
                                     writeWsFrame(out, 0x1, msg.toString().getBytes(StandardCharsets.UTF_8));
                                 }
@@ -468,7 +524,7 @@ public final class HeadlessControlServer implements AutoCloseable {
             switch (action.toLowerCase(Locale.ROOT)) {
                 case "health" -> reply.add("data", fleet.healthJson());
                 case "list" -> reply.add("data", fleet.listBotsJson());
-                case "snapshot" -> reply.add("data", fleet.centerSnapshotJson(port()));
+                case "snapshot" -> reply.add("data", snapshotJson());
                 case "center_request" -> {
                     JsonObject payload = req.has("request") && req.get("request").isJsonObject()
                             ? req.getAsJsonObject("request") : req;
