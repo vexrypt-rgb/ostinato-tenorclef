@@ -86,7 +86,33 @@ final class CombatGeometry {
         // an anchor is removed before it blows, but would block its own rays here, so take it as fully exposed
         double impact = (1 - d) * (size == 12 ? ServerExplosion.getSeenPercent(at, e) : seenThroughAnchor(at, e));
         float raw = (float) ((impact * impact + impact) / 2 * 7 * size + 1);
-        return CombatRules.getDamageAfterAbsorb(e, raw, e.damageSources().generic(), e.getArmorValue(), (float) e.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
+        // Player.hurtServer: explosion and player_explosion (crystals) and bad_respawn_point (anchors) all scale "always"
+        // with the difficulty, before armour. Easy roughly halves a blast; this was read as Normal everywhere.
+        if (e instanceof Player) raw = baritone.health.DamageMath.difficulty(raw, e.level().getDifficulty().getId());
+        float armoured = CombatRules.getDamageAfterAbsorb(e, raw, e.damageSources().generic(), e.getArmorValue(), (float) e.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
+        // LivingEntity.getDamageAfterMagicAbsorb: Resistance, then the armour's damage_protection. Left out, a blast on
+        // Protection IV netherite read five times what it lands, and every crystal near our own feet looked like a pop.
+        var res = e.getEffect(net.minecraft.world.effect.MobEffects.RESISTANCE);
+        return baritone.health.DamageMath.afterMagic(armoured, res == null ? -1 : res.getAmplifier(), explosionProtection(e));
+    }
+
+    /**
+     * The damage_protection points of what {@code e} wears against an explosion: Protection 1 a level, Blast Protection
+     * 2 a level (the 26.3 enchantment data). Read off the worn stacks, so a foe's mirrored armour counts as well as ours.
+     */
+    static float explosionProtection(LivingEntity e) {
+        float points = 0;
+        for (net.minecraft.world.entity.EquipmentSlot slot : new net.minecraft.world.entity.EquipmentSlot[]{
+                net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST,
+                net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET}) {
+            var enchants = e.getItemBySlot(slot).getOrDefault(net.minecraft.core.component.DataComponents.ENCHANTMENTS,
+                    net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+            for (var entry : enchants.entrySet()) {
+                if (entry.getKey().is(net.minecraft.world.item.enchantment.Enchantments.PROTECTION)) points += entry.getIntValue();
+                else if (entry.getKey().is(net.minecraft.world.item.enchantment.Enchantments.BLAST_PROTECTION)) points += 2 * entry.getIntValue();
+            }
+        }
+        return points;
     }
 
     /** Horizontal distance from the eye to the target hitbox. Ignores a mace hop's vertical gap. */

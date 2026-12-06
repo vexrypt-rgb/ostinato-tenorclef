@@ -272,12 +272,20 @@ final class CombatMace {
             }
             return hands.decide("mace");
         }
-        if (wind < 0 || phase.maceCool > 0 || dist <= 3) {
+        if ((wind < 0 || phase.maceCool > 0 || dist <= 3) && !meleeInHand(me.getMainHandItem().getItem())) {
+            // Put the mace or the wind charge away; which melee weapon comes out is melee's call. It takes the axe to a
+            // raised shield, and taking the sword here undid that on the next tick: 5 to 12 sword/axe swap loops in every
+            // ranked-kits-2 mace fight, a run of ticks each with no swing, right after a landing.
             int alt = inv.weapon(me);
             if (alt < 0) alt = mace;
             if (!hands.select(me, alt)) return hands.decide("swap");
         }
         return null;
+    }
+
+    /** A sword or an axe: what melee fights with, and picks between itself. */
+    static boolean meleeInHand(net.minecraft.world.item.Item held) {
+        return java.util.Arrays.asList(SWORDS).contains(held) || java.util.Arrays.asList(AXES).contains(held);
     }
 
     /** They are far below with no path down: step off over them, or dig down through the floor, and fall on them. */

@@ -423,7 +423,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
 
             // crystals and anchors reach further than a sword, and blowing them is also how we clear a wall of them
             if (stage("crystal") && explosives.crystal(me, target)) {
-                if (dist <= DRIVE) movement.steer(me, target, dist, chase, melee.critArmed);
+                if (dist <= DRIVE && !explosives.space(me, target)) movement.steer(me, target, dist, chase, melee.critArmed);
                 return taken("crystal", decide("crystal"));
             }
             Vec3 bomb = stage("clear") ? explosives.hazard(me) : null;
