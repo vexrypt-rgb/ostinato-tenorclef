@@ -154,7 +154,12 @@ final class CombatMace {
                 phase.flickLeft--;
                 return hands.decide("flick");
             }
-            if (!hands.select(me, mace)) return hands.decide("swap");
+            int sp = inv.spearSlot(me), axe = inv.best(me, AXES);
+            boolean shielded = target.isBlocking() || target.isUsingItem() && target.getUseItem().getItem() == Items.SHIELD;
+            boolean breach = breachSlam(shielded, axe >= 0, me.fallDistance, me.tickCount - hands.lastAxe(), exactReach(me, target));
+            // A breach slam holds the axe. Re-picking the mace here every tick undid the axe pick, which lands a tick
+            // later: train-1v1-1 G9-12-G8 ticks 151-156 and 629-632 swapped mace and axe above a raised shield and swung neither.
+            if (!breach && !hands.select(me, mace)) return hands.decide("swap");
             // The fall is 0.9 a tick, 15 degrees of pitch at this range, and a look set now is read
             // from the next tick's eye. Aim from there, or hands.hit() finds the aim 10 degrees off and does not click.
             Vec3 lead = spearKit ? aimPoint(me, target) : aimPoint(me, target).subtract(me.getDeltaMovement());
@@ -216,9 +221,7 @@ final class CombatMace {
                     return hands.decide("flick");
                 }
             }
-            int sp = inv.spearSlot(me), axe = inv.best(me, AXES);
-            boolean shielded = target.isBlocking() || target.isUsingItem() && target.getUseItem().getItem() == Items.SHIELD;
-            if (shielded && axe >= 0 && me.fallDistance > 1.5 && me.tickCount - hands.lastAxe() > 20 && exactReach(me, target) <= REACH - 0.05) {
+            if (breach) {
                 if (!hands.select(me, axe)) return hands.decide("swap"); // breach slam: the axe drops the shield, the mace lands on the next tick
                 hands.hit(me);
                 hands.axeHit(me.tickCount);
@@ -281,6 +284,14 @@ final class CombatMace {
             if (!hands.select(me, alt)) return hands.decide("swap");
         }
         return null;
+    }
+
+    /**
+     * A dive onto a raised shield swings the axe first (it disables the shield; the mace lands on a later tick): falling
+     * more than 1.5, an axe at hand, none swung in the last 20 ticks, and in reach.
+     */
+    static boolean breachSlam(boolean shielded, boolean haveAxe, double fallDistance, int ticksSinceAxe, double reach) {
+        return shielded && haveAxe && fallDistance > 1.5 && ticksSinceAxe > 20 && reach <= REACH - 0.05;
     }
 
     /** A sword or an axe: what melee fights with, and picks between itself. */

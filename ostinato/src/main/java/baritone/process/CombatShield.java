@@ -266,8 +266,7 @@ final class CombatShield {
         }
         if (shield && ticksLeft <= 30 && away.length() < 6) { // a shield takes ~5 ticks to count as raised
             // The use key goes to the main hand first: put away what would take it (food, a pearl, a wind charge). A
-            // sword or axe stays: taking the mace here while the ground play took the axe back on the next tick swapped
-            // every tick of a block in crystal-mace-fix-1 (G4-1-G5 ticks 99-100, 665-668), each swap zeroing the charge.
+            // sword or axe already lets the shield rise, and a swap zeroes the attack charge for the swing after the block.
             if (!keepsHandWhileBlocking(me.getMainHandItem().getItem())) {
                 int hand = inv.slotOf(me, Items.MACE);
                 if (hand >= 0 && !hands.select(me, hand)) return hands.decide("swap");

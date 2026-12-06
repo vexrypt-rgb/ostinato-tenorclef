@@ -940,8 +940,12 @@ Added afterwards:
       Protection and Blast Protection. It had read Normal and stopped after armour: 36.4 forecast where 2.5 lands.
     - Crystal, anchor and obsidian placements need a clickable face (`clickPoint`).
     - Crystal play backs off a foe closer than 1.8.
-    - Off the dive, the mace play leaves the sword-or-axe choice to melee, and a shield block keeps a mace, sword or
-      axe in hand. Both had re-picked a weapon every tick.
+    - Off the dive, the mace play leaves the sword-or-axe choice to melee (it had re-picked the sword over melee's
+      axe every tick), and a shield block keeps a mace, sword or axe in hand instead of swapping to the mace.
+    - A dive onto a raised shield holds the axe until it swings (`breachSlam`). The dive re-picked the mace every
+      tick, undoing the axe pick a tick before it took effect, so neither swung: train-1v1-1 G9-12-G8 ticks
+      151-156 and 629-632. The mace/axe swaps in crystal-mace-fix-1 G4-1-G5 (logged as the foe's item) are this
+      diver, not the blocking side, as first written.
     - A walled-off fighter digs only blocks it can break: barrier and bedrock report a hardness of -1, which passed
       the old `< 10` test.
   - Arena: walls are 64 high and two thick, because a sprint away beats the push-out through a single block.

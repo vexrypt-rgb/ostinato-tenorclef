@@ -38,7 +38,7 @@ public class CombatMaceWeaponTest {
 
     @Test
     public void aBlockKeepsAWeaponThatLeavesTheUseKeyToTheShield() {
-        // crystal-mace-fix-1 G4-1-G5 ticks 665-668: the block took the mace, the ground play the axe, every tick
+        // a weapon already in hand lets the shield rise: no swap, so no lost charge
         assertTrue(CombatShield.keepsHandWhileBlocking(Items.NETHERITE_AXE));
         assertTrue(CombatShield.keepsHandWhileBlocking(Items.NETHERITE_SWORD));
         assertTrue(CombatShield.keepsHandWhileBlocking(Items.MACE));
@@ -46,5 +46,17 @@ public class CombatMaceWeaponTest {
         assertFalse(CombatShield.keepsHandWhileBlocking(Items.GOLDEN_APPLE));
         assertFalse(CombatShield.keepsHandWhileBlocking(Items.WIND_CHARGE));
         assertFalse(CombatShield.keepsHandWhileBlocking(Items.ENDER_PEARL));
+    }
+
+    @Test
+    public void aDiveOntoARaisedShieldKeepsTheAxeUntilItSwings() {
+        // train-1v1-1 G9-12-G8 t151-156: falling 2.7 above a raised shield, in reach, no axe swung yet
+        assertTrue(CombatMace.breachSlam(true, true, 2.7, 1000, 2.79));
+        // then the mace: no shield, no axe, a fresh axe swing, a short fall, or out of reach
+        assertFalse(CombatMace.breachSlam(false, true, 2.7, 1000, 2.79));
+        assertFalse(CombatMace.breachSlam(true, false, 2.7, 1000, 2.79));
+        assertFalse("the axe swung this tick: the mace lands next", CombatMace.breachSlam(true, true, 2.7, 0, 2.79));
+        assertFalse(CombatMace.breachSlam(true, true, 1.0, 1000, 2.79));
+        assertFalse(CombatMace.breachSlam(true, true, 2.7, 1000, 3.2));
     }
 }
