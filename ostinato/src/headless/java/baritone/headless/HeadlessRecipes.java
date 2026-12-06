@@ -118,18 +118,19 @@ final class HeadlessRecipes {
         if (wanted == null) {
             return null;
         }
-        if (wanted == Items.OAK_PLANKS || isPlanks(wanted)) {
-            int haveWanted = count(inventory, wanted);
-            if (haveWanted > 0 && wanted != Items.OAK_PLANKS) {
+        if (isPlanks(wanted)) {
+            // Honor the requested plank type whenever matching logs are present (even if other planks are carried).
+            if (logForPlanks(wanted, inventory) != null) {
                 return wanted;
+            }
+            // Otherwise prefer any plank type that can actually be crafted from carried logs.
+            Item log = firstMatching(inventory, HeadlessRecipes::isLog);
+            if (log != null) {
+                return planksForLog(log);
             }
             Item fromInv = firstMatching(inventory, HeadlessRecipes::isPlanks);
             if (fromInv != null) {
                 return fromInv;
-            }
-            Item log = firstMatching(inventory, HeadlessRecipes::isLog);
-            if (log != null) {
-                return planksForLog(log);
             }
         }
         return wanted;

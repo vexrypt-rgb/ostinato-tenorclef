@@ -11,13 +11,20 @@ import java.util.Locale;
  * Supported forms:
  * <ul>
  *     <li>{@code @teach start [<stationHint1> <stationHint2> ...]} (aliases: {@code record}, {@code watch})</li>
+ *     <li>{@code @teach example [<stationHint1> ...]} (aliases: {@code second}, {@code addexample}, {@code generalize})</li>
  *     <li>{@code @teach stop}</li>
  *     <li>{@code @teach cancel}</li>
  *     <li>{@code @teach summary} (aliases: {@code show}, {@code status})</li>
  *     <li>{@code @teach edit <step#> <station|item|count|action> <value>}</li>
- *     <li>{@code @teach edit <step#> <withdraw|deposit> <count> <item> <station>}</li>
- *     <li>{@code @teach confirm <step#> [<withdraw|deposit> <count> <item> <station>]}</li>
+ *     <li>{@code @teach edit <step#> <withdraw|deposit|craft> <count> <item> <station>}</li>
+ *     <li>{@code @teach confirm <step#> [<withdraw|deposit|craft> <count> <item> <station>]}</li>
  *     <li>{@code @teach remove <step#>}</li>
+ *     <li>{@code @teach loop off|once}</li>
+ *     <li>{@code @teach loop max|times <K>}</li>
+ *     <li>{@code @teach loop until empty [<station>] [<item>] [max <K>]}</li>
+ *     <li>{@code @teach loop until <station> empty [max <K>]}</li>
+ *     <li>{@code @teach loop until target <N> [<item>] [at <station>] [max <K>]}</li>
+ *     <li>{@code @teach loop until <station> reaches <N> [<item>] [max <K>]}</li>
  *     <li>{@code @teach save <routineName>}</li>
  *     <li>{@code @teach load <routineName>}</li>
  *     <li>{@code @teach list}</li>
@@ -30,6 +37,7 @@ public final class DemoCommandParser {
 
     public enum Action {
         START,
+        START_EXAMPLE,
         STOP,
         CANCEL,
         SUMMARY,
@@ -37,6 +45,7 @@ public final class DemoCommandParser {
         EDIT_FULL,
         CONFIRM,
         REMOVE,
+        SET_LOOP,
         SAVE,
         LOAD,
         LIST,
@@ -58,7 +67,8 @@ public final class DemoCommandParser {
             String stationName,
             Integer x,
             Integer y,
-            Integer z) {
+            Integer z,
+            DemoLoopSpec loopSpec) {
 
         public boolean hasCoords() {
             return x != null && y != null && z != null;
@@ -120,7 +130,11 @@ public final class DemoCommandParser {
         return switch (cmd) {
             case "start", "record", "watch" -> {
                 List<String> hints = tokens.size() > 1 ? new ArrayList<>(tokens.subList(1, tokens.size())) : List.of();
-                yield new ParsedCommand(Action.START, null, hints, null, null, null, null, null, null, null, null, null, null);
+                yield new ParsedCommand(Action.START, null, hints, null, null, null, null, null, null, null, null, null, null, null);
+            }
+            case "example", "second", "addexample", "generalize" -> {
+                List<String> hints = tokens.size() > 1 ? new ArrayList<>(tokens.subList(1, tokens.size())) : List.of();
+                yield new ParsedCommand(Action.START_EXAMPLE, null, hints, null, null, null, null, null, null, null, null, null, null, null);
             }
             case "stop" -> simple(Action.STOP, null);
             case "cancel" -> simple(Action.CANCEL, null);
@@ -150,15 +164,130 @@ public final class DemoCommandParser {
                     throw new IllegalArgumentException("Usage: @teach remove <step#>");
                 }
                 int idx = parsePositiveInt(tokens.get(1), "step#");
-                yield new ParsedCommand(Action.REMOVE, null, List.of(), idx, null, null, null, null, null, null, null, null, null);
+                yield new ParsedCommand(Action.REMOVE, null, List.of(), idx, null, null, null, null, null, null, null, null, null, null);
             }
+            case "loop", "repeat" -> parseLoop(tokens);
             case "bind" -> parseBind(tokens);
             case "edit" -> parseEdit(tokens);
             case "confirm", "resolve" -> parseConfirm(tokens);
             default -> throw new IllegalArgumentException(
                     "Unknown subcommand '" + tokens.get(0)
-                            + "'. Use: start|stop|summary|edit|confirm|remove|save|load|list|bind|bindings|run|cancel");
+                            + "'. Use: start|example|stop|summary|edit|confirm|remove|loop|save|load|list|bind|bindings|run|cancel");
         };
+    }
+
+    private static ParsedCommand parseLoop(List<String> tokens) {
+        if (tokens.size() < 2) {
+            throw new IllegalArgumentException(
+                    "Usage: @teach loop <off|once|max K|until <station> empty [max K]|until target N [item] [at station] [max K]|until <station> reaches N [item] [max K]>");
+        }
+        // Extract optional trailing "max <K>" or "cap <K>"
+        int end = tokens.size();
+        Integer explicitCap = null;
+        if (end >= 4) {
+            String prev = tokens.get(end - 2).toLowerCase(Locale.ROOT);
+            if ((prev.equals("max") || prev.equals("cap")) && isInt(tokens.get(end - 1))) {
+                // Only treat as trailing cap if we aren't literally parsing `@teach loop max <K>`
+                if (!(end == 3 && (tokens.get(1).equalsIgnoreCase("max") || tokens.get(1).equalsIgnoreCase("cap")))) {
+                    explicitCap = parsePositiveInt(tokens.get(end - 1), "max");
+                    end -= 2;
+                }
+            }
+        }
+        int cap = explicitCap != null ? explicitCap : DemoLoopSpec.DEFAULT_SAFETY_CAP;
+
+        String sub = tokens.get(1).toLowerCase(Locale.ROOT);
+        if (sub.equals("off") || sub.equals("once") || sub.equals("none") || sub.equals("clear")) {
+            return withLoop(DemoLoopSpec.once());
+        }
+        if (sub.equals("max") || sub.equals("times") || sub.equals("count") || sub.equals("cap")) {
+            if (tokens.size() != 3) {
+                throw new IllegalArgumentException("Usage: @teach loop max <K>");
+            }
+            int k = parsePositiveInt(tokens.get(2), "max iterations");
+            return withLoop(DemoLoopSpec.maxIterations(k));
+        }
+        if (sub.equals("until")) {
+            if (end < 3) {
+                throw new IllegalArgumentException(
+                        "Usage: @teach loop until <station> empty [max K] OR @teach loop until target <N> [item] [at station] [max K]");
+            }
+            String third = tokens.get(2).toLowerCase(Locale.ROOT);
+
+            // Form 1: @teach loop until empty [<station>] [<item>] [max K]
+            if (third.equals("empty") || third.equals("source_empty")) {
+                String station = end >= 4 ? tokens.get(3) : "";
+                String item = end >= 5 ? tokens.get(4) : "";
+                if (!station.isEmpty()) DemoStep.normalizeStationKey(station);
+                return withLoop(DemoLoopSpec.untilSourceEmpty(station, item, cap));
+            }
+
+            // Form 2: @teach loop until target <N> [<item>] [at <station>] [max K]
+            if (third.equals("target") || third.equals("reaches")) {
+                if (end < 4) {
+                    throw new IllegalArgumentException("Usage: @teach loop until target <N> [<item>] [at <station>] [max <K>]");
+                }
+                int target = parsePositiveInt(tokens.get(3), "target count");
+                String item = "";
+                String station = "";
+                int pos = 4;
+                if (pos < end && !tokens.get(pos).equalsIgnoreCase("at") && !tokens.get(pos).equalsIgnoreCase("in")) {
+                    item = tokens.get(pos++);
+                }
+                if (pos < end && (tokens.get(pos).equalsIgnoreCase("at") || tokens.get(pos).equalsIgnoreCase("in"))) {
+                    pos++;
+                    if (pos >= end) {
+                        throw new IllegalArgumentException("Expected station name after 'at'");
+                    }
+                    station = joinRange(tokens, pos, end);
+                    DemoStep.normalizeStationKey(station);
+                } else if (pos < end) {
+                    station = joinRange(tokens, pos, end);
+                    DemoStep.normalizeStationKey(station);
+                }
+                return withLoop(DemoLoopSpec.untilTargetCount(target, item, station, cap));
+            }
+
+            // Form 3: @teach loop until <station...> empty [max K]
+            if (tokens.get(end - 1).equalsIgnoreCase("empty")) {
+                String station = joinRange(tokens, 2, end - 1);
+                if (station.equalsIgnoreCase("source")) {
+                    station = "";
+                } else if (!station.isEmpty()) {
+                    DemoStep.normalizeStationKey(station);
+                }
+                return withLoop(DemoLoopSpec.untilSourceEmpty(station, "", cap));
+            }
+
+            // Form 4: @teach loop until <station...> reaches <N> [<item>] [max K]
+            int reachesIdx = -1;
+            for (int i = 3; i < end; i++) {
+                String t = tokens.get(i).toLowerCase(Locale.ROOT);
+                if (t.equals("reaches") || t.equals("has") || t.equals("target")) {
+                    reachesIdx = i;
+                    break;
+                }
+            }
+            if (reachesIdx > 2 && reachesIdx + 1 < end) {
+                String station = joinRange(tokens, 2, reachesIdx);
+                if (station.equalsIgnoreCase("destination") || station.equalsIgnoreCase("dest")) {
+                    station = "";
+                } else if (!station.isEmpty()) {
+                    DemoStep.normalizeStationKey(station);
+                }
+                int target = parsePositiveInt(tokens.get(reachesIdx + 1), "target count");
+                String item = (reachesIdx + 2 < end) ? tokens.get(reachesIdx + 2) : "";
+                return withLoop(DemoLoopSpec.untilTargetCount(target, item, station, cap));
+            }
+
+            throw new IllegalArgumentException(
+                    "Could not parse loop condition. Use: @teach loop until <station> empty [max K] OR @teach loop until target <N> [item] [at <station>] [max K]");
+        }
+        throw new IllegalArgumentException("Unknown loop mode '" + tokens.get(1) + "' (expected off, once, max, or until)");
+    }
+
+    private static ParsedCommand withLoop(DemoLoopSpec spec) {
+        return new ParsedCommand(Action.SET_LOOP, null, List.of(), null, null, null, null, null, null, null, null, null, null, spec);
     }
 
     private static ParsedCommand parseBind(List<String> tokens) {
@@ -174,17 +303,17 @@ public final class DemoCommandParser {
             int x = Integer.parseInt(tokens.get(tokens.size() - 3));
             int y = Integer.parseInt(tokens.get(tokens.size() - 2));
             int z = Integer.parseInt(tokens.get(tokens.size() - 1));
-            return new ParsedCommand(Action.BIND, null, List.of(), null, null, null, null, null, null, station, x, y, z);
+            return new ParsedCommand(Action.BIND, null, List.of(), null, null, null, null, null, null, station, x, y, z, null);
         }
         String station = joinRange(tokens, 1, tokens.size());
         DemoStep.normalizeStationKey(station);
-        return new ParsedCommand(Action.BIND, null, List.of(), null, null, null, null, null, null, station, null, null, null);
+        return new ParsedCommand(Action.BIND, null, List.of(), null, null, null, null, null, null, station, null, null, null, null);
     }
 
     private static ParsedCommand parseEdit(List<String> tokens) {
         if (tokens.size() < 4) {
             throw new IllegalArgumentException(
-                    "Usage: @teach edit <step#> <station|item|count|action> <value> OR @teach edit <step#> <withdraw|deposit> <count> <item> <station>");
+                    "Usage: @teach edit <step#> <station|item|count|action> <value> OR @teach edit <step#> <withdraw|deposit|craft> <count> <item> <station>");
         }
         int idx = parsePositiveInt(tokens.get(1), "step#");
         String third = tokens.get(2).toLowerCase(Locale.ROOT);
@@ -192,11 +321,11 @@ public final class DemoCommandParser {
                 || third.equals("count") || third.equals("qty") || third.equals("action")) {
             String field = third.equals("role") ? "station" : (third.equals("qty") ? "count" : third);
             String value = joinRange(tokens, 3, tokens.size());
-            return new ParsedCommand(Action.EDIT_FIELD, null, List.of(), idx, field, value, null, null, null, null, null, null, null);
+            return new ParsedCommand(Action.EDIT_FIELD, null, List.of(), idx, field, value, null, null, null, null, null, null, null, null);
         }
-        if (third.equals("withdraw") || third.equals("deposit")) {
+        if (third.equals("withdraw") || third.equals("deposit") || third.equals("craft")) {
             if (tokens.size() < 6) {
-                throw new IllegalArgumentException("Usage: @teach edit <step#> <withdraw|deposit> <count> <item> <station>");
+                throw new IllegalArgumentException("Usage: @teach edit <step#> <withdraw|deposit|craft> <count> <item> <station>");
             }
             DemoStep.Action act = parseStepAction(third);
             int qty = parsePositiveInt(tokens.get(3), "count");
@@ -206,24 +335,24 @@ public final class DemoCommandParser {
             }
             String station = joinRange(tokens, 5, tokens.size());
             DemoStep.normalizeStationKey(station);
-            return new ParsedCommand(Action.EDIT_FULL, null, List.of(), idx, null, null, act, qty, item, station, null, null, null);
+            return new ParsedCommand(Action.EDIT_FULL, null, List.of(), idx, null, null, act, qty, item, station, null, null, null, null);
         }
         throw new IllegalArgumentException("Unknown edit field/action '" + tokens.get(2)
-                + "' (expected station, item, count, action, withdraw, or deposit)");
+                + "' (expected station, item, count, action, withdraw, deposit, or craft)");
     }
 
     private static ParsedCommand parseConfirm(List<String> tokens) {
         if (tokens.size() < 2) {
             throw new IllegalArgumentException(
-                    "Usage: @teach confirm <step#> [<withdraw|deposit> <count> <item> <station>]");
+                    "Usage: @teach confirm <step#> [<withdraw|deposit|craft> <count> <item> <station>]");
         }
         int idx = parsePositiveInt(tokens.get(1), "step#");
         if (tokens.size() == 2) {
-            return new ParsedCommand(Action.CONFIRM, null, List.of(), idx, null, null, null, null, null, null, null, null, null);
+            return new ParsedCommand(Action.CONFIRM, null, List.of(), idx, null, null, null, null, null, null, null, null, null, null);
         }
         if (tokens.size() < 6) {
             throw new IllegalArgumentException(
-                    "Usage: @teach confirm <step#> [<withdraw|deposit> <count> <item> <station>]");
+                    "Usage: @teach confirm <step#> [<withdraw|deposit|craft> <count> <item> <station>]");
         }
         DemoStep.Action act = parseStepAction(tokens.get(2));
         int qty = parsePositiveInt(tokens.get(3), "count");
@@ -233,22 +362,23 @@ public final class DemoCommandParser {
         }
         String station = joinRange(tokens, 5, tokens.size());
         DemoStep.normalizeStationKey(station);
-        return new ParsedCommand(Action.CONFIRM, null, List.of(), idx, null, null, act, qty, item, station, null, null, null);
+        return new ParsedCommand(Action.CONFIRM, null, List.of(), idx, null, null, act, qty, item, station, null, null, null, null);
     }
 
     public static DemoStep.Action parseStepAction(String raw) {
         if (raw == null) {
-            throw new IllegalArgumentException("Expected withdraw or deposit");
+            throw new IllegalArgumentException("Expected withdraw, deposit, or craft");
         }
         return switch (raw.trim().toLowerCase(Locale.ROOT)) {
             case "withdraw", "take", "pickup", "get" -> DemoStep.Action.WITHDRAW;
             case "deposit", "put", "store", "place" -> DemoStep.Action.DEPOSIT;
-            default -> throw new IllegalArgumentException("Expected 'withdraw' or 'deposit', got '" + raw + "'");
+            case "craft", "make", "bake" -> DemoStep.Action.CRAFT;
+            default -> throw new IllegalArgumentException("Expected 'withdraw', 'deposit', or 'craft', got '" + raw + "'");
         };
     }
 
     private static ParsedCommand simple(Action action, String name) {
-        return new ParsedCommand(action, name, List.of(), null, null, null, null, null, null, null, null, null, null);
+        return new ParsedCommand(action, name, List.of(), null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static String joinRange(List<String> tokens, int from, int to) {

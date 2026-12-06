@@ -21,6 +21,9 @@ public final class RoleOrder {
     public static final int MAX_CHESTS = 16;
     public static final int DEFAULT_RADIUS = 16;
     public static final int DEFAULT_BATCH = 64;
+    public static final int DEFAULT_RANCH_INTERVAL_SEC = 60;
+    public static final int MIN_RANCH_INTERVAL_SEC = 5;
+    public static final int MAX_RANCH_INTERVAL_SEC = 3600;
 
     public final Role role;
     public final int[] at;
@@ -33,9 +36,11 @@ public final class RoleOrder {
     public final String set;
     /** Ostinato: x1,y1,z1,x2,y2,z2 (min then max): the farm or mine is confined to this box; null = none. */
     public final int[] region;
+    /** Ostinato: bounded visit cadence in seconds for {@link Role#RANCHER}. */
+    public final int intervalSec;
 
     private RoleOrder(Role role, int[] at, int radius, int[] chest, List<int[]> chests, List<String> ores, int batch,
-                      int keep, String set, int[] region) {
+                      int keep, String set, int[] region, int intervalSec) {
         this.role = role;
         this.at = at;
         this.radius = radius;
@@ -46,20 +51,21 @@ public final class RoleOrder {
         this.keep = keep;
         this.set = set;
         this.region = region;
+        this.intervalSec = intervalSec;
     }
 
     public static RoleOrder idle() {
-        return new RoleOrder(Role.IDLE, null, 0, null, List.of(), List.of(), 0, 0, "", null);
+        return new RoleOrder(Role.IDLE, null, 0, null, List.of(), List.of(), 0, 0, "", null, DEFAULT_RANCH_INTERVAL_SEC);
     }
 
     /** {@code tokens[0]} is the role name. Throws {@link IllegalArgumentException} with a short reason. */
     public static RoleOrder parse(List<String> tokens) {
         if (tokens == null || tokens.isEmpty()) {
-            throw new IllegalArgumentException("missing role (farmer, miner, storage, armorer, idle)");
+            throw new IllegalArgumentException("missing role (farmer, miner, storage, armorer, rancher, idle)");
         }
         Role role = Role.parse(tokens.get(0));
         if (role == null || !role.assignable()) {
-            throw new IllegalArgumentException("unknown role " + tokens.get(0) + " (farmer, miner, storage, armorer, idle)");
+            throw new IllegalArgumentException("unknown role " + tokens.get(0) + " (farmer, miner, storage, armorer, rancher, idle)");
         }
         Map<String, String> kv = new LinkedHashMap<>();
         for (int i = 1; i < tokens.size(); i++) {
@@ -109,6 +115,13 @@ public final class RoleOrder {
         if (region != null && role != Role.FARMER && role != Role.MINER) {
             throw new IllegalArgumentException("region is for farmers and miners");
         }
+        boolean hasInterval = kv.containsKey("interval");
+        int intervalSec = hasInterval
+                ? bounded(kv.remove("interval"), "interval", MIN_RANCH_INTERVAL_SEC, MAX_RANCH_INTERVAL_SEC)
+                : DEFAULT_RANCH_INTERVAL_SEC;
+        if (hasInterval && role != Role.RANCHER) {
+            throw new IllegalArgumentException("interval is for ranchers");
+        }
         if (!kv.isEmpty()) {
             throw new IllegalArgumentException("unknown option " + kv.keySet().iterator().next());
         }
@@ -140,7 +153,7 @@ public final class RoleOrder {
         if (!ores.isEmpty() && role != Role.MINER) {
             throw new IllegalArgumentException("ore is for miners");
         }
-        return new RoleOrder(role, at, radius, chest, chests, ores, batch, keep, set, region);
+        return new RoleOrder(role, at, radius, chest, chests, ores, batch, keep, set, region, intervalSec);
     }
 
     public static RoleOrder parse(String line) {
@@ -189,6 +202,9 @@ public final class RoleOrder {
         }
         if (role == Role.ARMORER) {
             sb.append(" set=").append(set);
+        }
+        if (role == Role.RANCHER && intervalSec != DEFAULT_RANCH_INTERVAL_SEC) {
+            sb.append(" interval=").append(intervalSec);
         }
         if (region != null) {
             sb.append(" region=").append(boxText(region));

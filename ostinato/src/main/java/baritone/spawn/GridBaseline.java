@@ -40,9 +40,15 @@ public final class GridBaseline {
      * @param anchoredTorches torch count of the widest grid anchored at the selection's min corner (offset 0,0), the
      *                        grid a builder lays down without knowing where the dark cells are; {@code -1} when none works
      * @param anchoredPitch   grid spacing of that grid
+     * @param naiveTorches    torch count of naive one-by-one lighting (repeatedly walk to the nearest remaining dark
+     *                        cell and place a torch on/next to it), or {@code -1} when skipped
      */
     public record Result(int torches, int pitch, int offsetX, int offsetZ, int anchoredTorches, int anchoredPitch,
-                         boolean skipped, String note) {
+                         int naiveTorches, boolean skipped, String note) {
+        public Result(int torches, int pitch, int offsetX, int offsetZ, int anchoredTorches, int anchoredPitch,
+                      boolean skipped, String note) {
+            this(torches, pitch, offsetX, offsetZ, anchoredTorches, anchoredPitch, -1, skipped, note);
+        }
     }
 
     private GridBaseline() {
@@ -53,16 +59,17 @@ public final class GridBaseline {
      */
     public static Result evaluate(SpawnSurvey survey, int[] required) {
         if (required.length == 0) {
-            return new Result(-1, 0, 0, 0, -1, 0, true, "no cell was lit and verified, so there is no coverage to compare");
+            return new Result(-1, 0, 0, 0, -1, 0, -1, true, "no cell was lit and verified, so there is no coverage to compare");
         }
         SpawnGrid grid = survey.grid;
         SpawnBox box = grid.box;
         int[] cands = TorchPlanner.candidates(survey);
+        LightModel model = new LightModel(grid);
+        int naive = naiveOneByOne(model, box, cands, required);
         long work = (long) box.volume() * MAX_PITCH * MAX_PITCH * 2;
         if (work > WORK_CAP) {
-            return new Result(-1, 0, 0, 0, -1, 0, true, "selection too large for the offset search");
+            return new Result(-1, 0, 0, 0, -1, 0, naive, true, "selection too large for the offset search");
         }
-        LightModel model = new LightModel(grid);
         int[] best = null;
         int[] anchored = null;
         for (int pitch = MAX_PITCH; pitch >= 1 && (best == null || anchored == null); pitch--) {
@@ -86,10 +93,78 @@ public final class GridBaseline {
             }
         }
         if (best == null) {
-            return new Result(-1, 0, 0, 0, -1, 0, true, "no fixed grid lights the same cells");
+            return new Result(-1, 0, 0, 0, -1, 0, naive, true, "no fixed grid lights the same cells");
         }
         return new Result(best[0], best[1], best[2], best[3], anchored == null ? -1 : anchored[0],
-                anchored == null ? 0 : anchored[1], false, "");
+                anchored == null ? 0 : anchored[1], naive, false, "");
+    }
+
+    /**
+     * Naive one-by-one lighting baseline: starting at the selection's min corner, repeatedly pick the nearest still-dark
+     * cell in {@code required}, place a torch on it (or the nearest legal candidate that lights it), spread light using
+     * the same {@link LightModel}, and repeat until all {@code required} cells are covered.
+     */
+    public static int naiveOneByOne(LightModel model, SpawnBox box, int[] cands, int[] required) {
+        if (required.length == 0 || cands.length == 0) {
+            return -1;
+        }
+        BitSet remaining = new BitSet();
+        for (int t : required) {
+            remaining.set(t);
+        }
+        BitSet isCand = new BitSet();
+        for (int c : cands) {
+            isCand.set(c);
+        }
+        int curX = box.minX(), curY = box.minY(), curZ = box.minZ();
+        int[] one = new int[1];
+        int placed = 0;
+        while (!remaining.isEmpty()) {
+            int nearestT = -1;
+            int bestD = Integer.MAX_VALUE;
+            for (int t = remaining.nextSetBit(0); t >= 0; t = remaining.nextSetBit(t + 1)) {
+                int d = Math.abs(box.xAt(t) - curX) + Math.abs(box.yAt(t) - curY) + Math.abs(box.zAt(t) - curZ);
+                if (d < bestD) {
+                    bestD = d;
+                    nearestT = t;
+                }
+            }
+            if (nearestT < 0) {
+                break;
+            }
+            int chosen = -1;
+            if (isCand.get(nearestT)) {
+                chosen = nearestT;
+            } else {
+                int tx = box.xAt(nearestT), ty = box.yAt(nearestT), tz = box.zAt(nearestT);
+                int bestCandDist = Integer.MAX_VALUE;
+                for (int c : cands) {
+                    int d = Math.abs(box.xAt(c) - tx) + Math.abs(box.yAt(c) - ty) + Math.abs(box.zAt(c) - tz);
+                    if (d <= SpawnRules.REACH && d < bestCandDist) {
+                        one[0] = c;
+                        for (int lit : model.spread(one, 1)) {
+                            if (lit == nearestT) {
+                                bestCandDist = d;
+                                chosen = c;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (chosen < 0) {
+                return -1;
+            }
+            placed++;
+            one[0] = chosen;
+            for (int lit : model.spread(one, 1)) {
+                remaining.clear(lit);
+            }
+            curX = box.xAt(chosen);
+            curY = box.yAt(chosen);
+            curZ = box.zAt(chosen);
+        }
+        return placed;
     }
 
     /** Torch count when the grid (pitch, ox, oz) lights every required cell, else -1. */

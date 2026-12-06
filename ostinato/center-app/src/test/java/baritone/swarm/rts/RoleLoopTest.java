@@ -26,6 +26,12 @@ public class RoleLoopTest {
         assertEquals(2, s.chests.size());
         assertEquals("role storage chests=1,2,3;4,5,6", s.line());
         assertEquals("role armorer set=copper", RoleOrder.parse("armorer").line());
+        RoleOrder r = RoleOrder.parse("role rancher interval=30 chest=10,64,20");
+        assertEquals(Role.RANCHER, r.role);
+        assertEquals(30, r.intervalSec);
+        assertEquals("role rancher chest=10,64,20 interval=30", r.line());
+        assertEquals(r.line(), RoleOrder.parse(r.line()).line());
+        assertEquals("role rancher", RoleOrder.parse("ranch").line());
         assertEquals(Role.IDLE, RoleOrder.parse("role idle").role);
     }
 
@@ -33,7 +39,7 @@ public class RoleLoopTest {
     public void refusesBadOrders() {
         for (String bad : new String[]{"", "role wizard", "miner", "farmer chest=1,2", "farmer r=0", "farmer ore=x",
                 "storage", "armorer set=gold", "farmer foo=1", "idle chest=1,2,3", "farmer at=1,2,3 at=1,2,3",
-                "builder"}) {
+                "builder", "farmer interval=30", "rancher interval=1", "rancher region=0,0,0:2,2,2"}) {
             try {
                 RoleOrder.parse(bad);
                 fail("accepted " + bad);
@@ -111,5 +117,11 @@ public class RoleLoopTest {
         assertTrue(RoleItems.isOutput(Role.MINER, "cobblestone"));
         assertEquals(32, RoleItems.keep(Role.MINER, "cobblestone", RoleOrder.parse("miner ore=stone keep=32")));
         assertFalse(RoleItems.isOutput(Role.MINER, "bread"));
+        assertTrue(RoleItems.isOutput(Role.RANCHER, "beef"));
+        assertTrue(RoleItems.isOutput(Role.RANCHER, "leather"));
+        assertTrue(RoleItems.isOutput(Role.RANCHER, "white_wool"));
+        assertFalse(RoleItems.isOutput(Role.RANCHER, "wheat"));
+        assertFalse(RoleItems.isOutput(Role.RANCHER, "lead"));
+        assertFalse(RoleItems.isOutput(Role.RANCHER, "iron_axe"));
     }
 }

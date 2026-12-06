@@ -39,9 +39,21 @@ public interface AssignmentExecutor {
     /** Latest local facts for heartbeats; may return null for any field it does not know. */
     default double[] position() { return null; }
 
+    /**
+     * Estimated local travel cost (blocks) to a target XZ using only this client's observed world;
+     * returns {@link Double#POSITIVE_INFINITY} if known unreachable from the client's observations.
+     */
+    default double estimateTravelCost(double x, double z) {
+        double[] p = position();
+        return p == null ? 0.0 : Math.hypot(x - p[0], z - p[2]);
+    }
+
     default float health() { return 20f; }
 
     default boolean alive() { return true; }
+
+    /** Ordinary torches in this agent's inventory, or -1 when unknown/not applicable. */
+    default int torchCount() { return -1; }
 
     default String risk() { return ""; }
 }

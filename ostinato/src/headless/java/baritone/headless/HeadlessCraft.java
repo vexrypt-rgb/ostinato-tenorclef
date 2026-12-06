@@ -674,7 +674,7 @@ final class HeadlessCraft {
                     return;
                 }
             }
-            if (waited > PICKUP_WAIT_TICKS) {
+            if (waited > 60) {
                 finish(false, "no item entity");
             }
             return;

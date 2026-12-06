@@ -84,7 +84,9 @@ public final class SpawnSurvey {
         boolean startOk;
         BitSet reachable;
         if (reach != null) {
-            startOk = grid.inBox(startX, startY, startZ) && grid.get(startX, startY, startZ).loaded();
+            startOk = grid.inBox(startX, startY, startZ)
+                    ? grid.get(startX, startY, startZ).loaded()
+                    : !reach.isEmpty();
             reachable = startOk ? reach : new BitSet();
         } else {
             startOk = grid.inBox(startX, startY, startZ) && grid.standable(startX, startY, startZ);

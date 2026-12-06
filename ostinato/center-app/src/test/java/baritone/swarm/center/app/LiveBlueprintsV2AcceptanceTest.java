@@ -718,26 +718,34 @@ public class LiveBlueprintsV2AcceptanceTest {
         Action first = s.tick(world::read, false, false);
         assertEquals(ActionKind.START_BUILDER, first.kind());
 
-        // the owner erases the observer and turns door A around while the bot is working
+        // the owner erases an active-batch cell (piston) and a queued batch-2 cell (observer),
+        // and turns door A around while the bot is working
+        long piston = Blueprint.cellKey(OX + 1, OY + 1, OZ + 5);
         long observer = Blueprint.cellKey(OX + 3, OY + 1, OZ + 5);
         long doorA = Blueprint.cellKey(OX + 1, OY + 1, OZ);
-        assertTrue(first.targetCells().contains(observer));
+        assertTrue(first.targetCells().contains(piston));
+        assertTrue(s.pendingKeys().contains(observer));
+        assertTrue(bp.erase(OX + 1, OY + 1, OZ + 5));
         assertTrue(bp.erase(OX + 3, OY + 1, OZ + 5));
         assertTrue(bp.paint(OX + 1, OY + 1, OZ, "oak_door[facing=east,half=lower,hinge=left,open=false,powered=false]"));
         assertTrue(bp.paint(OX + 1, OY + 2, OZ, "oak_door[facing=east,half=upper,hinge=left,open=false,powered=false]"));
         assertTrue(s.reconcile(bp));
-        assertFalse("erased cell is dropped at once", s.pendingKeys().contains(observer));
+        assertFalse("erased active-batch cell is dropped at once", s.pendingKeys().contains(piston));
+        assertFalse("erased queued-batch cell is dropped at once", s.pendingKeys().contains(observer));
         assertTrue("changed cell is queued again with its new state", s.pendingKeys().contains(doorA));
 
-        // the next tick narrows the builder to the surviving targets; the erased observer is never restored
+        // the next tick narrows the builder to the surviving targets; erased cells are never restored
         Action narrowed = s.tick(world::read, true, false);
         assertEquals(ActionKind.START_BUILDER, narrowed.kind());
+        assertFalse(narrowed.targetCells().contains(piston));
         assertFalse(narrowed.targetCells().contains(observer));
         assertTrue(narrowed.targetCells().contains(doorA));
         world.build(narrowed.targetCells(), narrowed.replaceCells());
         drive(s, world, 400, null);
         assertEquals(BlueprintRepairSession.SessionState.SUCCEEDED, s.state());
-        assertEquals("the erased cell is left exactly as it was found", "south",
+        assertEquals("the erased active-batch cell is left exactly as it was found", "down",
+                world.read(OX + 1, OY + 1, OZ + 5).properties().get("facing"));
+        assertEquals("the erased queued-batch cell is left exactly as it was found", "south",
                 world.read(OX + 3, OY + 1, OZ + 5).properties().get("facing"));
         assertEquals("the new door facing is what was built", "east", world.read(OX + 1, OY + 1, OZ).properties().get("facing"));
         assertTrue(BlueprintRepairSession.compare(bp, world::read).allMatched());

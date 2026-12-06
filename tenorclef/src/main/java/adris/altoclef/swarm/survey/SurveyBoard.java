@@ -31,6 +31,8 @@ public final class SurveyBoard {
         final long full;
         long observed;
         long unreachable;
+        long priority;
+        int priorityOrder = Integer.MAX_VALUE;
         String holder;
         long claimedAtMs;
         long lastProgressMs;
@@ -76,7 +78,33 @@ public final class SurveyBoard {
     // ---- per-region reads ----
 
     public long todo(int r) { return regions[r].unknown(); }
+    public long priorityMask(int r) { return regions[r].priority; }
+    public long priorityTodo(int r) { return regions[r].unknown() & regions[r].priority; }
+    public boolean hasPriorityTodo(int r) { return priorityTodo(r) != 0; }
+    public int priorityOrder(int r) { return regions[r].priorityOrder; }
     public long observedMask(int r) { return regions[r].observed; }
+
+    /**
+     * Marks an ordered list of corridor/blueprint chunks as priority frontier cells on this board.
+     * Earlier indices get lower {@link #priorityOrder(int)} so scouts clear the builder's leading frontier first.
+     *
+     * @return set of region indices whose priority mask was updated
+     */
+    public Set<Integer> addPriorityChunks(List<Long> orderedChunks) {
+        Set<Integer> touched = new LinkedHashSet<>();
+        for (int i = 0; i < orderedChunks.size(); i++) {
+            long packed = orderedChunks.get(i);
+            int cx = SurveyGrid.unpackX(packed), cz = SurveyGrid.unpackZ(packed);
+            int r = grid.regionOf(cx, cz);
+            if (r < 0) continue;
+            long bit = 1L << grid.bitOf(r, cx, cz);
+            Region g = regions[r];
+            g.priority |= bit;
+            if (i < g.priorityOrder) g.priorityOrder = i;
+            touched.add(r);
+        }
+        return touched;
+    }
     public String holder(int r) { return regions[r].holder; }
     public String reason(int r) { return regions[r].reason; }
     public int attempts(int r) { return regions[r].attempts; }
@@ -182,9 +210,30 @@ public final class SurveyBoard {
 
     // ---- planning aids ----
 
-    /** Block distance from a point to the nearest still-unobserved chunk centre of the region. */
+    /** Block coordinates of the still-unobserved chunk centre in {@code r} nearest to {@code (x, z)} (preferring priority chunks). */
+    public double[] nearestUnknownPoint(int r, double x, double z) {
+        long m = priorityTodo(r);
+        if (m == 0) m = regions[r].unknown();
+        double best = Double.POSITIVE_INFINITY;
+        double bx = grid.centerX(r), bz = grid.centerZ(r);
+        while (m != 0) {
+            int bit = Long.numberOfTrailingZeros(m);
+            m &= m - 1;
+            double cx = grid.chunkX(r, bit) * 16.0 + 8, cz = grid.chunkZ(r, bit) * 16.0 + 8;
+            double d = Math.hypot(cx - x, cz - z);
+            if (d < best) {
+                best = d;
+                bx = cx;
+                bz = cz;
+            }
+        }
+        return new double[]{bx, bz};
+    }
+
+    /** Block distance from a point to the nearest still-unobserved chunk centre of the region (preferring priority chunks if any). */
     public double distanceToUnknown(int r, double x, double z) {
-        long m = regions[r].unknown();
+        long m = priorityTodo(r);
+        if (m == 0) m = regions[r].unknown();
         double best = Double.POSITIVE_INFINITY;
         while (m != 0) {
             int bit = Long.numberOfTrailingZeros(m);

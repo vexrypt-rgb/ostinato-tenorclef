@@ -338,6 +338,26 @@ public final class HeadlessLevel extends Level {
     }
 
     @Override
+    public int getBrightness(net.minecraft.world.level.LightLayer layer, BlockPos pos) {
+        if (!store.isKeepLight() || pos == null) {
+            return 0;
+        }
+        return layer == net.minecraft.world.level.LightLayer.BLOCK
+                ? store.getBlockLight(pos.getX(), pos.getY(), pos.getZ())
+                : store.getSkyLight(pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    @Override
+    public int getRawBrightness(BlockPos pos, int skyDarken) {
+        if (!store.isKeepLight() || pos == null) {
+            return 0;
+        }
+        int sky = Math.max(0, store.getSkyLight(pos.getX(), pos.getY(), pos.getZ()) - skyDarken);
+        int blk = store.getBlockLight(pos.getX(), pos.getY(), pos.getZ());
+        return Math.max(sky, blk);
+    }
+
+    @Override
     public BiomeManager getBiomeManager() {
         return null;
     }

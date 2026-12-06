@@ -18,11 +18,16 @@
 package baritone.road;
 
 import baritone.road.RoadProbe.CellKind;
+import baritone.road.RoadProbe.SurfaceKind;
 
 /**
- * Bounded terrain survey for a single corridor between {@link RoadSpec#startX()}..{@link RoadSpec#endX()}.
+ * Bounded 3D terrain survey for a road corridor or multi-waypoint road network.
  * Strictly probes only columns inside {@code [minX..maxX] x [minZ..maxZ]} and vertical slice
- * {@code [deckY - 1 .. deckY + headroom]}.
+ * {@code [minY..maxY]} where {@code minY = spec.minSurveyDeckY() - 1} and
+ * {@code maxY = spec.maxSurveyDeckY() + spec.headroom() + 1}.
+ * <p>
+ * Preserves all Phase 7.1 single-elevation {@code deckY} fast queries while providing O(1) 3D cell/surface
+ * queries for Wave 2 graded stair/slab planning and 3D builder access planning.
  */
 public final class CorridorSurvey {
 
@@ -35,8 +40,13 @@ public final class CorridorSurvey {
     public static final int FLAG_STREAM = 1 << 6;
     public static final int FLAG_SOLID_BELOW = 1 << 7;
 
+    private static final CellKind[] CELL_KINDS = CellKind.values();
+    private static final SurfaceKind[] SURFACE_KINDS = SurfaceKind.values();
+
     public final int minX, maxX, minZ, maxZ;
-    public final int sizeX, sizeZ;
+    public final int minY, maxY;
+    public final int minDeckY, maxDeckY;
+    public final int sizeX, sizeY, sizeZ;
     public final int deckY, headroom;
     public final int surveyedColumns;
     public final int surveyedBlocks;
@@ -45,24 +55,38 @@ public final class CorridorSurvey {
     public final int unloadedColumns;
     public final long surveyTimeNanos;
 
+    // 3D flat arrays indexed by ((x - minX) * sizeZ + (z - minZ)) * sizeY + (y - minY)
+    private final byte[] cells3d;
+    private final byte[] surfaces3d;
+
+    // Phase 7.1 single-deckY compatibility caches (indexed by (x - minX) * sizeZ + (z - minZ))
     private final int[] flags;
     private final byte[] placedCost;
     private final byte[] clearCost;
     /** Bitmask of clearable Y offsets relative to {@code deckY}: bit 0 = deckY, bit 1 = deckY+1, ... */
     private final byte[] clearMask;
+    private final boolean[] protectedColMask;
+    private final boolean[] unloadedColMask;
 
     private CorridorSurvey(
-            int minX, int maxX, int minZ, int maxZ,
-            int deckY, int headroom,
+            int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+            int minDeckY, int maxDeckY, int deckY, int headroom,
             int surveyedColumns, int surveyedBlocks,
             int protectedColumns, int streamColumns, int unloadedColumns,
             long surveyTimeNanos,
-            int[] flags, byte[] placedCost, byte[] clearCost, byte[] clearMask) {
+            byte[] cells3d, byte[] surfaces3d,
+            int[] flags, byte[] placedCost, byte[] clearCost, byte[] clearMask,
+            boolean[] protectedColMask, boolean[] unloadedColMask) {
         this.minX = minX;
         this.maxX = maxX;
+        this.minY = minY;
+        this.maxY = maxY;
         this.minZ = minZ;
         this.maxZ = maxZ;
+        this.minDeckY = minDeckY;
+        this.maxDeckY = maxDeckY;
         this.sizeX = maxX - minX + 1;
+        this.sizeY = maxY - minY + 1;
         this.sizeZ = maxZ - minZ + 1;
         this.deckY = deckY;
         this.headroom = headroom;
@@ -72,10 +96,14 @@ public final class CorridorSurvey {
         this.streamColumns = streamColumns;
         this.unloadedColumns = unloadedColumns;
         this.surveyTimeNanos = surveyTimeNanos;
+        this.cells3d = cells3d;
+        this.surfaces3d = surfaces3d;
         this.flags = flags;
         this.placedCost = placedCost;
         this.clearCost = clearCost;
         this.clearMask = clearMask;
+        this.protectedColMask = protectedColMask;
+        this.unloadedColMask = unloadedColMask;
     }
 
     public static CorridorSurvey survey(RoadSpec spec, RoadProbe probe) {
@@ -84,16 +112,27 @@ public final class CorridorSurvey {
         int maxX = spec.maxCorridorX();
         int minZ = spec.minCorridorZ();
         int maxZ = spec.maxCorridorZ();
-        int sizeX = maxX - minX + 1;
-        int sizeZ = maxZ - minZ + 1;
-        int totalCols = sizeX * sizeZ;
         int deckY = spec.deckY();
         int headroom = spec.headroom();
+        int minDeckY = spec.minSurveyDeckY();
+        int maxDeckY = spec.maxSurveyDeckY();
+        int minY = minDeckY - 1;
+        int maxY = maxDeckY + headroom + (spec.allowSlopes() ? 1 : 0);
+
+        int sizeX = maxX - minX + 1;
+        int sizeY = maxY - minY + 1;
+        int sizeZ = maxZ - minZ + 1;
+        int totalCols = sizeX * sizeZ;
+
+        byte[] cells3d = new byte[totalCols * sizeY];
+        byte[] surfaces3d = new byte[totalCols * sizeY];
 
         int[] flags = new int[totalCols];
         byte[] placedCost = new byte[totalCols];
         byte[] clearCost = new byte[totalCols];
         byte[] clearMask = new byte[totalCols];
+        boolean[] protectedColMask = new boolean[totalCols];
+        boolean[] unloadedColMask = new boolean[totalCols];
 
         int blocks = 0;
         int protCount = 0;
@@ -104,19 +143,50 @@ public final class CorridorSurvey {
             int ox = x - minX;
             for (int z = minZ; z <= maxZ; z++) {
                 int idx = ox * sizeZ + (z - minZ);
+                int base3d = idx * sizeY;
+
+                boolean prot = spec.isProtectedColumn(x, z, minY, maxY);
+                protectedColMask[idx] = prot;
+                if (prot) {
+                    protCount++;
+                }
+
+                boolean colUnloaded = false;
+                boolean colStream = false;
+                for (int y = minY; y <= maxY; y++) {
+                    CellKind ck = probe.get(x, y, z);
+                    blocks++;
+                    int off = base3d + (y - minY);
+                    cells3d[off] = (byte) ck.ordinal();
+                    if (ck == CellKind.SOLID_NON_FULL_CLEARABLE) {
+                        surfaces3d[off] = (byte) probe.surfaceAt(x, y, z).ordinal();
+                    } else {
+                        surfaces3d[off] = (byte) SurfaceKind.fromCellKind(ck).ordinal();
+                    }
+                    if (ck == CellKind.UNKNOWN) {
+                        colUnloaded = true;
+                    } else if (ck == CellKind.FLUID && y >= minDeckY - 1 && y <= maxDeckY) {
+                        colStream = true;
+                    }
+                }
+                unloadedColMask[idx] = colUnloaded;
+                if (colUnloaded) {
+                    unloadedCount++;
+                }
+                if (colStream) {
+                    streamCount++;
+                }
+
+                // Populate Phase 7.1 single-deckY flags/costs for fast level pathing & compatibility.
                 int f = 0;
                 byte pCost = 0;
                 byte cCost = 0;
                 byte cMask = 0;
-
-                if (spec.isProtectedColumn(x, z)) {
+                if (spec.isProtectedColumn(x, z, deckY - 1, deckY + headroom)) {
                     f |= FLAG_PROTECTED;
-                    protCount++;
                 }
-
-                CellKind below = probe.get(x, deckY - 1, z);
-                CellKind deck = probe.get(x, deckY, z);
-                blocks += 2;
+                CellKind below = CELL_KINDS[cells3d[base3d + ((deckY - 1) - minY)] & 0xFF];
+                CellKind deck = CELL_KINDS[cells3d[base3d + (deckY - minY)] & 0xFF];
 
                 if (below == CellKind.UNKNOWN || deck == CellKind.UNKNOWN) {
                     f |= FLAG_UNLOADED;
@@ -126,9 +196,7 @@ public final class CorridorSurvey {
                 }
                 if (deck == CellKind.FLUID || (deck.isPassableHeadroom() && below == CellKind.FLUID)) {
                     f |= FLAG_STREAM;
-                    streamCount++;
                 }
-
                 if (deck.isWalkableFullDeck()) {
                     f |= FLAG_SOLID_DECK;
                     pCost = 0;
@@ -142,11 +210,9 @@ public final class CorridorSurvey {
                 } else if (deck == CellKind.HAZARD) {
                     f |= FLAG_DECK_IMPASSABLE;
                 }
-                // CellKind.UNKNOWN is already tracked via FLAG_UNLOADED so unloaded diagnostics can isolate it.
 
                 for (int dy = 1; dy <= headroom; dy++) {
-                    CellKind above = probe.get(x, deckY + dy, z);
-                    blocks++;
+                    CellKind above = CELL_KINDS[cells3d[base3d + ((deckY + dy) - minY)] & 0xFF];
                     if (above == CellKind.UNKNOWN) {
                         f |= FLAG_UNLOADED;
                     } else if (above.isPassableHeadroom()) {
@@ -155,13 +221,8 @@ public final class CorridorSurvey {
                         cCost++;
                         cMask |= (byte) (1 << dy);
                     } else {
-                        // FLUID, HAZARD, UNBREAKABLE in headroom
                         f |= FLAG_CLEARANCE_BLOCKED;
                     }
-                }
-
-                if ((f & FLAG_UNLOADED) != 0) {
-                    unloadedCount++;
                 }
                 flags[idx] = f;
                 placedCost[idx] = pCost;
@@ -172,21 +233,154 @@ public final class CorridorSurvey {
 
         long elapsed = System.nanoTime() - t0;
         return new CorridorSurvey(
-                minX, maxX, minZ, maxZ, deckY, headroom,
+                minX, maxX, minY, maxY, minZ, maxZ,
+                minDeckY, maxDeckY, deckY, headroom,
                 totalCols, blocks, protCount, streamCount, unloadedCount, elapsed,
-                flags, placedCost, clearCost, clearMask);
+                cells3d, surfaces3d,
+                flags, placedCost, clearCost, clearMask,
+                protectedColMask, unloadedColMask);
     }
 
     public boolean inBounds(int x, int z) {
         return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
     }
 
-    private int index(int x, int z) {
+    public boolean inBounds3d(int x, int y, int z) {
+        return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+    }
+
+    public int colIndex(int x, int z) {
         return (x - minX) * sizeZ + (z - minZ);
     }
 
+    public CellKind cellAt(int x, int y, int z) {
+        if (!inBounds3d(x, y, z)) {
+            return CellKind.UNKNOWN;
+        }
+        int off = colIndex(x, z) * sizeY + (y - minY);
+        return CELL_KINDS[cells3d[off] & 0xFF];
+    }
+
+    public SurfaceKind surfaceAt(int x, int y, int z) {
+        if (!inBounds3d(x, y, z)) {
+            return SurfaceKind.NONE;
+        }
+        int off = colIndex(x, z) * sizeY + (y - minY);
+        return SURFACE_KINDS[surfaces3d[off] & 0xFF];
+    }
+
+    public boolean isProtectedColumn3d(int x, int z) {
+        return inBounds(x, z) && protectedColMask[colIndex(x, z)];
+    }
+
+    public boolean isUnloadedColumn3d(int x, int z) {
+        return !inBounds(x, z) || unloadedColMask[colIndex(x, z)];
+    }
+
+    /**
+     * Evaluates whether column {@code (x, z)} can host a road deck of {@code wantSurface} at block {@code y}
+     * with clearable headroom up to {@code y + clearHeadroom} (e.g. {@code headroom} for flat, {@code headroom + 1}
+     * for transitions). Returns packed {@code (placedCost << 8) | clearCost}, or {@code -1} if blocked.
+     */
+    public int evaluateColumnAt(
+            RoadSpec spec,
+            int x, int y, int z,
+            SurfaceKind wantSurface,
+            int clearHeadroom,
+            boolean ignoreProtected,
+            boolean ignoreClearance,
+            boolean ignoreUnloaded) {
+        if (!inBounds(x, z) || y < minDeckY || y > maxDeckY) {
+            return -1;
+        }
+        int yTop = y + clearHeadroom;
+        if (y - 1 < minY || yTop > maxY) {
+            return -1;
+        }
+        if (!ignoreProtected && spec.isProtectedColumn(x, z, y - 1, yTop)) {
+            return -1;
+        }
+
+        int base = colIndex(x, z) * sizeY;
+        CellKind below = CELL_KINDS[cells3d[base + ((y - 1) - minY)] & 0xFF];
+        CellKind deck = CELL_KINDS[cells3d[base + (y - minY)] & 0xFF];
+        SurfaceKind existingSurf = SURFACE_KINDS[surfaces3d[base + (y - minY)] & 0xFF];
+
+        if (!ignoreUnloaded && (below == CellKind.UNKNOWN || deck == CellKind.UNKNOWN)) {
+            return -1;
+        }
+        if (deck == CellKind.HAZARD) {
+            return -1;
+        }
+
+        int placed = 0;
+        int cleared = 0;
+
+        if (wantSurface == SurfaceKind.FULL) {
+            if (deck.isWalkableFullDeck()) {
+                // Reuse existing solid full block for free.
+            } else if (deck.isReplaceableForDeck()) {
+                placed += 1;
+            } else if (deck == CellKind.SOLID_NON_FULL_CLEARABLE) {
+                cleared += 1;
+                placed += 1;
+            } else if (deck == CellKind.UNKNOWN) {
+                placed += 1;
+            } else {
+                return -1;
+            }
+        } else {
+            // SLAB_BOTTOM or STAIR_*: require solid support directly underneath at (x, y - 1, z)
+            if (below == CellKind.HAZARD) {
+                return -1;
+            }
+            if (!below.isWalkableFullDeck()) {
+                if (below.isReplaceableForDeck()) {
+                    placed += 1; // place full support block beneath the stair/slab
+                } else if (below == CellKind.SOLID_NON_FULL_CLEARABLE) {
+                    cleared += 1;
+                    placed += 1;
+                } else if (below == CellKind.UNKNOWN && ignoreUnloaded) {
+                    placed += 1;
+                } else {
+                    return -1;
+                }
+            }
+            if (existingSurf == wantSurface) {
+                // Existing matching stair/slab already in place.
+            } else if (deck.isReplaceableForDeck()) {
+                placed += 1;
+            } else if (deck.isClearableObstacle()) {
+                cleared += 1;
+                placed += 1;
+            } else if (deck == CellKind.UNKNOWN && ignoreUnloaded) {
+                placed += 1;
+            } else {
+                // UNBREAKABLE or HAZARD at stair/slab cell cannot be replaced by stair/slab.
+                return -1;
+            }
+        }
+
+        for (int dy = 1; dy <= clearHeadroom; dy++) {
+            CellKind above = CELL_KINDS[cells3d[base + ((y + dy) - minY)] & 0xFF];
+            if (above == CellKind.UNKNOWN) {
+                if (!ignoreUnloaded) return -1;
+            } else if (above.isPassableHeadroom()) {
+                // clear
+            } else if (above.isClearableObstacle()) {
+                cleared += 1;
+            } else {
+                if (!ignoreClearance) return -1;
+            }
+        }
+
+        return (placed << 8) | (cleared & 0xFF);
+    }
+
+    // ---- Phase 7.1 single-deckY compatibility methods ----
+
     public int flags(int x, int z) {
-        return inBounds(x, z) ? flags[index(x, z)] : FLAG_UNLOADED;
+        return inBounds(x, z) ? flags[colIndex(x, z)] : FLAG_UNLOADED;
     }
 
     public boolean isProtected(int x, int z) {
@@ -218,15 +412,15 @@ public final class CorridorSurvey {
     }
 
     public int placedCost(int x, int z) {
-        return inBounds(x, z) ? placedCost[index(x, z)] : 1;
+        return inBounds(x, z) ? placedCost[colIndex(x, z)] : 1;
     }
 
     public int clearCost(int x, int z) {
-        return inBounds(x, z) ? clearCost[index(x, z)] : 0;
+        return inBounds(x, z) ? clearCost[colIndex(x, z)] : 0;
     }
 
     public int clearMask(int x, int z) {
-        return inBounds(x, z) ? (clearMask[index(x, z)] & 0xFF) : 0;
+        return inBounds(x, z) ? (clearMask[colIndex(x, z)] & 0xFF) : 0;
     }
 
     /** True when this column is currently walkable at {@code deckY + 1} without any edits or protected-zone entry. */
@@ -238,12 +432,12 @@ public final class CorridorSurvey {
         return (f & FLAG_SOLID_DECK) != 0 && clearCost(x, z) == 0;
     }
 
-    /** True when this column can be part of a road footprint under the given constraint relaxations. */
+    /** True when this column can be part of a level road footprint under the given constraint relaxations. */
     public boolean isColumnUsable(int x, int z, boolean ignoreProtected, boolean ignoreClearance, boolean ignoreUnloaded) {
         if (!inBounds(x, z)) {
             return false;
         }
-        int f = flags[index(x, z)];
+        int f = flags[colIndex(x, z)];
         if (!ignoreUnloaded && (f & FLAG_UNLOADED) != 0) {
             return false;
         }

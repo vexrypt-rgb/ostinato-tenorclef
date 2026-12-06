@@ -86,6 +86,53 @@ final class SurveySim {
         @Override public int viewRadius() { return world.view; }
         @Override public long nowMs() { return clock.getAsLong(); }
 
+        /**
+         * Client-visible local path cost estimate: uses ONLY chunks this client has actually loaded ({@code everLoaded}).
+         * Unseen chunks are optimistically assumed passable at cost 1.0; observed walls/rivers/hills use their seen cost.
+         */
+        @Override
+        public double estimatePathCost(double targetX, double targetZ) {
+            int gcx = Math.max(world.minCx, Math.min(world.maxCx, (int) Math.floor(targetX / 16)));
+            int gcz = Math.max(world.minCz, Math.min(world.maxCz, (int) Math.floor(targetZ / 16)));
+            int W = world.maxCx - world.minCx + 1, H = world.maxCz - world.minCz + 1;
+            double[][] dist = new double[W][H];
+            for (double[] row : dist) java.util.Arrays.fill(row, INF);
+            PriorityQueue<double[]> q = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+            if (world.exists(cellX, cellZ)) {
+                dist[cellX - world.minCx][cellZ - world.minCz] = 0;
+                q.add(new double[]{0, cellX, cellZ});
+            }
+            while (!q.isEmpty()) {
+                double[] t = q.poll();
+                int cx = (int) t[1], cz = (int) t[2];
+                if (cx == gcx && cz == gcz) return t[0];
+                if (t[0] > dist[cx - world.minCx][cz - world.minCz]) continue;
+                double cHere = seenCost(cx, cz);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (dx == 0 && dz == 0) continue;
+                        int nx = cx + dx, nz = cz + dz;
+                        if (!world.exists(nx, nz)) continue;
+                        double cNext = seenCost(nx, nz);
+                        if (cNext >= INF) continue;
+                        if (dx != 0 && dz != 0 && (seenCost(cx + dx, cz) >= INF || seenCost(cx, cz + dz) >= INF)) continue;
+                        double step = 16.0 * Math.hypot(dx, dz) * (cHere + cNext) / 2.0;
+                        double nd = t[0] + step;
+                        if (nd < dist[nx - world.minCx][nz - world.minCz]) {
+                            dist[nx - world.minCx][nz - world.minCz] = nd;
+                            q.add(new double[]{nd, nx, nz});
+                        }
+                    }
+                }
+            }
+            return INF;
+        }
+
+        private double seenCost(int cx, int cz) {
+            if (!world.exists(cx, cz)) return INF;
+            return everLoaded.contains(SurveyGrid.pack(cx, cz)) ? world.cost(cx, cz) : 1.0;
+        }
+
         /** Best-effort path (like a goal in water): to the goal cell if reachable, else to the reachable cell nearest it. */
         void plan(double gx, double gz) {
             path.clear();
@@ -455,6 +502,12 @@ final class SurveySim {
         void disconnect(String id) {
             offline.add(id);
             for (Bot b : bots) if (b.id.equals(id)) { b.online = false; b.path.clear(); }
+        }
+
+        /** Brings a previously disconnected scout back online without restarting it. */
+        void reconnect(String id) {
+            offline.remove(id);
+            for (Bot b : bots) if (b.id.equals(id)) b.online = true;
         }
 
         Run run(long maxMs, boolean stopAtBoardDone) {

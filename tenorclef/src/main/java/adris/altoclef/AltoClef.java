@@ -210,6 +210,7 @@ public class AltoClef implements ModInitializer {
         adris.altoclef.maze.TunnelProvisionBridge.install(); // Ostinato: #maze.tunnels survival kit
         adris.altoclef.allblocks.AllBlocksBridge.install(); // Ostinato: #allblocks runner
         adris.altoclef.shop.ShoppingBridge.install(); // Ostinato: #shop shopping list runner
+        adris.altoclef.tasks.husbandry.RanchBridge.install(); // Ostinato: #role rancher recurring runner
         adris.altoclef.maze.MazeFurnishBridge.install(); // no-op unless the Ostinato jar has the maze API (26.3)
 
         // Load settings
@@ -351,6 +352,10 @@ public class AltoClef implements ModInitializer {
 
     public void onHeadlessTick() {
         onClientTick();
+        try {
+            adris.altoclef.commands.CityCommand.tickCoordinator(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     // Client tick

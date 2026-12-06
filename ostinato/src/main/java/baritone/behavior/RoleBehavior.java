@@ -32,6 +32,8 @@ import baritone.api.process.IBaritoneProcess;
 import baritone.api.process.PathingCommand;
 import baritone.api.process.PathingCommandType;
 import baritone.api.process.ProcessOutcome;
+import baritone.api.rts.IRanchRoleRunner;
+import baritone.api.rts.RanchRoleRunners;
 import baritone.api.utils.BlockOptionalMetaLookup;
 import baritone.api.utils.Helper;
 import baritone.api.utils.Rotation;
@@ -119,6 +121,18 @@ public final class RoleBehavior extends Behavior implements Helper {
             return "armorer " + (deposit.isActive() ? "work" : "wait") + " (" + armorNote + ") set=" + l.order().set
                     + " delivered=" + armorDelivered;
         }
+        if (l.order().role == Role.RANCHER) {
+            String note = ranchNote;
+            IRanchRoleRunner r = RanchRoleRunners.get();
+            if (r != null) {
+                String d = r.describe();
+                if (d != null && !d.isEmpty()) {
+                    note = d;
+                }
+            }
+            return "rancher " + phase() + (note.isEmpty() ? "" : " (" + note + ")")
+                    + " visits=" + ranchVisits + " stored=" + deposited;
+        }
         String chestWait = awaitChest == null ? "" : " wait-chest=" + awaitChest;
         return l.order().role.id + " " + l.phase().name().toLowerCase() + (l.note().isEmpty() ? "" : " (" + l.note() + ")")
                 + chestWait + (leased ? " leased" : "")
@@ -127,7 +141,17 @@ public final class RoleBehavior extends Behavior implements Helper {
 
     public String phase() {
         RoleLoop l = loop;
-        return l == null ? "idle" : l.phase().name().toLowerCase();
+        if (l == null) {
+            return "idle";
+        }
+        if (l.order().role == Role.RANCHER) {
+            if (depositPending()) {
+                return "deposit";
+            }
+            IRanchRoleRunner r = RanchRoleRunners.get();
+            return (ranchWasActive || (r != null && r.isVisitActive())) ? "work" : "wait";
+        }
+        return l.phase().name().toLowerCase();
     }
 
     /** Ostinato: bumped on every assignment; the swarm executor ties a {@code role} command to one generation. */
@@ -179,6 +203,10 @@ public final class RoleBehavior extends Behavior implements Helper {
         RoleOrder next = pending;
         if (next != null) {
             pending = null;
+            RoleLoop prev = loop;
+            if (prev != null && prev.order().role == Role.RANCHER) {
+                ranchStop();
+            }
             stopWork();
             deposit.cancel();
             loop = next.role == Role.IDLE ? null : new RoleLoop(next);
@@ -188,6 +216,18 @@ public final class RoleBehavior extends Behavior implements Helper {
             awaitChest = null;
             storageReset();
             armorReset();
+            ranchReset();
+            if (next.role == Role.RANCHER) {
+                IRanchRoleRunner r = RanchRoleRunners.get();
+                if (r != null) {
+                    String msg = r.onAssigned(next.line(), next.intervalSec * 1000L);
+                    if (msg != null && !msg.isEmpty()) {
+                        ranchNote = msg;
+                    }
+                } else {
+                    ranchNote = "no ranch runner registered";
+                }
+            }
             generation++;
             logDirect("role: " + next.line());
         }
@@ -238,6 +278,10 @@ public final class RoleBehavior extends Behavior implements Helper {
         }
         if (o.role == Role.ARMORER) {
             armorTick(o); // Ostinato: gather -> craft -> equip or deliver, its own visit loop
+            return;
+        }
+        if (o.role == Role.RANCHER) {
+            ranchTick(o); // Ostinato: bounded recurring schedule delegating husbandry policy to TenorClef
             return;
         }
         int free = 0;
@@ -641,6 +685,100 @@ public final class RoleBehavior extends Behavior implements Helper {
             }
             case WAIT -> armorIdleUntil = now + 20_000;
             case DONE -> armorIdleUntil = now + 20_000;
+        }
+    }
+
+    // ---- Ostinato: RTS rancher scheduler (role rancher [interval=60] [chest=x,y,z]) ----
+    private long ranchNextVisitMs;
+    private boolean ranchWasActive;
+    private int ranchVisits;
+    private String ranchNote = "";
+
+    private void ranchReset() {
+        ranchNextVisitMs = 0L;
+        ranchWasActive = false;
+        ranchVisits = 0;
+        ranchNote = "";
+    }
+
+    private void ranchStop() {
+        IRanchRoleRunner r = RanchRoleRunners.get();
+        if (r != null) {
+            try {
+                r.onStopped();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private void ranchTick(RoleOrder o) {
+        boolean depDone = deposit.takeDone();
+        String depFail = deposit.takeFailure();
+        if (depDone || depFail != null) {
+            lastDepositOk = depDone && depFail == null;
+            depositSerial++;
+        }
+        if (depositPending()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long intervalMs = Math.max(RoleOrder.MIN_RANCH_INTERVAL_SEC * 1000L, o.intervalSec * 1000L);
+        IRanchRoleRunner runner = RanchRoleRunners.get();
+        if (runner == null) {
+            if (now >= ranchNextVisitMs) {
+                ranchNote = "no ranch runner registered";
+                ranchNextVisitMs = now + intervalMs;
+            }
+            return;
+        }
+        if (runner.isVisitActive()) {
+            ranchWasActive = true;
+            ranchNote = runner.describe();
+            return;
+        }
+        if (ranchWasActive) {
+            ranchWasActive = false;
+            ranchVisits++;
+            ranchNote = runner.describe();
+            ranchNextVisitMs = now + intervalMs;
+            if (o.chest != null) {
+                LocalPlayer p = ctx.player();
+                if (p != null) {
+                    java.util.List<ItemStack> stacks = new java.util.ArrayList<>();
+                    for (ItemStack st : p.getInventory().getNonEquipmentItems()) {
+                        if (!st.isEmpty()) {
+                            stacks.add(st);
+                        }
+                    }
+                    if (!movable(stacks, o).isEmpty()) {
+                        if (leased) {
+                            awaitChest = o.chestKey(dim());
+                            awaitSince = now;
+                            logDirect("role rancher: waiting for chest lease " + awaitChest);
+                        } else {
+                            deposit.start(new BlockPos(o.chest[0], o.chest[1], o.chest[2]), o);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if (now < ranchNextVisitMs) {
+            return;
+        }
+        if (runner.activePenCount() <= 0) {
+            ranchNote = "no active pens";
+            ranchNextVisitMs = now + intervalMs;
+            return;
+        }
+        boolean started = runner.startScheduledVisit();
+        if (started) {
+            ranchWasActive = true;
+            ranchNote = runner.describe();
+            logDirect("role rancher: starting scheduled visit (" + ranchNote + ")");
+        } else {
+            ranchNote = runner.describe();
+            ranchNextVisitMs = now + intervalMs;
         }
     }
 

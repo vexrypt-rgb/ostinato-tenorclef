@@ -11,7 +11,7 @@ import java.util.Locale;
 public final class HeadlessCommands {
 
     public enum Kind {
-        STOP, CANCEL, GOTO, GOTO_XZ, MINE, PLACE, STATUS, PROBE, COURSE, KILL, PVP, CRAFT, SMELT, CHEST, DROP, PICKUP, EQUIP
+        STOP, CANCEL, GOTO, GOTO_XZ, MINE, MINE_AT, PLACE, STATUS, PROBE, COURSE, KILL, PVP, CRAFT, SMELT, CHEST, DROP, PICKUP, EQUIP
     }
 
     /** A parsed command. {@code error} is set when the verb was recognized but the arguments were not. */
@@ -90,15 +90,27 @@ public final class HeadlessCommands {
                 }
                 yield bad("usage: mine [count] <block>");
             }
-            case "place" -> {
+            case "mine_at" -> {
                 if (parts.length != 4) {
-                    yield bad("usage: place <x> <y> <z>");
+                    yield bad("usage: mine_at <x> <y> <z>");
                 }
                 try {
-                    yield new Parsed(Kind.PLACE, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
+                    yield new Parsed(Kind.MINE_AT, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
                             Integer.parseInt(parts[3]), "", null);
                 } catch (NumberFormatException e) {
-                    yield bad("usage: place <x> <y> <z> (integers)");
+                    yield bad("usage: mine_at <x> <y> <z> (integers)");
+                }
+            }
+            case "place" -> {
+                if (parts.length != 4 && parts.length != 5) {
+                    yield bad("usage: place <x> <y> <z> [block]");
+                }
+                try {
+                    String want = parts.length == 5 ? parts[4].toLowerCase(Locale.ROOT) : "";
+                    yield new Parsed(Kind.PLACE, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
+                            Integer.parseInt(parts[3]), want, null);
+                } catch (NumberFormatException e) {
+                    yield bad("usage: place <x> <y> <z> [block] (integers)");
                 }
             }
             case "probe" -> {

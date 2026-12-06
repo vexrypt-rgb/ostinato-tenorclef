@@ -1,6 +1,15 @@
 package adris.altoclef.swarm;
 
 import adris.altoclef.swarm.SwarmLedger.Type;
+import adris.altoclef.swarm.spawnproof.SpawnProofBoard;
+import adris.altoclef.swarm.spawnproof.SpawnProofBox;
+import adris.altoclef.swarm.spawnproof.SpawnProofMergedReport;
+import adris.altoclef.swarm.spawnproof.SpawnProofPartitioner;
+import adris.altoclef.swarm.spawnproof.SpawnProofRegionReport;
+import adris.altoclef.swarm.spawnproof.SpawnProofTask;
+import adris.altoclef.swarm.survey.CorridorBuildTask;
+import adris.altoclef.swarm.survey.CorridorFootprint;
+import adris.altoclef.swarm.survey.CorridorJob;
 import adris.altoclef.swarm.survey.SurveyArea;
 import adris.altoclef.swarm.survey.SurveyBoard;
 import adris.altoclef.swarm.survey.SurveyGrid;
@@ -48,6 +57,21 @@ public final class SwarmCoordinator {
         public int maxActiveSurveys = 4;
         /** Finished or stopped surveys kept for inspection. */
         public int keptFinishedSurveys = 4;
+        /**
+         * Toggle for bounded distributed bidding (cfp/bid/award) on survey regions instead of
+         * central Scheduler assignment. Off by default; enable to benchmark or prefer local path-cost bids.
+         */
+        public boolean distributedBidding = false;
+        /** Maximum time to wait for invited idle scouts to return bids before awarding. */
+        public long bidWindowMs = 2_000;
+        /** Maximum candidate open regions included in one cfp message to an idle scout. */
+        public int bidCandidateLimit = 8;
+        /** A held spawn-proof sub-region lease with no movement for this long is expired and reassigned. */
+        public long spawnProofLeaseMs = 120_000;
+        /** Spawn-proof jobs running concurrently. */
+        public int maxActiveSpawnProofs = 4;
+        /** Finished or stopped spawn-proof jobs retained for report inspection. */
+        public int keptFinishedSpawnProofs = 4;
     }
 
     private final Outbox outbox;
@@ -59,10 +83,38 @@ public final class SwarmCoordinator {
     private final SwarmLedger ledger = new SwarmLedger();
     private int nextId = 1;
     private int nextSurvey = 1;
+    public static final int CORRIDOR_REGION_PRIORITY = 10;
+
     private final Map<String, SurveyBoard> surveys = new LinkedHashMap<>();
     private final Map<String, Assignment> surveyRegions = new LinkedHashMap<>(); // "sv1/3" -> its assignment
     private final Map<String, Long> lastUpd = new LinkedHashMap<>();
     private final Set<String> surveysCompleted = new LinkedHashSet<>();
+    private int nextCorridor = 1;
+    private final Map<String, CorridorJob> corridors = new LinkedHashMap<>();
+    private int nextSpawnProof = 1;
+    private final Map<String, SpawnProofBoard> spawnProofs = new LinkedHashMap<>();
+    private final Map<String, Assignment> spawnProofRegions = new LinkedHashMap<>(); // "sp1/0" -> active assignment
+    private final Set<String> spawnProofsCompleted = new LinkedHashSet<>();
+    private int nextAuction = 1;
+    private SurveyAuction openAuction;
+    private boolean scheduling;
+
+    /** Bounded per-round call-for-proposals state when {@link Config#distributedBidding} is enabled. */
+    private static final class SurveyAuction {
+        final String id;
+        final long openedAtMs;
+        final long deadlineMs;
+        final Set<String> invited = new LinkedHashSet<>();
+        final Set<String> replied = new LinkedHashSet<>();
+        // agentId -> ("sv1/3" -> bidCost)
+        final Map<String, Map<String, Double>> bids = new LinkedHashMap<>();
+
+        SurveyAuction(String id, long openedAtMs, long deadlineMs) {
+            this.id = id;
+            this.openedAtMs = openedAtMs;
+            this.deadlineMs = deadlineMs;
+        }
+    }
 
     public SwarmCoordinator(Outbox outbox) { this(outbox, new Config()); }
 
@@ -109,6 +161,12 @@ public final class SwarmCoordinator {
      * @throws IllegalStateException    if too many surveys are already running
      */
     public synchronized SurveyBoard startSurvey(SurveyArea area, long now) {
+        SurveyBoard b = createSurveyInternal(area, now);
+        schedule(now);
+        return b;
+    }
+
+    private SurveyBoard createSurveyInternal(SurveyArea area, long now) {
         pruneSurveys();
         int active = 0;
         for (SurveyBoard b : surveys.values()) if (!b.closed() && !b.done()) active++;
@@ -125,12 +183,163 @@ public final class SwarmCoordinator {
             surveyRegions.put(id + "/" + r, a);
             enqueue(a, now);
         }
-        schedule(now);
         return b;
     }
 
     public synchronized SurveyBoard survey(String id) { return surveys.get(id); }
     public synchronized List<SurveyBoard> surveys() { return new ArrayList<>(surveys.values()); }
+    public synchronized CorridorJob corridor(String id) { return corridors.get(id); }
+    public synchronized List<CorridorJob> corridors() { return new ArrayList<>(corridors.values()); }
+    public synchronized SpawnProofBoard spawnProof(String id) { return spawnProofs.get(id); }
+    public synchronized List<SpawnProofBoard> spawnProofs() { return new ArrayList<>(spawnProofs.values()); }
+
+    // ---- multi-bot spawn-proofing ----
+
+    /**
+     * Starts a coordinated multi-bot spawn-proofing job over {@code baseBox}: partitions the selection into
+     * non-overlapping sub-regions with leases (using {@code basePlan}'s base-wide minimum-torch plan if supplied),
+     * enqueues one {@link Objective.Kind#SPAWN_PROOF} assignment per sub-region, and schedules them across capable bots.
+     */
+    public synchronized SpawnProofBoard startSpawnProof(String dimension, SpawnProofBox baseBox,
+                                                        SpawnProofBoard.BasePlan basePlan, int desiredParts, long now) {
+        pruneSpawnProofs();
+        int active = 0;
+        for (SpawnProofBoard b : spawnProofs.values()) if (!b.closed() && !b.done()) active++;
+        if (active >= cfg.maxActiveSpawnProofs) {
+            throw new IllegalStateException("already running " + active + " spawn-proof jobs; stop one first");
+        }
+        String id = "sp" + nextSpawnProof++;
+        int parts = desiredParts > 0 ? desiredParts : Math.max(1, countLiveBuilders());
+        SpawnProofBoard board = new SpawnProofBoard(id, dimension, baseBox, parts, basePlan, now);
+        spawnProofs.put(id, board);
+        ledger.add(now, Type.SPAWN_PROOF_STARTED, null, null,
+                id + " " + baseBox.describe() + " (" + dimension + ") partitioned into " + board.regionCount() + " sub-region(s)");
+        for (int r = 0; r < board.regionCount(); r++) {
+            SpawnProofTask task = board.taskFor(r);
+            Assignment a = create(Objective.spawnProof(task), 6, EnumSet.of(Capability.CAN_BUILD));
+            SpawnProofBox rb = board.regionBox(r);
+            a.target(rb.centerX(), rb.centerY(), rb.centerZ());
+            spawnProofRegions.put(id + "/" + r, a);
+            enqueue(a, now);
+        }
+        schedule(now);
+        return board;
+    }
+
+    /** Stops every unfinished sub-region of a spawn-proof job and releases all leases. */
+    public synchronized boolean stopSpawnProof(String id, long now) {
+        SpawnProofBoard b = spawnProofs.get(id);
+        if (b == null || b.closed()) return false;
+        for (int r = 0; r < b.regionCount(); r++) {
+            Assignment a = spawnProofRegions.get(id + "/" + r);
+            if (a != null && !a.state().isTerminal()) cancel(a.id, now);
+        }
+        b.close(now);
+        SpawnProofMergedReport rep = b.mergedReport(now);
+        ledger.add(now, Type.SPAWN_PROOF_STOPPED, null, null,
+                id + " stopped (" + rep.verifiedRegions() + "/" + rep.totalRegions() + " regions verified, torches=" + rep.torchesPlaced() + ")");
+        return true;
+    }
+
+    private int countLiveBuilders() {
+        int n = 0;
+        for (AgentInfo a : agents.values()) {
+            if (!a.lifecycle().isGone() && a.capabilities().contains(Capability.CAN_BUILD)) n++;
+        }
+        return n;
+    }
+
+    private void pruneSpawnProofs() {
+        List<String> finished = new ArrayList<>();
+        for (SpawnProofBoard b : spawnProofs.values()) if (b.closed() || b.done()) finished.add(b.id());
+        for (int i = 0; i < finished.size() - cfg.keptFinishedSpawnProofs; i++) {
+            String id = finished.get(i);
+            SpawnProofBoard b = spawnProofs.remove(id);
+            for (int r = 0; r < b.regionCount(); r++) {
+                Assignment a = spawnProofRegions.remove(id + "/" + r);
+                if (a != null && a.state().isTerminal()) assignments.remove(a.id);
+            }
+            spawnProofsCompleted.remove(id);
+        }
+    }
+
+    private SpawnProofBoard spawnProofBoardOf(Assignment a) {
+        return a.objective.isSpawnProof() ? spawnProofs.get(a.objective.spawnProof().jobId()) : null;
+    }
+    public synchronized boolean isDistributedBidding() { return cfg.distributedBidding; }
+    public synchronized void setDistributedBidding(boolean on) {
+        cfg.distributedBidding = on;
+        if (!on) openAuction = null;
+    }
+
+    /**
+     * Construction-integrated scouting: registers priority frontier scouting for unknown chunks along a planned
+     * road/blueprint corridor. Reuses an enclosing active survey in the same dimension if one exists (boosting
+     * the corridor's regions to priority {@link #CORRIDOR_REGION_PRIORITY}), or starts a bounded survey covering
+     * the corridor's bounds. Scouts immediately prioritize those frontier chunks and publish verified observations.
+     */
+    public synchronized CorridorJob requestCorridorScout(CorridorFootprint footprint, long now) {
+        CorridorJob job = registerCorridorInternal(footprint, "", now);
+        schedule(now);
+        return job;
+    }
+
+    /**
+     * Starts a coordinated corridor/blueprint job with both priority frontier scouting and a {@code CAN_BUILD}
+     * builder assignment. The builder unlocks progressively as scouts publish verified chunk observations, never
+     * stalls blindly on unknown terrain, and receives exact unreachable-pocket reports if any chunks cannot be reached.
+     */
+    public synchronized CorridorJob startCorridorBuild(CorridorFootprint footprint, String buildSpec, long now) {
+        CorridorJob job = registerCorridorInternal(footprint, buildSpec, now);
+        CorridorBuildTask bt = new CorridorBuildTask(job.id(), job.surveyId(), footprint, buildSpec);
+        Assignment builderAssign = create(Objective.corridorBuild(bt), CORRIDOR_REGION_PRIORITY, EnumSet.of(Capability.CAN_BUILD));
+        long startChunk = footprint.orderedChunks().get(0);
+        builderAssign.target(SurveyGrid.unpackX(startChunk) * 16.0 + 8, 64, SurveyGrid.unpackZ(startChunk) * 16.0 + 8);
+        job.setBuilderAssignmentId(builderAssign.id);
+        enqueue(builderAssign, now);
+        schedule(now);
+        return job;
+    }
+
+    private CorridorJob registerCorridorInternal(CorridorFootprint footprint, String buildSpec, long now) {
+        if (footprint == null) throw new IllegalArgumentException("corridor footprint required");
+        SurveyBoard board = findEnclosingActiveSurvey(footprint.bounds());
+        if (board == null) {
+            board = createSurveyInternal(footprint.bounds(), now);
+        }
+        Set<Integer> touched = board.addPriorityChunks(footprint.orderedChunks());
+        for (int r : touched) {
+            Assignment a = surveyRegions.get(board.id() + "/" + r);
+            if (a == null || a.state().isTerminal()) continue;
+            a.elevatePriority(CORRIDOR_REGION_PRIORITY);
+            if (a.state().isHeld() && a.agentId() != null && board.priorityTodo(r) != 0) {
+                outbox.send(a.agentId(), SwarmMessage.of("upd", "a", a.id,
+                        "todo", Long.toHexString(board.todo(r)),
+                        "prio", Long.toHexString(board.priorityTodo(r))));
+            }
+        }
+        String cid = "cor" + nextCorridor++;
+        CorridorJob job = new CorridorJob(cid, footprint, board, buildSpec, now);
+        corridors.put(cid, job);
+        ledger.add(now, Type.CORRIDOR_REQUESTED, null, null,
+                cid + " " + footprint + " linked to " + board.id() + " (" + touched.size() + " priority regions)");
+        return job;
+    }
+
+    private SurveyBoard findEnclosingActiveSurvey(SurveyArea need) {
+        SurveyBoard completedMatch = null;
+        for (SurveyBoard b : surveys.values()) {
+            if (b.closed()) continue;
+            SurveyArea a = b.area();
+            if (a.dimension().equals(need.dimension())
+                    && a.minCx() <= need.minCx() && a.maxCx() >= need.maxCx()
+                    && a.minCz() <= need.minCz() && a.maxCz() >= need.maxCz()) {
+                if (!b.done()) return b;
+                completedMatch = b;
+            }
+        }
+        return completedMatch;
+    }
 
     /** Calls off every unfinished region of a survey. What was observed stays observed. */
     public synchronized boolean stopSurvey(String id, long now) {
@@ -170,9 +379,11 @@ public final class SwarmCoordinator {
         String agent = a.agentId();
         SurveyBoard sb = boardOf(a);
         if (sb != null) sb.release(a.objective.survey().region());
+        SpawnProofBoard spb = spawnProofBoardOf(a);
+        if (spb != null) spb.release(a.objective.spawnProof().regionId());
         if (agent != null) {
             outbox.send(agent, SwarmMessage.of("cancel", "a", a.id));
-            freeAgent(agent, a);
+            freeAgent(agent, a, now);
         }
         a.release(now);
         a.move(AssignmentState.CANCELLED, now);
@@ -193,6 +404,7 @@ public final class SwarmCoordinator {
             case "result" -> result(from, m, now);
             case "obs" -> observed(from, m, now);
             case "cov" -> covered(from, m, now);
+            case "bid" -> surveyBid(from, m, now);
             default -> { /* unknown ops from newer agents are ignored */ }
         }
         schedule(now);
@@ -207,9 +419,11 @@ public final class SwarmCoordinator {
         }
         AgentInfo a = new AgentInfo(id, caps, now);
         if (m.get("x") != null) a.setPosition(m.getDouble("x", 0), m.getDouble("y", 0), m.getDouble("z", 0));
+        if (m.get("torches") != null) a.setTorches(m.getInt("torches", -1));
         agents.put(id, a);
         ledger.add(now, Type.AGENT_REGISTERED, id, null, "caps " + caps);
         a.setLifecycle(AgentLifecycle.READY);
+        a.setReadySince(now);
         ledger.add(now, Type.AGENT_READY, id, null, "");
     }
 
@@ -222,9 +436,14 @@ public final class SwarmCoordinator {
         }
         a.touch(now);
         if (m.get("x") != null) a.setPosition(m.getDouble("x", 0), m.getDouble("y", 0), m.getDouble("z", 0));
+        if (m.get("torches") != null) a.setTorches(m.getInt("torches", -1));
         Assignment holding = a.assignmentId() == null ? null : assignments.get(a.assignmentId());
         SurveyBoard hb = holding == null ? null : boardOf(holding);
         if (hb != null && a.hasPosition() && holding.state().isHeld()) hb.touch(holding.objective.survey().region(), id, a.x(), a.z(), now);
+        SpawnProofBoard sphb = holding == null ? null : spawnProofBoardOf(holding);
+        if (sphb != null && a.hasPosition() && holding.state().isHeld()) {
+            sphb.touch(holding.objective.spawnProof().regionId(), id, a.x(), a.y(), a.z(), now);
+        }
         a.setHealth((float) m.getDouble("hp", a.health()));
         a.setRisk(m.get("risk", ""));
         boolean alive = !"0".equals(m.get("alive", "1"));
@@ -234,15 +453,19 @@ public final class SwarmCoordinator {
         }
         if (a.lifecycle().isGone()) {
             a.setLifecycle(AgentLifecycle.READY);
+            a.setReadySince(now);
             ledger.add(now, Type.AGENT_READY, id, null, "back after " + "silence");
         }
         String claimed = m.get("a");
+        a.setReportedAssignment(claimed);
         if (claimed != null) {
             Assignment c = assignments.get(claimed);
             // Still at work on something that is over or is now someone else's (it was written off while silent).
-            // Work that is merely waiting for an agent is left alone: it may be handed straight back.
+            // Work that is merely waiting for an agent is left alone so it may be handed straight back;
+            // if the scheduler chooses a different assignment instead, it cancels the stale one first.
             if (c == null || c.state().isTerminal() || (c.agentId() != null && !id.equals(c.agentId()))) {
                 outbox.send(id, SwarmMessage.of("cancel", "a", claimed));
+                a.setReportedAssignment(null);
             }
         }
         Assignment held = a.assignmentId() == null ? null : assignments.get(a.assignmentId());
@@ -294,7 +517,7 @@ public final class SwarmCoordinator {
             // The scout's word is not enough: the region must be settled in the merged observations.
             int r = a.objective.survey().region();
             if (sb.todo(r) == 0) {
-                freeAgent(id, a);
+                freeAgent(id, a, now);
                 sb.release(r);
                 a.setProgress(100);
                 a.move(AssignmentState.SUCCEEDED, now);
@@ -306,9 +529,40 @@ public final class SwarmCoordinator {
             }
             return;
         }
+        if (status.equals("SUCCEEDED") && a.objective.isCorridor()) {
+            CorridorJob job = corridors.get(a.objective.corridor().corridorId());
+            if (job == null) {
+                fail(a, FailureDiagnosis.unverified("unknown corridor " + a.objective.corridor().corridorId()), now);
+                return;
+            }
+            CorridorJob.Status cs = job.status();
+            int built = m.getInt("built", -1);
+            int blindStalls = m.getInt("blindStalls", 0);
+            if (cs.settled() && built >= cs.verified() && blindStalls == 0) {
+                freeAgent(id, a, now);
+                a.setProgress(100);
+                a.move(AssignmentState.SUCCEEDED, now);
+                String unreachNote = cs.hasUnreachable()
+                        ? ", unreachable=" + cs.unreachable() + " (" + job.summarizeUnreachableReasons(cs) + ")"
+                        : "";
+                ledger.add(now, Type.TASK_SUCCEEDED, id, a.id,
+                        "corridor " + job.id() + " verified built=" + built + "/" + cs.total() + unreachNote);
+            } else {
+                String why = "corridor " + job.id() + " not verified (settled=" + cs.settled()
+                        + " built=" + built + " verified=" + cs.verified() + " blindStalls=" + blindStalls + ")";
+                ledger.add(now, Type.TASK_UNVERIFIED, id, a.id, why);
+                fail(a, FailureDiagnosis.unverified(why), now);
+            }
+            return;
+        }
+        SpawnProofBoard spb = spawnProofBoardOf(a);
+        if (spb != null) {
+            handleSpawnProofResult(id, a, spb, status, m, now);
+            return;
+        }
         if (status.equals("SUCCEEDED")) {
             if (a.objective.verify(m.fields())) {
-                freeAgent(id, a);
+                freeAgent(id, a, now);
                 a.setProgress(100);
                 a.move(AssignmentState.SUCCEEDED, now);
                 ledger.add(now, Type.TASK_SUCCEEDED, id, a.id, "verified, have=" + m.get("have"));
@@ -374,7 +628,43 @@ public final class SwarmCoordinator {
             lastUpd.put(key, now);
             outbox.send(held.agentId(), SwarmMessage.of("upd", "a", held.id, "todo", Long.toHexString(b.todo(region))));
         }
+        publishCorridorUpdates(b, now);
         checkSurveyComplete(b, now);
+    }
+
+    private void publishCorridorUpdates(SurveyBoard b, long now) {
+        for (CorridorJob job : corridors.values()) {
+            if (!job.surveyId().equals(b.id())) continue;
+            CorridorJob.Status s = job.status();
+            if (!job.hasNewUnlockState(s)) continue;
+            job.markPublished(s);
+            if (s.verified() > 0) {
+                ledger.add(now, Type.CORRIDOR_UNLOCKED, null, job.builderAssignmentId(),
+                        job.id() + " verified " + s.verified() + "/" + s.total() + " (prefix " + s.unlockedPrefix() + ")");
+            }
+            if (s.hasUnreachable()) {
+                ledger.add(now, Type.CORRIDOR_UNREACHABLE, null, job.builderAssignmentId(),
+                        job.id() + " unreachable " + s.unreachable() + "/" + s.total() + ": " + job.summarizeUnreachableReasons(s));
+            }
+            if (job.builderAssignmentId() != null) {
+                Assignment ba = assignments.get(job.builderAssignmentId());
+                if (ba != null && ba.agentId() != null && ba.state().isHeld()) {
+                    SwarmMessage upd = SwarmMessage.of("upd", "a", ba.id, "cor", job.id());
+                    String obs = job.encodeVerifiedIndices(s);
+                    String unreach = job.encodeUnreachableIndices(s);
+                    String reasons = job.summarizeUnreachableReasons(s);
+                    if (!obs.isEmpty()) upd.put("obs", obs);
+                    if (!unreach.isEmpty()) upd.put("unreach", unreach);
+                    if (!reasons.isEmpty()) upd.put("reasons", reasons);
+                    outbox.send(ba.agentId(), upd);
+                }
+            }
+            if (s.settled() && job.markSettledLogged()) {
+                ledger.add(now, Type.CORRIDOR_COMPLETE, null, job.builderAssignmentId(),
+                        job.id() + " settled: verified=" + s.verified() + "/" + s.total()
+                                + (s.hasUnreachable() ? ", unreachable=" + s.unreachable() : ""));
+            }
+        }
     }
 
     private void checkSurveyComplete(SurveyBoard b, long now) {
@@ -422,6 +712,16 @@ public final class SwarmCoordinator {
                 fail(a, FailureDiagnosis.stalled(cfg.surveyStallMs), now);
             }
         }
+        for (SpawnProofBoard b : new ArrayList<>(spawnProofs.values())) {
+            if (b.closed() || b.done()) continue;
+            for (int r : b.stale(now, cfg.spawnProofLeaseMs)) {
+                Assignment a = spawnProofRegions.get(b.id() + "/" + r);
+                if (a == null || !a.state().isHeld()) continue;
+                ledger.add(now, Type.SPAWN_PROOF_LEASE_EXPIRED, a.agentId(), a.id, b.id() + " region " + r + " lease expired: no movement");
+                if (a.agentId() != null) outbox.send(a.agentId(), SwarmMessage.of("cancel", "a", a.id));
+                fail(a, FailureDiagnosis.stalled(cfg.spawnProofLeaseMs), now);
+            }
+        }
         schedule(now);
     }
 
@@ -454,7 +754,12 @@ public final class SwarmCoordinator {
             sb.release(a.objective.survey().region());
             sb.recordFailure(a.objective.survey().region(), agent == null ? "-" : agent, d.kind() + ": " + d.detail());
         }
-        if (agent != null) freeAgent(agent, a);
+        SpawnProofBoard spb = spawnProofBoardOf(a);
+        if (spb != null) {
+            spb.release(a.objective.spawnProof().regionId());
+            spb.recordFailure(a.objective.spawnProof().regionId(), agent == null ? "-" : agent, d.kind() + ": " + d.detail(), null);
+        }
+        if (agent != null) freeAgent(agent, a, now);
         ledger.add(now, Type.TASK_FAILED, agent, a.id, d.kind() + ": " + d.detail());
         ledger.add(now, Type.FAILURE_DIAGNOSED, agent, a.id,
                 (d.blameAgent() ? "agent excluded from this work" : "agent not blamed")
@@ -468,6 +773,7 @@ public final class SwarmCoordinator {
             a.move(AssignmentState.FAILED, now);
             ledger.add(now, Type.TASK_FAILED, null, a.id, "gave up after " + a.attempts() + " attempts");
             if (sb != null) giveUpRegion(a, sb, "gave up after " + a.attempts() + " attempts", now);
+            if (spb != null) giveUpSpawnProofRegion(a, spb, "gave up after " + a.attempts() + " attempts", now);
             return;
         }
         boolean anyone = false;
@@ -476,6 +782,7 @@ public final class SwarmCoordinator {
             a.move(AssignmentState.FAILED, now);
             ledger.add(now, Type.TASK_FAILED, null, a.id, "no remaining capable agent");
             if (sb != null) giveUpRegion(a, sb, "no capable scout left to try it", now);
+            if (spb != null) giveUpSpawnProofRegion(a, spb, "no capable builder left to try it", now);
             return;
         }
         ledger.add(now, Type.TASK_REASSIGNED, agent, a.id, "requeued, " + (anyone ? "candidates remain" : "waiting for an agent"));
@@ -489,65 +796,155 @@ public final class SwarmCoordinator {
         String reason = last + " (" + why + "; " + tries.size() + " failed tries: " + String.join(" | ", tries) + ")";
         int n = sb.markUnreachable(r, reason);
         ledger.add(now, Type.SURVEY_UNREACHABLE, null, a.id, sb.id() + " region " + r + ": " + n + " chunks unreachable, " + reason);
+        publishCorridorUpdates(sb, now);
         checkSurveyComplete(sb, now);
     }
 
-    private void freeAgent(String agentId, Assignment a) {
+    private void freeAgent(String agentId, Assignment a, long now) {
         AgentInfo ag = agents.get(agentId);
         if (ag != null) {
             ag.setAssignment(null);
-            if (!ag.lifecycle().isGone()) ag.setLifecycle(AgentLifecycle.READY);
+            if (a != null && a.id.equals(ag.reportedAssignment())) ag.setReportedAssignment(null);
+            if (!ag.lifecycle().isGone()) {
+                ag.setLifecycle(AgentLifecycle.READY);
+                ag.setReadySince(now);
+            }
         }
         for (String r : a.reservations()) reservations.release(r, agentId);
+    }
+
+    private void surveyBid(String from, SwarmMessage m, long now) {
+        AgentInfo ag = agents.get(from);
+        if (ag == null || ag.lifecycle().isGone()) return;
+        ag.touch(now);
+        if (m.get("x") != null) ag.setPosition(m.getDouble("x", 0), ag.y(), m.getDouble("z", 0));
+        SurveyAuction auc = openAuction;
+        if (auc == null || !auc.id.equals(m.get("aid")) || !auc.invited.contains(from)) return;
+        auc.replied.add(from);
+        if ("1".equals(m.get("busy"))) return;
+        Map<String, Double> map = auc.bids.computeIfAbsent(from, k -> new LinkedHashMap<>());
+        String raw = m.get("b", "");
+        if (!raw.isEmpty()) {
+            for (String entry : raw.split(",")) {
+                String[] parts = entry.split(":");
+                if (parts.length < 3) continue;
+                try {
+                    String key = parts[0] + "/" + Integer.parseInt(parts[1]);
+                    double cost = "inf".equalsIgnoreCase(parts[2]) ? Double.POSITIVE_INFINITY : Double.parseDouble(parts[2]);
+                    map.put(key, cost);
+                } catch (NumberFormatException ignored) {
+                    // drop malformed bid entry
+                }
+            }
+        }
     }
 
     // ---- assignment ----
 
     private void schedule(long now) {
-        List<Assignment> pending = new ArrayList<>();
-        for (Assignment a : assignments.values()) if (a.state() == AssignmentState.UNASSIGNED) pending.add(a);
-        pending.sort(Comparator.comparingInt((Assignment a) -> -a.priority));
-        for (Assignment a : pending) {
-            if (a.objective.isSurvey()) continue; // matched below, jointly with every idle scout
-            if (now < a.notBeforeMs()) continue;
-            Scheduler.Choice c = Scheduler.choose(agents.values(), a);
-            if (c == null) continue;
-            AgentInfo ag = c.agent();
-            if (!reserveFor(a, ag, now)) continue;
-            ag.setAssignment(a.id);
-            ag.setLifecycle(AgentLifecycle.BUSY);
-            a.assign(ag.id, now);
-            heldSince.put(a.id, now);
-            ledger.add(now, Type.TASK_ASSIGNED, ag.id, a.id, c.why());
-            outbox.send(ag.id, SwarmMessage.of("offer", "a", a.id, "item", a.objective.item, "n", String.valueOf(a.objective.count)));
+        if (scheduling) return;
+        scheduling = true;
+        try {
+            List<Assignment> pending = new ArrayList<>();
+            for (Assignment a : assignments.values()) if (a.state() == AssignmentState.UNASSIGNED) pending.add(a);
+            pending.sort(Comparator.comparingInt((Assignment a) -> -a.priority));
+            for (Assignment a : pending) {
+                if (a.objective.isSurvey() || a.objective.isSpawnProof()) continue; // matched jointly below
+                if (now < a.notBeforeMs()) continue;
+                Scheduler.Choice c = Scheduler.choose(agents.values(), a);
+                if (c == null) continue;
+                AgentInfo ag = c.agent();
+                if (!reserveFor(a, ag, now)) continue;
+                cancelStaleIfDifferent(ag, a.id);
+                ag.setAssignment(a.id);
+                ag.setLifecycle(AgentLifecycle.BUSY);
+                a.assign(ag.id, now);
+                heldSince.put(a.id, now);
+                ledger.add(now, Type.TASK_ASSIGNED, ag.id, a.id, c.why());
+                if (a.objective.isCorridor()) {
+                    SwarmMessage offer = SwarmMessage.of("offer", "a", a.id);
+                    a.objective.corridor().writeTo(offer);
+                    CorridorJob cj = corridors.get(a.objective.corridor().corridorId());
+                    if (cj != null) {
+                        CorridorJob.Status cs = cj.status();
+                        String obs = cj.encodeVerifiedIndices(cs);
+                        String unreach = cj.encodeUnreachableIndices(cs);
+                        String reasons = cj.summarizeUnreachableReasons(cs);
+                        if (!obs.isEmpty()) offer.put("obs", obs);
+                        if (!unreach.isEmpty()) offer.put("unreach", unreach);
+                        if (!reasons.isEmpty()) offer.put("reasons", reasons);
+                        cj.markPublished(cs);
+                    }
+                    outbox.send(ag.id, offer);
+                } else {
+                    outbox.send(ag.id, SwarmMessage.of("offer", "a", a.id, "item", a.objective.item, "n", String.valueOf(a.objective.count)));
+                }
+            }
+            scheduleSpawnProofs(now);
+            scheduleSurveys(now);
+        } finally {
+            scheduling = false;
         }
-        scheduleSurveys(now);
+    }
+
+    /** If a reconnected worker still holds an old unassigned task and we are assigning something else, cancel the old one first. */
+    private void cancelStaleIfDifferent(AgentInfo ag, String nextAssignmentId) {
+        String prev = ag.reportedAssignment();
+        if (prev != null && !prev.equals(nextAssignmentId)) {
+            outbox.send(ag.id, SwarmMessage.of("cancel", "a", prev));
+            ag.setReportedAssignment(null);
+        }
     }
 
     /**
      * Pairs idle scouts with open regions one best pair at a time: the scout nearest to unobserved ground of a region,
-     * less a penalty for sitting beside another scout's region. Recomputed after every assignment (offers can re-enter),
-     * and it does nothing unless a scout is idle and a region is open, so the cost follows active regions, not time.
+     * less a penalty for sitting beside another scout's region (or via bounded distributed bidding when enabled).
+     * Does nothing unless a scout is idle and a region is open, so the cost follows active regions, not time.
      */
     private void scheduleSurveys(long now) {
+        long t0 = System.nanoTime();
         closeCoveredRegions(now);
+        if (cfg.distributedBidding) {
+            scheduleSurveysBidding(now);
+        } else {
+            scheduleSurveysCentral(now);
+        }
+        long elapsed = System.nanoTime() - t0;
+        for (SurveyBoard b : surveys.values()) {
+            if (!b.closed() && !b.done()) b.metrics().recordSchedulerCpuNanos(elapsed);
+        }
+    }
+
+    private int effectiveRegionPriority(Assignment a, SurveyBoard b, int r) {
+        return b.hasPriorityTodo(r) ? Math.max(a.priority, CORRIDOR_REGION_PRIORITY) : Math.min(a.priority, 5);
+    }
+
+    private void scheduleSurveysCentral(long now) {
         for (int guard = 0; guard < SurveyGrid.MAX_REGIONS * cfg.maxActiveSurveys; guard++) {
             Assignment bestA = null;
             AgentInfo bestG = null;
+            int bestPrio = Integer.MIN_VALUE;
+            int bestOrder = Integer.MAX_VALUE;
             double bestCost = Double.POSITIVE_INFINITY;
             for (Assignment a : assignments.values()) {
                 if (!a.objective.isSurvey() || a.state() != AssignmentState.UNASSIGNED || now < a.notBeforeMs()) continue;
                 SurveyBoard b = boardOf(a);
                 if (b == null || b.closed()) continue;
                 int r = a.objective.survey().region();
+                int prio = effectiveRegionPriority(a, b, r);
+                int order = b.hasPriorityTodo(r) ? b.priorityOrder(r) : Integer.MAX_VALUE;
                 for (AgentInfo g : agents.values()) {
                     if (!Scheduler.eligible(g, a)) continue;
                     double cost = (g.hasPosition() ? b.distanceToUnknown(r, g.x(), g.z()) : 0) + b.crowding(r, g.id, cfg.surveyCrowdWeight);
-                    boolean better = cost < bestCost
-                            || (cost == bestCost && bestA != null && (g.id.compareTo(bestG.id) < 0 || (g.id.equals(bestG.id) && r < bestA.objective.survey().region())));
+                    boolean better = prio > bestPrio
+                            || (prio == bestPrio && order < bestOrder)
+                            || (prio == bestPrio && order == bestOrder && (cost < bestCost
+                            || (cost == bestCost && bestA != null && (g.id.compareTo(bestG.id) < 0 || (g.id.equals(bestG.id) && r < bestA.objective.survey().region())))));
                     if (better) {
                         bestA = a;
                         bestG = g;
+                        bestPrio = prio;
+                        bestOrder = order;
                         bestCost = cost;
                     }
                 }
@@ -555,15 +952,331 @@ public final class SwarmCoordinator {
             if (bestA == null) return;
             SurveyBoard b = boardOf(bestA);
             int r = bestA.objective.survey().region();
-            if (!b.claim(r, bestG.id, now)) return; // cannot happen for an unassigned region with work left; never spin
+            if (!assignSurveyRegion(bestA, bestG, b, r, now, String.format(java.util.Locale.ROOT,
+                    "%s region %d: %d chunks left%s, cost %.0f", b.id(), r, Long.bitCount(b.todo(r)),
+                    b.hasPriorityTodo(r) ? " [priority=" + Long.bitCount(b.priorityTodo(r)) + "]" : "", bestCost))) {
+                return;
+            }
+        }
+    }
+
+    private void scheduleSurveysBidding(long now) {
+        // Resolve an in-flight auction once all invited idle scouts replied or the bounded bid window expires.
+        if (openAuction != null) {
+            boolean allIn = true;
+            for (String id : openAuction.invited) {
+                AgentInfo g = agents.get(id);
+                if (g == null || g.lifecycle() != AgentLifecycle.READY || g.assignmentId() != null) continue;
+                if (!openAuction.replied.contains(id)) {
+                    allIn = false;
+                    break;
+                }
+            }
+            if (!allIn && now < openAuction.deadlineMs) return;
+            resolveSurveyAuction(now);
+            closeCoveredRegions(now);
+        }
+
+        // Open a new bounded auction only if there is at least one eligible (idle scout, open region) pair.
+        List<Assignment> openRegions = new ArrayList<>();
+        for (Assignment a : assignments.values()) {
+            if (!a.objective.isSurvey() || a.state() != AssignmentState.UNASSIGNED || now < a.notBeforeMs()) continue;
+            SurveyBoard b = boardOf(a);
+            if (b != null && !b.closed() && b.todo(a.objective.survey().region()) != 0) openRegions.add(a);
+        }
+        if (openRegions.isEmpty()) return;
+
+        List<AgentInfo> idleScouts = new ArrayList<>();
+        for (AgentInfo g : agents.values()) {
+            if (g.lifecycle() != AgentLifecycle.READY || g.assignmentId() != null) continue;
+            for (Assignment a : openRegions) {
+                if (Scheduler.eligible(g, a)) {
+                    idleScouts.add(g);
+                    break;
+                }
+            }
+        }
+        if (idleScouts.isEmpty()) return;
+
+        int limit = Math.max(1, cfg.bidCandidateLimit);
+        SurveyAuction auc = new SurveyAuction("auc" + nextAuction++, now, now + Math.max(1L, cfg.bidWindowMs));
+        for (AgentInfo g : idleScouts) auc.invited.add(g.id);
+        openAuction = auc;
+
+        // Track already-suggested regions across scouts in this round so clustered idle scouts get diverse frontier options.
+        Set<String> suggested = new LinkedHashSet<>();
+        for (AgentInfo g : idleScouts) {
+            List<Assignment> eligible = new ArrayList<>();
+            for (Assignment a : openRegions) {
+                if (Scheduler.eligible(g, a)) eligible.add(a);
+            }
+            eligible.sort((a1, a2) -> {
+                SurveyBoard b1 = boardOf(a1), b2 = boardOf(a2);
+                int r1 = a1.objective.survey().region(), r2 = a2.objective.survey().region();
+                int pc = Integer.compare(effectiveRegionPriority(a2, b2, r2), effectiveRegionPriority(a1, b1, r1));
+                if (pc != 0) return pc;
+                int o1 = b1.hasPriorityTodo(r1) ? b1.priorityOrder(r1) : Integer.MAX_VALUE;
+                int o2 = b2.hasPriorityTodo(r2) ? b2.priorityOrder(r2) : Integer.MAX_VALUE;
+                int oc = Integer.compare(o1, o2);
+                if (oc != 0) return oc;
+                double d1 = (g.hasPosition() ? b1.distanceToUnknown(r1, g.x(), g.z()) : 0) + b1.crowding(r1, g.id, cfg.surveyCrowdWeight);
+                double d2 = (g.hasPosition() ? b2.distanceToUnknown(r2, g.x(), g.z()) : 0) + b2.crowding(r2, g.id, cfg.surveyCrowdWeight);
+                int dc = Double.compare(d1, d2);
+                return dc != 0 ? dc : Integer.compare(r1, r2);
+            });
+            List<Assignment> chosen = new ArrayList<>(limit);
+            // First pick up to limit/2 closest regions (local frontier), then prefer un-suggested regions for spatial spread.
+            int localCap = Math.max(1, limit / 2);
+            for (Assignment a : eligible) {
+                if (chosen.size() >= localCap) break;
+                chosen.add(a);
+            }
+            for (Assignment a : eligible) {
+                if (chosen.size() >= limit) break;
+                if (chosen.contains(a)) continue;
+                String k = a.objective.survey().surveyId() + "/" + a.objective.survey().region();
+                if (!suggested.contains(k)) chosen.add(a);
+            }
+            for (Assignment a : eligible) {
+                if (chosen.size() >= limit) break;
+                if (!chosen.contains(a)) chosen.add(a);
+            }
+            StringBuilder c = new StringBuilder();
+            for (Assignment a : chosen) {
+                SurveyBoard b = boardOf(a);
+                int r = a.objective.survey().region();
+                suggested.add(b.id() + "/" + r);
+                double[] pt = g.hasPosition() ? b.nearestUnknownPoint(r, g.x(), g.z()) : new double[]{b.grid().centerX(r), b.grid().centerZ(r)};
+                if (c.length() > 0) c.append(',');
+                c.append(b.id()).append(':').append(r).append(':').append(Math.round(pt[0])).append(':').append(Math.round(pt[1]));
+            }
+            cancelStaleIfDifferent(g, "");
+            outbox.send(g.id, SwarmMessage.of("cfp", "aid", auc.id, "c", c.toString()));
+        }
+
+        // On synchronous transports, replies may already have arrived during send().
+        if (openAuction == auc) {
+            boolean allReplied = true;
+            for (String id : auc.invited) {
+                if (!auc.replied.contains(id)) {
+                    allReplied = false;
+                    break;
+                }
+            }
+            if (allReplied) resolveSurveyAuction(now);
+        }
+    }
+
+    private void resolveSurveyAuction(long now) {
+        SurveyAuction auc = openAuction;
+        openAuction = null;
+        if (auc == null) return;
+
+        for (int guard = 0; guard < auc.invited.size(); guard++) {
+            Assignment bestA = null;
+            AgentInfo bestG = null;
+            int bestPrio = Integer.MIN_VALUE;
+            int bestOrder = Integer.MAX_VALUE;
+            double bestCost = Double.POSITIVE_INFINITY;
+            boolean bestFinite = false;
+            for (Assignment a : assignments.values()) {
+                if (!a.objective.isSurvey() || a.state() != AssignmentState.UNASSIGNED || now < a.notBeforeMs()) continue;
+                SurveyBoard b = boardOf(a);
+                if (b == null || b.closed()) continue;
+                int r = a.objective.survey().region();
+                String key = b.id() + "/" + r;
+                int prio = effectiveRegionPriority(a, b, r);
+                int order = b.hasPriorityTodo(r) ? b.priorityOrder(r) : Integer.MAX_VALUE;
+                for (String id : auc.invited) {
+                    AgentInfo g = agents.get(id);
+                    if (g == null || !Scheduler.eligible(g, a)) continue;
+                    Map<String, Double> agentBids = auc.bids.get(id);
+                    if (agentBids == null || !agentBids.containsKey(key)) continue;
+                    double rawBid = agentBids.get(key);
+                    boolean finite = Double.isFinite(rawBid);
+                    double cost = finite
+                            ? rawBid + b.crowding(r, g.id, cfg.surveyCrowdWeight)
+                            : (g.hasPosition() ? b.distanceToUnknown(r, g.x(), g.z()) : 0) + b.crowding(r, g.id, cfg.surveyCrowdWeight);
+                    boolean better = prio > bestPrio
+                            || (prio == bestPrio && order < bestOrder)
+                            || (prio == bestPrio && order == bestOrder && (finite && !bestFinite))
+                            || (prio == bestPrio && order == bestOrder && finite == bestFinite && (cost < bestCost
+                            || (cost == bestCost && bestA != null && (g.id.compareTo(bestG.id) < 0 || (g.id.equals(bestG.id) && r < bestA.objective.survey().region())))));
+                    if (better) {
+                        bestA = a;
+                        bestG = g;
+                        bestPrio = prio;
+                        bestOrder = order;
+                        bestCost = cost;
+                        bestFinite = finite;
+                    }
+                }
+            }
+            if (bestA == null) break;
+            SurveyBoard b = boardOf(bestA);
+            int r = bestA.objective.survey().region();
+            if (!assignSurveyRegion(bestA, bestG, b, r, now, String.format(java.util.Locale.ROOT,
+                    "%s region %d: %d chunks left, bid %.0f (%s)", b.id(), r, Long.bitCount(b.todo(r)), bestCost, auc.id))) {
+                break;
+            }
+        }
+    }
+
+    private boolean assignSurveyRegion(Assignment bestA, AgentInfo bestG, SurveyBoard b, int r, long now, String detail) {
+        if (!b.claim(r, bestG.id, now)) return false; // cannot happen for an unassigned region with work left; never spin
+        cancelStaleIfDifferent(bestG, bestA.id);
+        long waitSince = Math.max(bestA.stateSinceMs(), bestG.readySinceMs());
+        b.metrics().recordAssignmentLatency(Math.max(0L, now - waitSince));
+        bestG.setAssignment(bestA.id);
+        bestG.setLifecycle(AgentLifecycle.BUSY);
+        bestA.assign(bestG.id, now);
+        heldSince.put(bestA.id, now);
+        ledger.add(now, Type.TASK_ASSIGNED, bestG.id, bestA.id, detail);
+        SwarmMessage offer = SwarmMessage.of("offer", "a", bestA.id);
+        bestA.objective.survey().withTodoAndPriority(b.todo(r), b.priorityTodo(r)).writeTo(offer); // only what is still unknown, plus corridor priority mask
+        outbox.send(bestG.id, offer);
+        return true;
+    }
+
+    private void handleSpawnProofResult(String id, Assignment a, SpawnProofBoard spb, String status, SwarmMessage m, long now) {
+        SpawnProofTask task = a.objective.spawnProof();
+        int r = task.regionId();
+        SpawnProofRegionReport rep = SpawnProofRegionReport.fromEvidenceMap(m.fields(), task.regionBox());
+        if (rep != null && !rep.dimension().isEmpty() && !spb.dimension().equals(rep.dimension())) {
+            ledger.add(now, Type.SPAWN_PROOF_REJECTED, id, a.id,
+                    spb.id() + " region " + r + ": wrong dimension '" + rep.dimension() + "', expected " + spb.dimension());
+            fail(a, FailureDiagnosis.unverified("wrong dimension " + rep.dimension()), now);
+            return;
+        }
+        if (status.equals("SUCCEEDED")) {
+            if (rep == null || !rep.settled() || rep.torchesOutsideBox() > 0 || rep.protectedBreakAttempts() > 0) {
+                String why = rep == null ? "missing spawn-proof evidence"
+                        : !rep.settled() ? "light not settled"
+                        : rep.torchesOutsideBox() > 0 ? "placed " + rep.torchesOutsideBox() + " torch(es) outside selection"
+                        : "protected break attempt";
+                ledger.add(now, Type.TASK_UNVERIFIED, id, a.id, spb.id() + " region " + r + ": " + why);
+                spb.recordPartialReport(r, rep);
+                fail(a, FailureDiagnosis.unverified(why), now);
+                return;
+            }
+            if (rep.remainingEligible() == 0 && rep.unknown() == 0) {
+                freeAgent(id, a, now);
+                spb.recordVerified(r, id, rep, now);
+                a.setProgress(100);
+                a.move(AssignmentState.SUCCEEDED, now);
+                ledger.add(now, Type.SPAWN_PROOF_REGION_VERIFIED, id, a.id,
+                        spb.id() + " region " + r + " verified: safe=" + rep.verifiedSafe()
+                                + " unres=" + rep.unresolvedUnreachable() + " torches=" + rep.torchesPlaced());
+                releaseAwaitingPeerAndRequeue(spb, now);
+                checkSpawnProofComplete(spb, now);
+                return;
+            }
+            if (!spb.offeredFallback(r) && rep.unknown() == 0 && rep.remainingEligible() > 0) {
+                // Phase 1 across a cross-seam split: this bot placed its planned torches and settled light;
+                // remaining dark cells near the seam wait for peer sub-regions to finish placing before re-verification.
+                freeAgent(id, a, now);
+                spb.recordAwaitingPeer(r, id, rep, now);
+                a.setProgress(90);
+                a.move(AssignmentState.SUCCEEDED, now);
+                ledger.add(now, Type.SPAWN_PROOF_AWAITING_PEER, id, a.id,
+                        spb.id() + " region " + r + " awaiting peer light (" + rep.remainingEligible() + " dark cell(s))");
+                releaseAwaitingPeerAndRequeue(spb, now);
+                return;
+            }
+            String why = "region " + r + " still has remaining=" + rep.remainingEligible() + " unknown=" + rep.unknown();
+            ledger.add(now, Type.TASK_UNVERIFIED, id, a.id, spb.id() + " " + why);
+            spb.recordPartialReport(r, rep);
+            fail(a, FailureDiagnosis.unverified(why), now);
+            return;
+        }
+        String reason = status.equals("CANCELLED") ? "CANCELLED_BY_AGENT" : m.get("reason", "FAILED");
+        spb.recordPartialReport(r, rep);
+        if ("OUT_OF_TORCHES".equals(reason) || (rep != null && rep.outOfTorches())) {
+            AgentInfo ag = agents.get(id);
+            if (ag != null) ag.setTorches(0);
+        }
+        fail(a, FailureDiagnosis.reported(reason), now);
+    }
+
+    private void releaseAwaitingPeerAndRequeue(SpawnProofBoard spb, long now) {
+        if (spb.closed()) return;
+        for (int r : spb.releaseAwaitingPeer()) {
+            SpawnProofTask followUp = spb.taskFor(r);
+            Assignment fa = create(Objective.spawnProof(followUp), 6, EnumSet.of(Capability.CAN_BUILD));
+            SpawnProofBox rb = spb.regionBox(r);
+            fa.target(rb.centerX(), rb.centerY(), rb.centerZ());
+            spawnProofRegions.put(spb.id() + "/" + r, fa);
+            enqueue(fa, now);
+        }
+    }
+
+    private void giveUpSpawnProofRegion(Assignment a, SpawnProofBoard spb, String why, long now) {
+        int r = a.objective.spawnProof().regionId();
+        List<String> tries = spb.failures(r);
+        String last = tries.isEmpty() ? "no report" : tries.get(tries.size() - 1);
+        String reason = last + " (" + why + ")";
+        spb.markIncomplete(r, reason, now);
+        ledger.add(now, Type.SPAWN_PROOF_INCOMPLETE, null, a.id, spb.id() + " region " + r + " incomplete: " + reason);
+        releaseAwaitingPeerAndRequeue(spb, now);
+        checkSpawnProofComplete(spb, now);
+    }
+
+    private void checkSpawnProofComplete(SpawnProofBoard spb, long now) {
+        if (!spb.done() || !spawnProofsCompleted.add(spb.id())) return;
+        SpawnProofMergedReport rep = spb.mergedReport(now);
+        ledger.add(now, Type.SPAWN_PROOF_COMPLETE, null, null,
+                spb.id() + " complete: regions=" + rep.verifiedRegions() + "/" + rep.totalRegions()
+                        + " safe=" + rep.verifiedSafe() + " rem=" + rep.remainingEligible()
+                        + " unres=" + rep.unresolvedUnreachable() + " torches=" + rep.torchesPlaced());
+    }
+
+    /**
+     * Pairs idle capable builders with open spawn-proof sub-regions by nearest distance, respecting leases and
+     * skipping bots known to have 0 torches when a sub-region still needs torches placed.
+     */
+    private void scheduleSpawnProofs(long now) {
+        for (int guard = 0; guard < SpawnProofPartitioner.MAX_PARTS * cfg.maxActiveSpawnProofs; guard++) {
+            Assignment bestA = null;
+            AgentInfo bestG = null;
+            double bestCost = Double.POSITIVE_INFINITY;
+            for (Assignment a : assignments.values()) {
+                if (!a.objective.isSpawnProof() || a.state() != AssignmentState.UNASSIGNED || now < a.notBeforeMs()) continue;
+                SpawnProofBoard b = spawnProofBoardOf(a);
+                if (b == null || b.closed()) continue;
+                int r = a.objective.spawnProof().regionId();
+                if (b.state(r) != SpawnProofBoard.RegionState.OPEN) continue;
+                SpawnProofTask currentTask = b.taskFor(r);
+                boolean needsTorches = !currentTask.verifyOnly()
+                        && (currentTask.plannedTorchesXYZ() == null || currentTask.plannedTorchCount() > 0);
+                for (AgentInfo g : agents.values()) {
+                    if (!Scheduler.eligible(g, a)) continue;
+                    if (needsTorches && g.torches() == 0) continue;
+                    double cost = g.hasPosition() ? b.distanceToRegion(r, g.x(), g.y(), g.z()) : 0.0;
+                    if (bestA == null || cost < bestCost
+                            || (cost == bestCost && (g.id.compareTo(bestG.id) < 0
+                            || (g.id.equals(bestG.id) && r < bestA.objective.spawnProof().regionId())))) {
+                        bestA = a;
+                        bestG = g;
+                        bestCost = cost;
+                    }
+                }
+            }
+            if (bestA == null) return;
+            SpawnProofBoard b = spawnProofBoardOf(bestA);
+            int r = bestA.objective.spawnProof().regionId();
+            if (!b.claim(r, bestG.id, now)) return;
+            cancelStaleIfDifferent(bestG, bestA.id);
             bestG.setAssignment(bestA.id);
             bestG.setLifecycle(AgentLifecycle.BUSY);
             bestA.assign(bestG.id, now);
             heldSince.put(bestA.id, now);
-            ledger.add(now, Type.TASK_ASSIGNED, bestG.id, bestA.id, String.format(java.util.Locale.ROOT, "%s region %d: %d chunks left, cost %.0f",
-                    b.id(), r, Long.bitCount(b.todo(r)), bestCost));
+            SpawnProofTask offerTask = b.taskFor(r);
+            b.setOfferedFallback(r, offerTask.allowLocalFallback());
+            ledger.add(now, Type.TASK_ASSIGNED, bestG.id, bestA.id,
+                    String.format(java.util.Locale.ROOT, "%s region %d %s dist=%.1f fb=%s",
+                            b.id(), r, b.regionBox(r).describe(), bestCost, offerTask.allowLocalFallback()));
             SwarmMessage offer = SwarmMessage.of("offer", "a", bestA.id);
-            bestA.objective.survey().withTodo(b.todo(r)).writeTo(offer); // only what is still unknown, not the original region
+            offerTask.writeTo(offer);
             outbox.send(bestG.id, offer);
         }
     }
@@ -607,8 +1320,24 @@ public final class SwarmCoordinator {
             out.add("survey " + b.id() + " " + b.area() + ": observed " + s.observed() + " claimed " + s.claimed() + " unknown " + s.unknown()
                     + " unreachable " + s.unreachable() + (b.closed() ? " [stopped]" : b.done() ? " [complete]" : "") + " (@swarm survey status " + b.id() + ")");
         }
+        for (CorridorJob c : corridors.values()) {
+            CorridorJob.Status s = c.status();
+            out.add("corridor " + c.id() + " (" + c.footprint().label() + ", " + c.surveyId() + "): verified " + s.verified() + "/" + s.total()
+                    + " prefix " + s.unlockedPrefix() + " unreachable " + s.unreachable()
+                    + (s.fullyVerified() ? " [unlocked]" : s.settled() ? " [settled-partial]" : "")
+                    + " (@swarm corridor status " + c.id() + ")");
+        }
+        long now = System.currentTimeMillis();
+        for (SpawnProofBoard sp : spawnProofs.values()) {
+            SpawnProofMergedReport r = sp.mergedReport(now);
+            out.add("spawnproof " + sp.id() + " " + sp.baseBox().describe() + ": regions " + r.verifiedRegions() + "/" + r.totalRegions()
+                    + " safe=" + r.verifiedSafe() + " rem=" + r.remainingEligible() + " unres=" + r.unresolvedUnreachable()
+                    + " torches=" + r.torchesPlaced()
+                    + (sp.closed() ? " [stopped]" : sp.done() ? " [complete]" : "")
+                    + " (@swarm spawnproof report " + sp.id() + ")");
+        }
         for (Assignment a : assignments.values()) {
-            if (a.objective.isSurvey()) continue; // one line per survey above, not one per region
+            if (a.objective.isSurvey() || a.objective.isSpawnProof()) continue; // one line per job above, not one per region
             out.add("task " + a + (a.failure().isEmpty() ? "" : " last failure: " + a.failure())
                     + " attempts=" + a.attempts() + " progress=" + a.progress() + "%");
         }

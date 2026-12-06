@@ -84,6 +84,7 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
     private final SwarmBehavior swarmBehavior;
     private baritone.behavior.RoleBehavior roleBehavior; // Ostinato: RTS mode roles
     private baritone.behavior.BlueprintBehavior blueprintBehavior; // Ostinato: RTS live build
+    private baritone.behavior.RegionUpkeepBehavior regionUpkeepBehavior; // Ostinato: region upkeep v2 standing policy & supply
     private final FreecamBehavior freecamBehavior;
     private final InputOverrideHandler inputOverrideHandler;
     private final InputArbiter inputArbiter = new InputArbiter(); // Ostinato: leases; idle unless inputArbitration
@@ -193,6 +194,8 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
             this.roleBehavior            = this.registerBehavior(baritone.behavior.RoleBehavior::new); // Ostinato: RTS mode roles
             this.pathingControlManager.registerProcess(this.roleBehavior.process()); // Ostinato: the role's chest deposit
             this.blueprintBehavior       = this.registerBehavior(baritone.behavior.BlueprintBehavior::new); // Ostinato: RTS live build
+            this.regionUpkeepBehavior    = this.registerBehavior(baritone.behavior.RegionUpkeepBehavior::new); // Ostinato: region upkeep v2
+            this.pathingControlManager.registerProcess(this.regionUpkeepBehavior.supplyProcess()); // Ostinato: region upkeep supply chest withdrawal
             baritone.process.SimBench.install(this);
             baritone.utils.Lockstep.install(this); // Ostinato: -Dostinato.lockstep (before the trace, so a traced tick is one the server has answered)
             baritone.utils.ParityTrace.install(this); // Ostinato: -Dostinato.trace
@@ -393,6 +396,11 @@ public class Baritone implements IBaritone, baritone.pathing.IPathingHost {
 
     public baritone.behavior.BlueprintBehavior getBlueprintBehavior() {
         return blueprintBehavior;
+    }
+
+    /** Ostinato: region upkeep v2 standing policy & supply chest coordinator ({@code #baseline}). */
+    public baritone.behavior.RegionUpkeepBehavior getRegionUpkeepBehavior() {
+        return regionUpkeepBehavior;
     }
 
     public SwarmBehavior getSwarmBehavior() {

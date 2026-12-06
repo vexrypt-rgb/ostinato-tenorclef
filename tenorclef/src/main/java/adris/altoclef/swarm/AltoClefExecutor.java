@@ -34,18 +34,40 @@ public final class AltoClefExecutor implements AssignmentExecutor {
         this.inventory = new CatalogueInventoryView(mod);
     }
 
-    /** Survey objectives run in the scout, which watches this client's loaded chunks; acquire runs through the goal system. */
+    /** Survey objectives run in the scout, corridor builds in CorridorBuilder, spawn-proofing in SpawnProofWorkerDriver, acquire in the goal system. */
     private adris.altoclef.swarm.survey.SurveyScout scout;
+    private adris.altoclef.swarm.survey.CorridorBuilder corridorBuilder;
+    private adris.altoclef.swarm.spawnproof.SpawnProofWorkerDriver spawnProofDriver;
 
     @Override
     public void start(Objective o) {
         if (o.isSurvey()) {
             objective = null;
+            corridorBuilder = null;
+            spawnProofDriver = null;
             scout = new adris.altoclef.swarm.survey.SurveyScout(new AltoClefSurveyPort(mod));
             scout.start(o);
             return;
         }
+        if (o.isCorridor()) {
+            objective = null;
+            scout = null;
+            spawnProofDriver = null;
+            corridorBuilder = new adris.altoclef.swarm.survey.CorridorBuilder(new AltoClefCorridorBuilderPort(mod, o.corridor()));
+            corridorBuilder.start(o);
+            return;
+        }
+        if (o.isSpawnProof()) {
+            objective = null;
+            scout = null;
+            corridorBuilder = null;
+            spawnProofDriver = new adris.altoclef.swarm.spawnproof.SpawnProofWorkerDriver(new AltoClefSpawnProofPort(mod));
+            spawnProofDriver.start(o);
+            return;
+        }
         scout = null;
+        corridorBuilder = null;
+        spawnProofDriver = null;
         objective = o;
         manager = null;
         startFailure = null;
@@ -70,6 +92,8 @@ public final class AltoClefExecutor implements AssignmentExecutor {
     @Override
     public Status poll() {
         if (scout != null) return mod.inGame() ? scout.poll() : Status.failed("LEFT_GAME", java.util.Map.of());
+        if (corridorBuilder != null) return mod.inGame() ? corridorBuilder.poll() : Status.failed("LEFT_GAME", java.util.Map.of());
+        if (spawnProofDriver != null) return mod.inGame() ? spawnProofDriver.poll() : Status.failed("LEFT_GAME", java.util.Map.of());
         if (objective == null) return Status.idle();
         if (startDelay > 0) {
             if (--startDelay > 0) return Status.running(0);
@@ -128,16 +152,44 @@ public final class AltoClefExecutor implements AssignmentExecutor {
     public java.util.Set<Long> drainObserved() { return scout == null ? java.util.Set.of() : scout.drainObserved(); }
 
     @Override
-    public String dimension() { return scout == null ? "" : scout.dimension(); }
+    public String dimension() {
+        if (scout != null) return scout.dimension();
+        if (corridorBuilder != null) return corridorBuilder.dimension();
+        if (spawnProofDriver != null) return spawnProofDriver.dimension();
+        return "";
+    }
 
     @Override
-    public void update(java.util.Map<String, String> fields) { if (scout != null) scout.update(fields); }
+    public int torchCount() {
+        if (spawnProofDriver != null) return spawnProofDriver.torchCount();
+        try {
+            return inventory.getCount("torch");
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    @Override
+    public void update(java.util.Map<String, String> fields) {
+        if (scout != null) scout.update(fields);
+        if (corridorBuilder != null) corridorBuilder.update(fields);
+    }
 
     @Override
     public void cancel() {
         if (scout != null) {
             scout.cancel();
             scout = null;
+            return;
+        }
+        if (corridorBuilder != null) {
+            corridorBuilder.cancel();
+            corridorBuilder = null;
+            return;
+        }
+        if (spawnProofDriver != null) {
+            spawnProofDriver.cancel();
+            spawnProofDriver = null;
             return;
         }
         if (manager != null && !manager.getStatus().isTerminal()) manager.cancel();

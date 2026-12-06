@@ -31,6 +31,7 @@ import baritone.spawn.SpawnDigPolicy;
 import baritone.spawn.SpawnBox;
 import baritone.spawn.SpawnGrid;
 import baritone.spawn.SpawnProofReport;
+import baritone.spawn.SpawnRules;
 import baritone.spawn.SpawnSurvey;
 import baritone.spawn.SpawnWorldProbe;
 import baritone.spawn.TorchPlanner;
@@ -83,10 +84,14 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     private String summary = "Spawn-proof idle";
     private String lastError = "";
     private SpawnProofReport lastReport;
+    private ISpawnProofProcess.Snapshot lastSnapshot;
 
     // Run state.
     private SpawnBox box;
     private int startX, startY, startZ;
+    private boolean allowNearStart;
+    private List<BlockPos> assignedPlanCells;
+    private boolean allowLocalFallback = true;
     private SpawnSurvey firstSurvey;
     private SpawnSurvey current;
     private BitSet priorDark = new BitSet();
@@ -135,6 +140,26 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         return lastReport;
     }
 
+    @Override
+    public String ruleScope() {
+        return SpawnRules.SCOPE;
+    }
+
+    @Override
+    public ISpawnProofProcess.Snapshot lastSnapshot() {
+        return lastSnapshot;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return busy();
+    }
+
+    @Override
+    public int torchCount() {
+        return countTorches();
+    }
+
     private record Prep(SpawnBox box, SpawnSurvey survey, int sx, int sy, int sz, String error, int digOnlyDark) {
     }
 
@@ -145,7 +170,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         if (busy()) {
             return "Spawn-proof is running (" + phase + "); #spawnproof cancel first";
         }
-        Prep p = prepare(false);
+        Prep p = prepareSelection(false);
         if (p.error != null) {
             return p.error;
         }
@@ -156,7 +181,29 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
                         + (reachTruncated ? " The reachability flood hit its time cap; some reachable cells may be listed unreachable." : ""),
                 0, p.digOnlyDark, 0);
         lastReport = r;
+        lastSnapshot = toSnapshot(r, p.survey, plan.torches(), false);
         return r.format();
+    }
+
+    @Override
+    public ISpawnProofProcess.Snapshot surveyBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        if (busy()) {
+            return ISpawnProofProcess.Snapshot.failed(ruleScope(), "Spawn-proof is running (" + phase + "); cancel first");
+        }
+        SpawnBox b = SpawnBox.of(minX, minY, minZ, maxX, maxY, maxZ);
+        Prep p = prepareBox(b, false, true);
+        if (p.error != null) {
+            return ISpawnProofProcess.Snapshot.failed(ruleScope(), p.error);
+        }
+        TorchPlanner.Plan plan = TorchPlanner.plan(p.survey, PLAN_CAP);
+        GridBaseline.Result base = GridBaseline.evaluate(p.survey, plan.covered());
+        SpawnProofReport r = new SpawnProofReport(p.survey, plan.torches().length, 0, 0, 0, true, base,
+                "Read-only base-wide survey: no torches placed. " + planText(p.survey, plan, countTorches())
+                        + (reachTruncated ? " The reachability flood hit its time cap; some reachable cells may be listed unreachable." : ""),
+                0, p.digOnlyDark, 0);
+        lastReport = r;
+        lastSnapshot = toSnapshot(r, p.survey, plan.torches(), false);
+        return lastSnapshot;
     }
 
     @Override
@@ -164,20 +211,55 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         if (busy()) {
             return "Spawn-proof is already running (" + phase + "); #spawnproof status, or #spawnproof cancel";
         }
-        Prep p = prepare(true);
+        Prep p = prepareSelection(true);
         if (p.error != null) {
             outcome = outcome.accept().end(ProcessOutcome.State.FAILED, ProcessOutcome.Reason.REJECTED);
             lastError = p.error;
             return p.error;
         }
+        return startRun(p, false, null, true);
+    }
+
+    @Override
+    public String lightRegion(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                              int[] plannedTorchesXYZ, boolean allowLocalFallback) {
+        if (busy()) {
+            return "Spawn-proof is already running (" + phase + "); cancel first";
+        }
+        SpawnBox b = SpawnBox.of(minX, minY, minZ, maxX, maxY, maxZ);
+        Prep p = prepareBox(b, true, true);
+        if (p.error != null) {
+            outcome = outcome.accept().end(ProcessOutcome.State.FAILED, ProcessOutcome.Reason.REJECTED);
+            lastError = p.error;
+            lastSnapshot = ISpawnProofProcess.Snapshot.failed(ruleScope(), p.error);
+            return p.error;
+        }
+        List<BlockPos> assigned = null;
+        if (plannedTorchesXYZ != null) {
+            assigned = new ArrayList<>();
+            for (int i = 0; i + 2 < plannedTorchesXYZ.length; i += 3) {
+                int x = plannedTorchesXYZ[i], y = plannedTorchesXYZ[i + 1], z = plannedTorchesXYZ[i + 2];
+                if (b.contains(x, y, z)) {
+                    assigned.add(new BlockPos(x, y, z));
+                }
+            }
+        }
+        return startRun(p, true, assigned, allowLocalFallback);
+    }
+
+    private String startRun(Prep p, boolean nearStart, List<BlockPos> assigned, boolean fallback) {
         outcome = outcome.accept().running();
         box = p.box;
         startX = p.sx;
         startY = p.sy;
         startZ = p.sz;
+        allowNearStart = nearStart;
+        assignedPlanCells = assigned;
+        allowLocalFallback = fallback;
         firstSurvey = p.survey;
         current = p.survey;
         lastReport = null;
+        lastSnapshot = null;
         lastError = "";
         round = 1;
         firstPlanned = -1;
@@ -192,8 +274,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         abortedForViolation = false;
         digOnlyDarkFirst = p.digOnlyDark;
         startWatch();
-        String began = beginRound();
-        return began;
+        return beginRound();
     }
 
     @Override
@@ -215,6 +296,9 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         stopBuilder();
         cleanupGuards();
         phase = Phase.IDLE;
+        assignedPlanCells = null;
+        allowLocalFallback = true;
+        allowNearStart = false;
         if (was) {
             outcome = outcome.end(ProcessOutcome.State.CANCELLED, ProcessOutcome.Reason.CANCELLED);
             summary = "Spawn-proof cancelled";
@@ -284,7 +368,7 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
      * costing sees the same protection the run will; it stays installed for a run ({@code keepGuards}) and is released
      * straight away for a read-only survey or a refusal.
      */
-    private Prep prepare(boolean keepGuards) {
+    private Prep prepareSelection(boolean keepGuards) {
         Level world = ctx.world();
         if (world == null || ctx.entity() == null) {
             return err("Spawn-proof failed: no loaded client world");
@@ -297,24 +381,35 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         BetterBlockPos min = sels[0].min();
         BetterBlockPos max = sels[0].max();
         SpawnBox b = SpawnBox.of(min.x, min.y, min.z, max.x, max.y, max.z);
+        return prepareBox(b, keepGuards, false);
+    }
+
+    private Prep prepareBox(SpawnBox b, boolean keepGuards, boolean nearAllowed) {
+        Level world = ctx.world();
+        if (world == null || ctx.entity() == null) {
+            return err("Spawn-proof failed: no loaded client world");
+        }
         if (b.volume() > SpawnBox.MAX_CELLS) {
             return err("Selection has " + b.volume() + " cells; the cap is " + SpawnBox.MAX_CELLS + ". Select a smaller region.");
         }
         BetterBlockPos feet = ctx.playerFeet();
-        if (!b.contains(feet.x, feet.y, feet.z)) {
+        if (!nearAllowed && !b.contains(feet.x, feet.y, feet.z)) {
             return err("Stand inside the selection " + b.describe() + " (you are at " + feet.x + "," + feet.y + "," + feet.z + ").");
         }
         box = b;
         installGuards();
         SpawnGrid grid = SpawnGrid.capture(b, new SpawnWorldProbe(world));
-        SpawnReach reach = SpawnReach.flood(baritone, b, feet.x, feet.y, feet.z);
+        SpawnReach reach = nearAllowed
+                ? SpawnReach.floodFromNear(baritone, b, feet.x, feet.y, feet.z)
+                : SpawnReach.flood(baritone, b, feet.x, feet.y, feet.z);
         reachTruncated = reach.truncated;
         SpawnSurvey s = SpawnSurvey.run(grid, feet.x, feet.y, feet.z, null, reach.reachable);
         if (!keepGuards || !s.startOk) {
             cleanupGuards();
         }
         if (!s.startOk) {
-            return err("The cell you stand in (" + feet.x + "," + feet.y + "," + feet.z + ") is not loaded; reachability starts there. Zero world edits made.");
+            return err("Cannot reach any cell inside " + b.describe() + " from (" + feet.x + "," + feet.y + "," + feet.z
+                    + ") (unloaded or too far away). Zero world edits made.");
         }
         int digOnlyDark = 0;
         for (int i : s.darkReachable) {
@@ -332,13 +427,44 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
     /** Plans and starts placing this round, or goes straight to the settle wait when there is nothing to place. */
     private String beginRound() {
         int stock = countTorches();
-        TorchPlanner.Plan plan = TorchPlanner.plan(current, PLAN_CAP);
-        if (stock < plan.torches().length) {
-            outOfTorches = true;
-            plan = TorchPlanner.plan(current, stock);
-        }
-        if (firstPlanned < 0) {
-            firstPlanned = plan.torches().length;
+        List<BlockPos> cells = new ArrayList<>();
+        if (round == 1 && assignedPlanCells != null) {
+            // Use the base-wide minimum-torch plan cells assigned to this sub-region (strictly inside box, not yet torches).
+            List<BlockPos> usable = new ArrayList<>();
+            for (BlockPos p : assignedPlanCells) {
+                int idx = box.index(p.getX(), p.getY(), p.getZ());
+                if (idx < 0 || isTorch(p)) {
+                    continue;
+                }
+                if (current.reachable.get(idx) && current.grid.get(p.getX(), p.getY(), p.getZ()).airTorchSlot()) {
+                    usable.add(p);
+                }
+            }
+            if (firstPlanned < 0) {
+                firstPlanned = usable.size();
+            }
+            if (stock < usable.size()) {
+                outOfTorches = true;
+                // Place nearest assigned torches within available stock.
+                BetterBlockPos feet = ctx.playerFeet();
+                usable.sort((a, b) -> Integer.compare(
+                        Math.abs(a.getX() - feet.x) + Math.abs(a.getY() - feet.y) + Math.abs(a.getZ() - feet.z),
+                        Math.abs(b.getX() - feet.x) + Math.abs(b.getY() - feet.y) + Math.abs(b.getZ() - feet.z)));
+                usable = new ArrayList<>(usable.subList(0, stock));
+            }
+            cells.addAll(usable);
+        } else {
+            TorchPlanner.Plan plan = TorchPlanner.plan(current, PLAN_CAP);
+            if (stock < plan.torches().length) {
+                outOfTorches = true;
+                plan = TorchPlanner.plan(current, stock);
+            }
+            if (firstPlanned < 0) {
+                firstPlanned = plan.torches().length;
+            }
+            for (int i : plan.torches()) {
+                cells.add(new BlockPos(box.xAt(i), box.yAt(i), box.zAt(i)));
+            }
         }
         priorDark = new BitSet();
         for (int i : current.darkReachable) {
@@ -351,16 +477,14 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         stallTicks = 0;
         placeRetries = 0;
         resetSettle();
-        if (plan.torches().length == 0) {
+        if (cells.isEmpty()) {
+            roundCells = List.of();
             phase = Phase.SETTLING;
             summary = "Spawn-proof settling (nothing to place)";
             return "Spawn-proof: nothing to place this round (reachable dark cells " + current.darkReachable.length
                     + ", torches in inventory " + stock + "); verifying light.";
         }
-        List<BlockPos> cells = new ArrayList<>();
-        for (int i : plan.torches()) {
-            BlockPos at = new BlockPos(box.xAt(i), box.yAt(i), box.zAt(i));
-            cells.add(at);
+        for (BlockPos at : cells) {
             everPlanned.add(at.asLong());
         }
         roundCells = cells;
@@ -487,15 +611,21 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         Level world = ctx.world();
         SpawnGrid grid = SpawnGrid.capture(box, new SpawnWorldProbe(world));
         // An unsettled reading of a cell that was dark is never certified; it is reported unknown.
-        SpawnReach reach = SpawnReach.flood(baritone, box, startX, startY, startZ);
+        SpawnReach reach = allowNearStart
+                ? SpawnReach.floodFromNear(baritone, box, startX, startY, startZ)
+                : SpawnReach.flood(baritone, box, startX, startY, startZ);
         reachTruncated |= reach.truncated;
         SpawnSurvey s = SpawnSurvey.run(grid, startX, startY, startZ, settled ? null : priorDark, reach.reachable);
         current = s;
-        boolean again = !abortedForViolation && settled && s.darkReachable.length > 0 && round < MAX_ROUNDS && placedThisRound > 0 && countTorches() > 0;
+        boolean canFallback = allowLocalFallback && (placedThisRound > 0 || (round == 1 && assignedPlanCells != null));
+        boolean again = !abortedForViolation && settled && s.darkReachable.length > 0 && round < MAX_ROUNDS && canFallback && countTorches() > 0;
         if (again) {
             round++;
             beginRound();
             return;
+        }
+        if (settled && s.darkReachable.length > 0 && countTorches() == 0) {
+            outOfTorches = true;
         }
         finalizeRun(settled);
     }
@@ -530,8 +660,12 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         SpawnProofReport r = new SpawnProofReport(s, Math.max(firstPlanned, 0), placed, outside, round, settled, base, note.trim(),
                 dug.size(), digOnlyDarkFirst, protectedBreakAttempts);
         lastReport = r;
+        lastSnapshot = toSnapshot(r, s, new int[0], outOfTorches);
         cleanupGuards();
         phase = Phase.IDLE;
+        assignedPlanCells = null;
+        allowLocalFallback = true;
+        allowNearStart = false;
         boolean ok = r.remainingEligible == 0 && r.unknown == 0 && !abortedForViolation;
         ProcessOutcome.Reason why = ok ? ProcessOutcome.Reason.NONE
                 : abortedForViolation ? ProcessOutcome.Reason.REJECTED
@@ -543,6 +677,44 @@ public final class SpawnProofProcess extends BaritoneProcessHelper implements IS
         for (String line : r.format().split("\n")) {
             logDirect(line);
         }
+    }
+
+    private static ISpawnProofProcess.Snapshot toSnapshot(SpawnProofReport r, SpawnSurvey s, int[] plannedIdx, boolean ranOut) {
+        SpawnBox b = r.box;
+        int[] plannedXYZ = new int[plannedIdx.length * 3];
+        for (int i = 0; i < plannedIdx.length; i++) {
+            int idx = plannedIdx[i];
+            plannedXYZ[i * 3] = b.xAt(idx);
+            plannedXYZ[i * 3 + 1] = b.yAt(idx);
+            plannedXYZ[i * 3 + 2] = b.zAt(idx);
+        }
+        int[] darkXYZ = new int[s.darkReachable.length * 3];
+        for (int i = 0; i < s.darkReachable.length; i++) {
+            int idx = s.darkReachable[i];
+            darkXYZ[i * 3] = b.xAt(idx);
+            darkXYZ[i * 3 + 1] = b.yAt(idx);
+            darkXYZ[i * 3 + 2] = b.zAt(idx);
+        }
+        List<ISpawnProofProcess.PocketInfo> pockets = new ArrayList<>(r.pockets.size());
+        for (SpawnSurvey.Pocket p : r.pockets) {
+            SpawnBox pb = p.bounds();
+            pockets.add(new ISpawnProofProcess.PocketInfo(p.cells(), pb.minX(), pb.minY(), pb.minZ(), pb.maxX(), pb.maxY(), pb.maxZ()));
+        }
+        GridBaseline.Result base = r.baseline;
+        return new ISpawnProofProcess.Snapshot(
+                true, "", SpawnRules.SCOPE,
+                b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ(),
+                r.verifiedSafe, r.remainingEligible, r.unresolvedUnreachable, r.unknown,
+                r.notSpawnable, r.notSurface,
+                r.torchesPlannedFirst, r.torchesPlaced, r.torchesOutsideBox, r.rounds, r.settled, ranOut,
+                base == null || base.skipped() ? -1 : base.torches(),
+                base == null || base.skipped() ? 0 : base.pitch(),
+                base == null || base.skipped() ? -1 : base.anchoredTorches(),
+                base == null || base.skipped() ? 0 : base.anchoredPitch(),
+                base == null ? -1 : base.naiveTorches(),
+                r.dugBlocks, r.digOnlyDarkCells, r.protectedBreakAttempts,
+                plannedXYZ, darkXYZ, pockets, r.note
+        );
     }
 
     // ------------------------------------------------------------------ helpers

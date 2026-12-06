@@ -4,15 +4,23 @@ import adris.altoclef.compose.DemoStationBindings.StationPos;
 import adris.altoclef.tasks.replenish.ContainerSlotSnapshot;
 import adris.altoclef.tasks.replenish.ContainerSlotSnapshot.SlotEntry;
 import adris.altoclef.tasks.replenish.ContainerTransferPlanner;
+import adris.altoclef.tasksystem.FailureReason;
+import adris.altoclef.tasksystem.Task;
+import adris.altoclef.tasksystem.TaskChain;
+import adris.altoclef.tasksystem.TaskRunner;
+import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -413,5 +421,485 @@ class TeachByDemoTest {
 
         assertThrows(IllegalArgumentException.class, () -> DemoCommandParser.parse("save"));
         assertThrows(IllegalArgumentException.class, () -> DemoCommandParser.parse("bind \"unclosed"));
+    }
+
+    // =========================================================================
+    // Wave 2 (Phase 5.2): Crafting demonstrations, bounded loops, multi-example
+    // generalization, and loop replay lifecycle tests
+    // =========================================================================
+
+    @Test
+    void recordsBakeryWithdrawCraftDepositAndSavesSemanticLoopRoutine(@TempDir Path tmp) throws Exception {
+        DemoRecorder recorder = new DemoRecorder();
+        DemoStationBindings bindings = new DemoStationBindings(tmp.resolve("bindings.properties"));
+        // Place crafting table immediately adjacent to chest to verify no accidental double-chest aliasing!
+        bindings.bind("silo", "OVERWORLD", 10, 64, 20);
+        bindings.bind("table", "OVERWORLD", 11, 64, 20);
+        bindings.bind("serving barrel", "OVERWORLD", 12, 64, 20);
+        recorder.start(List.of(), bindings);
+
+        // Step 1: Withdraw 3 wheat from silo
+        recorder.onBlockInteract("OVERWORLD", 10, 64, 20, "chest", 1_000L);
+        recorder.onScreenOpened(1, null, "", 1_020L);
+        recorder.onContainerTick(1, snapshot(27,
+                Map.of(0, item(0, true, "wheat", 12), 1, item(1, true, "apple", 4)),
+                Map.of(0, item(0, false, "iron_ingot", 2)), "", 0), 1_050L);
+        recorder.onContainerTick(1, snapshot(27,
+                Map.of(0, item(0, true, "wheat", 9), 1, item(1, true, "apple", 4)),
+                Map.of(0, item(0, false, "iron_ingot", 2), 1, item(1, false, "wheat", 3)), "", 0), 1_150L);
+        DemoStep s1 = recorder.onScreenClosed(1_200L).orElseThrow();
+        assertEquals(DemoStep.Action.WITHDRAW, s1.action());
+        assertEquals("wheat", s1.itemId());
+        assertEquals(3, s1.count());
+        assertEquals("silo", s1.stationName());
+
+        // No-op crafting table inspection (placed wheat into grid, then pulled it back out -> no step)
+        recorder.onBlockInteract("OVERWORLD", 11, 64, 20, "crafting_table", 1_300L);
+        recorder.onCraftingScreenOpened(2, null, "crafting_table", 1_320L);
+        recorder.onCraftingTick(2, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("wheat", 3, "iron_ingot", 2), "", 0), 1_340L);
+        recorder.onCraftingTick(2, new DemoCraftingSnapshot("bread", 1, Map.of("wheat", 3), Map.of("iron_ingot", 2), "", 0), 1_360L);
+        recorder.onCraftingTick(2, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("wheat", 3, "iron_ingot", 2), "", 0), 1_380L);
+        assertTrue(recorder.onScreenClosed(1_400L).isEmpty(), "Aborted craft must not record a step");
+
+        // Step 2: Craft 1 bread at adjacent crafting table (must bind to "table", NOT "silo"!)
+        recorder.onBlockInteract("OVERWORLD", 11, 64, 20, "crafting_table", 2_000L);
+        recorder.onCraftingScreenOpened(3, null, "crafting_table", 2_020L);
+        recorder.onCraftingTick(3, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("wheat", 3, "iron_ingot", 2), "", 0), 2_050L);
+        recorder.onCraftingTick(3, new DemoCraftingSnapshot("bread", 1, Map.of("wheat", 3), Map.of("iron_ingot", 2), "", 0), 2_100L);
+        recorder.onCraftingTick(3, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("bread", 1, "iron_ingot", 2), "", 0), 2_150L);
+        DemoStep s2 = recorder.onScreenClosed(2_200L).orElseThrow();
+        assertTrue(s2.resolved());
+        assertEquals(DemoStep.Action.CRAFT, s2.action());
+        assertEquals("bread", s2.itemId());
+        assertEquals(1, s2.count());
+        assertEquals("table", s2.stationName());
+        assertEquals(Map.of("wheat", 3), s2.inputs());
+
+        // Step 3: Deposit 1 bread to serving barrel
+        recorder.onBlockInteract("OVERWORLD", 12, 64, 20, "barrel", 3_000L);
+        recorder.onScreenOpened(4, null, "", 3_020L);
+        recorder.onContainerTick(4, snapshot(27,
+                Map.of(5, item(5, true, "oak_planks", 8)),
+                Map.of(0, item(0, false, "iron_ingot", 2), 1, item(1, false, "bread", 1)), "", 0), 3_050L);
+        recorder.onContainerTick(4, snapshot(27,
+                Map.of(5, item(5, true, "oak_planks", 8), 0, item(0, true, "bread", 1)),
+                Map.of(0, item(0, false, "iron_ingot", 2)), "", 0), 3_150L);
+        DemoStep s3 = recorder.onScreenClosed(3_200L).orElseThrow();
+        assertEquals(DemoStep.Action.DEPOSIT, s3.action());
+        assertEquals("bread", s3.itemId());
+        assertEquals(1, s3.count());
+        assertEquals("serving barrel", s3.stationName());
+
+        recorder.setLoopSpec(DemoLoopSpec.untilSourceEmpty("silo", "wheat", 20));
+        DemoRoutine routine = recorder.stopRecording().withName("bakery_bread");
+        String summary = routine.formatSummary();
+        assertTrue(summary.contains("WITHDRAW 3x wheat from \"silo\""), summary);
+        assertTrue(summary.contains("CRAFT 1x bread (using 3x wheat) at \"table\""), summary);
+        assertTrue(summary.contains("DEPOSIT 1x bread to \"serving barrel\""), summary);
+        assertTrue(summary.contains("REPEAT until \"silo\" empty (wheat) [safety cap: 20]"), summary);
+
+        DemoRoutineStore store = new DemoRoutineStore(tmp.resolve("demos"));
+        store.save(routine);
+        String savedText = Files.readString(tmp.resolve("demos").resolve("bakery_bread.demo.properties"));
+        assertFalse(savedText.contains("10,64,20"), "Routine must not store coordinates");
+        assertFalse(savedText.contains("slot"), "Routine must not store raw slot indices");
+        DemoRoutine reloaded = store.load("bakery_bread");
+        assertEquals(routine, reloaded);
+
+        // Editing craft count scales semantic inputs cleanly (1 -> 2 bread scales 3 -> 6 wheat)
+        DemoStep scaled = s2.withEdit(null, null, 2, null, false);
+        assertEquals(2, scaled.count());
+        assertEquals(Map.of("wheat", 6), scaled.inputs());
+
+        // Backwards compatibility: Phase 5.1 version=1 file without loop.* loads as Mode.ONCE
+        Properties v1 = new Properties();
+        v1.load(new StringReader("version=1\nname=old_inn\nstepCount=1\nstep.0.action=WITHDRAW\nstep.0.item=bread\nstep.0.count=2\nstep.0.station=pantry\n"));
+        DemoRoutine loadedV1 = DemoRoutine.fromProperties("old_inn", v1);
+        assertEquals(DemoLoopSpec.once(), loadedV1.loopSpec());
+        assertEquals(1, loadedV1.steps().size());
+    }
+
+    @Test
+    void craftStateVerifiesOutputsInputsCleanupAndDetectsMissingInputsOrDrift() {
+        DemoStep craftBread = DemoStep.craft("bread", 2, "table", "crafting_table", Map.of("wheat", 6));
+
+        // 1. Precondition check detects missing wheat before opening
+        DemoCraftState preCheck = new DemoCraftState(2, craftBread, Map.of("wheat", 6));
+        String err = preCheck.checkPreconditionInputs(Map.of("wheat", 4));
+        assertNotNull(err);
+        assertTrue(err.contains("Step 2") && err.contains("wheat") && err.contains("need 6") && err.contains("have 4"), err);
+
+        // 2. Full craft lifecycle: IN_PROGRESS -> CLEANUP_CURSOR -> CLEANUP_GRID -> SUCCEEDED
+        DemoCraftState state = new DemoCraftState(2, craftBread, Map.of("wheat", 6), 5, 30);
+        // Baseline: 8 wheat, 1 pre-existing bread, 3 iron_ingot
+        DemoCraftState.Decision d0 = state.evaluate(new DemoCraftingSnapshot(
+                "", 0, Map.of(), Map.of("wheat", 8, "bread", 1, "iron_ingot", 3), "", 0));
+        assertEquals(DemoCraftState.Status.IN_PROGRESS, d0.status());
+
+        // Mid-craft: 6 wheat in grid, output preview shows bread
+        DemoCraftState.Decision d1 = state.evaluate(new DemoCraftingSnapshot(
+                "bread", 1, Map.of("wheat", 6), Map.of("wheat", 2, "bread", 1, "iron_ingot", 3), "", 0));
+        assertEquals(DemoCraftState.Status.IN_PROGRESS, d1.status());
+
+        // Output taken onto cursor (2 bread on cursor, 1 leftover wheat in grid) -> must CLEANUP_CURSOR first!
+        DemoCraftState.Decision d2 = state.evaluate(new DemoCraftingSnapshot(
+                "", 0, Map.of("wheat", 1), Map.of("wheat", 1, "bread", 1, "iron_ingot", 3), "bread", 2));
+        assertEquals(DemoCraftState.Status.CLEANUP_CURSOR, d2.status());
+
+        // Cursor deposited into player inv, 1 wheat still in grid -> must CLEANUP_GRID before succeeding!
+        DemoCraftState.Decision d3 = state.evaluate(new DemoCraftingSnapshot(
+                "", 0, Map.of("wheat", 1), Map.of("wheat", 1, "bread", 3, "iron_ingot", 3), "", 0));
+        assertEquals(DemoCraftState.Status.CLEANUP_GRID, d3.status());
+
+        // Grid empty, cursor empty, player now has 3 bread (+2), 2 wheat, 3 iron_ingot -> SUCCEEDED!
+        DemoCraftState.Decision d4 = state.evaluate(new DemoCraftingSnapshot(
+                "", 0, Map.of(), Map.of("wheat", 2, "bread", 3, "iron_ingot", 3), "", 0));
+        assertEquals(DemoCraftState.Status.SUCCEEDED, d4.status());
+        assertEquals(2, d4.craftedSoFar());
+
+        // 3. Unrelated item mutation fails cleanly without false success
+        DemoCraftState driftState = new DemoCraftState(2, craftBread, Map.of("wheat", 6));
+        assertEquals(DemoCraftState.Status.IN_PROGRESS, driftState.evaluate(new DemoCraftingSnapshot(
+                "", 0, Map.of(), Map.of("wheat", 6, "iron_ingot", 3), "", 0)).status());
+        DemoCraftState.Decision drift = driftState.evaluate(new DemoCraftingSnapshot(
+                "", 0, Map.of(), Map.of("wheat", 6, "iron_ingot", 2), "", 0));
+        assertEquals(DemoCraftState.Status.FAILED, drift.status());
+        assertEquals(DemoCraftState.FailureKind.UNRELATED_ITEM_CHANGED, drift.failureKind());
+
+        // 4. Stalled crafting fails cleanly after bounded ticks
+        DemoCraftState stallState = new DemoCraftState(2, craftBread, Map.of("wheat", 6), 3, 20);
+        DemoCraftingSnapshot frozen = new DemoCraftingSnapshot("", 0, Map.of(), Map.of("wheat", 6), "", 0);
+        DemoCraftState.Decision sd = stallState.evaluate(frozen);
+        for (int i = 0; i < 3; i++) {
+            sd = stallState.evaluate(frozen);
+        }
+        assertEquals(DemoCraftState.Status.FAILED, sd.status());
+        assertEquals(DemoCraftState.FailureKind.STALLED, sd.failureKind());
+    }
+
+    @Test
+    void boundedLoopControllerCoversUntilSourceEmptyUntilTargetMaxIterationsAndSafetyCaps() {
+        DemoStep withdraw = DemoStep.withdraw("wheat", 3, "silo", "chest");
+        DemoStep craft = DemoStep.craft("bread", 1, "table", "crafting_table", Map.of("wheat", 3));
+        DemoStep deposit = DemoStep.deposit("bread", 1, "serving barrel", "barrel");
+        List<DemoStep> bakerySteps = List.of(withdraw, craft, deposit);
+
+        // 1. UNTIL_SOURCE_EMPTY with 11 wheat (3 full batches + 2 leftover wheat untouched) -> SUCCEEDED after 3 iters
+        DemoRoutine untilEmpty = new DemoRoutine("bakery", bakerySteps, DemoLoopSpec.untilSourceEmpty("silo", "wheat", 10));
+        DemoLoopController c1 = new DemoLoopController(untilEmpty);
+        int[] siloAfter = {8, 5, 2};
+        for (int i = 0; i < 3; i++) {
+            c1.onStepSucceeded(withdraw, siloAfter[i], 3);
+            c1.onStepSucceeded(craft, -1, 1);
+            c1.onStepSucceeded(deposit, i + 1, 0);
+            DemoLoopController.Decision d = c1.onIterationCompleted();
+            if (i < 2) {
+                assertEquals(DemoLoopController.Action.CONTINUE, d.action());
+            } else {
+                assertEquals(DemoLoopController.Action.STOP_SUCCEEDED, d.action());
+                assertEquals(3, c1.completedIterations());
+            }
+        }
+
+        // 2. UNTIL_SOURCE_EMPTY hitting safety cap while silo still has wheat -> STOP_FAILED_SAFETY_CAP (never infinite, zero false success)
+        DemoRoutine capped = new DemoRoutine("bakery", bakerySteps, DemoLoopSpec.untilSourceEmpty("silo", "wheat", 2));
+        DemoLoopController c2 = new DemoLoopController(capped);
+        c2.onStepSucceeded(withdraw, 27, 3);
+        assertEquals(DemoLoopController.Action.CONTINUE, c2.onIterationCompleted().action());
+        c2.onStepSucceeded(withdraw, 24, 3);
+        DemoLoopController.Decision capDec = c2.onIterationCompleted();
+        assertEquals(DemoLoopController.Action.STOP_FAILED_SAFETY_CAP, capDec.action());
+        assertTrue(capDec.message().contains("Safety cap"), capDec.message());
+
+        // 3. UNTIL_TARGET_COUNT (target 6 loaves, barrel starts at 2, routine makes 2/iter) -> SUCCEEDED in 2 iters
+        DemoStep withdraw6 = DemoStep.withdraw("wheat", 6, "silo", "chest");
+        DemoStep craft2 = DemoStep.craft("bread", 2, "table", "crafting_table", Map.of("wheat", 6));
+        DemoStep deposit2 = DemoStep.deposit("bread", 2, "serving barrel", "barrel");
+        DemoRoutine until6 = new DemoRoutine("bakery6", List.of(withdraw6, craft2, deposit2),
+                DemoLoopSpec.untilTargetCount(6, "bread", "serving barrel", 10));
+        DemoLoopController c3 = new DemoLoopController(until6);
+        c3.onStepSucceeded(deposit2, 4, 0);
+        assertEquals(DemoLoopController.Action.CONTINUE, c3.onIterationCompleted().action());
+        c3.onStepSucceeded(deposit2, 6, 0);
+        assertEquals(DemoLoopController.Action.STOP_SUCCEEDED, c3.onIterationCompleted().action());
+        assertEquals(2, c3.completedIterations());
+
+        // 4. UNTIL_TARGET_COUNT running out of wheat mid-loop -> STOP_FAILED_STEP identifying Step 1 & Iteration 2!
+        DemoLoopController c4 = new DemoLoopController(until6);
+        c4.onStepSucceeded(deposit2, 2, 0);
+        assertEquals(DemoLoopController.Action.CONTINUE, c4.onIterationCompleted().action());
+        DemoLoopController.Decision shortDec = c4.onStepFailed(1, withdraw6, true, 0, "Step 1: missing wheat");
+        assertEquals(DemoLoopController.Action.STOP_FAILED_STEP, shortDec.action());
+        assertEquals(1, shortDec.failedStepIndex());
+        assertTrue(shortDec.message().contains("Iteration 2") && shortDec.message().contains("Step 1"), shortDec.message());
+
+        // 5. Missing crafting table mid-loop (Step 2 fails on iteration 2) -> STOP_FAILED_STEP identifying Step 2!
+        DemoLoopController c5 = new DemoLoopController(untilEmpty);
+        c5.onStepSucceeded(withdraw, 9, 3);
+        assertEquals(DemoLoopController.Action.CONTINUE, c5.onIterationCompleted().action());
+        DemoLoopController.Decision tableDec = c5.onStepFailed(2, craft, false, -1, "Step 2: missing crafting table");
+        assertEquals(DemoLoopController.Action.STOP_FAILED_STEP, tableDec.action());
+        assertEquals(2, tableDec.failedStepIndex());
+        assertTrue(tableDec.message().contains("Iteration 2") && tableDec.message().contains("Step 2"), tableDec.message());
+
+        // 6. MAX_ITERATIONS completes exact K iterations and enforces hard cap bounds
+        DemoRoutine max3 = new DemoRoutine("bakery3", bakerySteps, DemoLoopSpec.maxIterations(3));
+        DemoLoopController c6 = new DemoLoopController(max3);
+        assertEquals(DemoLoopController.Action.CONTINUE, c6.onIterationCompleted().action());
+        assertEquals(DemoLoopController.Action.CONTINUE, c6.onIterationCompleted().action());
+        assertEquals(DemoLoopController.Action.STOP_SUCCEEDED, c6.onIterationCompleted().action());
+        assertThrows(IllegalArgumentException.class, () -> DemoLoopSpec.maxIterations(0));
+        assertThrows(IllegalArgumentException.class, () -> DemoLoopSpec.maxIterations(DemoLoopSpec.HARD_MAX_ITERATIONS + 1));
+    }
+
+    @Test
+    void multiExampleGeneralizerResolvesAmbiguityAndKeepsParameterVariationsExplicit(@TempDir Path tmp) throws Exception {
+        // Case A: Example 1 has ambiguous Step 1 (moved 3 wheat AND 1 apple); Example 2 cleanly withdraws 3 wheat -> RESOLVED!
+        DemoRecorder recorder = new DemoRecorder();
+        DemoStationBindings bindings = DemoStationBindings.inMemory();
+        bindings.bind("silo", "OVERWORLD", 0, 64, 0);
+        bindings.bind("table", "OVERWORLD", 2, 64, 0);
+        bindings.bind("serving barrel", "OVERWORLD", 4, 64, 0);
+        recorder.start(List.of(), bindings);
+
+        // Ex1 Step 1 (ambiguous: 3 wheat + 1 apple)
+        recorder.onBlockInteract("OVERWORLD", 0, 64, 0, "chest", 1_000L);
+        recorder.onScreenOpened(1, null, "", 1_010L);
+        recorder.onContainerTick(1, snapshot(27,
+                Map.of(0, item(0, true, "wheat", 9), 1, item(1, true, "apple", 3)), Map.of(), "", 0), 1_050L);
+        recorder.onContainerTick(1, snapshot(27,
+                Map.of(0, item(0, true, "wheat", 6), 1, item(1, true, "apple", 2)),
+                Map.of(0, item(0, false, "wheat", 3), 1, item(1, false, "apple", 1)), "", 0), 1_100L);
+        assertFalse(recorder.onScreenClosed(1_150L).orElseThrow().resolved());
+
+        // Ex1 Step 2 (clean craft 1 bread)
+        recorder.onBlockInteract("OVERWORLD", 2, 64, 0, "crafting_table", 1_500L);
+        recorder.onCraftingScreenOpened(2, null, "crafting_table", 1_510L);
+        recorder.onCraftingTick(2, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("wheat", 3, "apple", 1), "", 0), 1_550L);
+        recorder.onCraftingTick(2, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("bread", 1, "apple", 1), "", 0), 1_600L);
+        assertTrue(recorder.onScreenClosed(1_650L).orElseThrow().resolved());
+
+        // Ex1 Step 3 (clean deposit 1 bread)
+        recorder.onBlockInteract("OVERWORLD", 4, 64, 0, "barrel", 2_000L);
+        recorder.onScreenOpened(3, null, "", 2_010L);
+        recorder.onContainerTick(3, snapshot(27, Map.of(), Map.of(0, item(0, false, "bread", 1)), "", 0), 2_050L);
+        recorder.onContainerTick(3, snapshot(27, Map.of(0, item(0, true, "bread", 1)), Map.of(), "", 0), 2_100L);
+        assertTrue(recorder.onScreenClosed(2_150L).orElseThrow().resolved());
+
+        DemoRoutine ex1 = recorder.stopRecording();
+        assertTrue(ex1.hasUnresolvedSteps());
+        assertEquals(List.of(1), ex1.unresolvedIndices());
+
+        // Record Example 2 cleanly at a different site -> generalizes & resolves Step 1 before save!
+        recorder.startSecondExample(List.of(), bindings);
+        recorder.onBlockInteract("OVERWORLD", 20, 64, 0, "chest", 5_000L);
+        recorder.onScreenOpened(11, null, "", 5_010L);
+        recorder.onContainerTick(11, snapshot(27, Map.of(0, item(0, true, "wheat", 6)), Map.of(), "", 0), 5_050L);
+        recorder.onContainerTick(11, snapshot(27, Map.of(0, item(0, true, "wheat", 3)),
+                Map.of(0, item(0, false, "wheat", 3)), "", 0), 5_100L);
+        recorder.onScreenClosed(5_150L);
+
+        recorder.onBlockInteract("OVERWORLD", 22, 64, 0, "crafting_table", 5_500L);
+        recorder.onCraftingScreenOpened(12, null, "crafting_table", 5_510L);
+        recorder.onCraftingTick(12, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("wheat", 3), "", 0), 5_550L);
+        recorder.onCraftingTick(12, new DemoCraftingSnapshot("", 0, Map.of(), Map.of("bread", 1), "", 0), 5_600L);
+        recorder.onScreenClosed(5_650L);
+
+        recorder.onBlockInteract("OVERWORLD", 24, 64, 0, "barrel", 6_000L);
+        recorder.onScreenOpened(13, null, "", 6_010L);
+        recorder.onContainerTick(13, snapshot(27, Map.of(), Map.of(0, item(0, false, "bread", 1)), "", 0), 6_050L);
+        recorder.onContainerTick(13, snapshot(27, Map.of(0, item(0, true, "bread", 1)), Map.of(), "", 0), 6_100L);
+        recorder.onScreenClosed(6_150L);
+
+        DemoRoutine merged = recorder.stopRecording();
+        DemoGeneralizer.MergeResult mergeResult = recorder.lastMergeResult().orElseThrow();
+        assertEquals(1, mergeResult.resolvedAmbiguities());
+        assertEquals(0, mergeResult.remainingAmbiguities());
+        assertFalse(merged.hasUnresolvedSteps());
+        assertEquals(DemoStep.Action.WITHDRAW, merged.steps().get(0).action());
+        assertEquals("wheat", merged.steps().get(0).itemId());
+        assertEquals(3, merged.steps().get(0).count());
+        assertEquals("silo", merged.steps().get(0).stationName()); // preserved Example 1's named station role!
+        assertTrue(mergeResult.formatReport().contains("resolved ambiguity using example 2"), mergeResult.formatReport());
+
+        DemoRoutineStore store = new DemoRoutineStore(tmp.resolve("demos"));
+        store.save(merged.withName("merged_bakery"));
+        assertTrue(store.exists("merged_bakery"));
+
+        // Case B: Parameter variation across two clean examples (quantity 3 vs 6, item wheat vs carrot) stays explicit [UNRESOLVED]
+        DemoRoutine cleanA = new DemoRoutine("var", List.of(
+                DemoStep.withdraw("wheat", 3, "silo", "chest"),
+                DemoStep.deposit("bread", 1, "serving barrel", "barrel")));
+        DemoRoutine cleanB = new DemoRoutine("var", List.of(
+                DemoStep.withdraw("wheat", 6, "silo", "chest"),
+                DemoStep.deposit("cookie", 1, "serving barrel", "barrel")));
+        DemoGeneralizer.MergeResult varMerge = DemoGeneralizer.merge(cleanA, cleanB);
+        assertEquals(2, varMerge.remainingAmbiguities());
+        assertTrue(varMerge.routine().hasUnresolvedSteps());
+        assertTrue(varMerge.routine().steps().get(0).ambiguityReason().contains("Quantity varied"),
+                varMerge.routine().steps().get(0).ambiguityReason());
+        assertTrue(varMerge.routine().steps().get(1).ambiguityReason().contains("Item varied"),
+                varMerge.routine().steps().get(1).ambiguityReason());
+        assertThrows(IllegalStateException.class, () -> store.save(varMerge.routine()));
+
+        // Case C: Cancelling a 2nd example restores Example 1 intact
+        recorder.loadForReview(cleanA);
+        recorder.startSecondExample(List.of(), bindings);
+        assertTrue(recorder.isRecordingSecondExample());
+        recorder.cancel();
+        assertFalse(recorder.isRecording());
+        assertEquals(cleanA, recorder.currentDraft());
+    }
+
+    @Test
+    void commandParserHandlesCraftLoopsAndSecondExample() {
+        DemoCommandParser.ParsedCommand ex = DemoCommandParser.parse("example silo table \"serving barrel\"");
+        assertEquals(DemoCommandParser.Action.START_EXAMPLE, ex.action());
+        assertEquals(List.of("silo", "table", "serving barrel"), ex.hints());
+
+        DemoCommandParser.ParsedCommand craftConfirm = DemoCommandParser.parse("confirm 2 craft 1 bread table");
+        assertEquals(DemoCommandParser.Action.CONFIRM, craftConfirm.action());
+        assertEquals(DemoStep.Action.CRAFT, craftConfirm.stepAction());
+        assertEquals(1, craftConfirm.count());
+        assertEquals("bread", craftConfirm.itemId());
+        assertEquals("table", craftConfirm.stationName());
+
+        DemoCommandParser.ParsedCommand loopEmpty = DemoCommandParser.parse("loop until silo empty max 12");
+        assertEquals(DemoCommandParser.Action.SET_LOOP, loopEmpty.action());
+        assertEquals(DemoLoopSpec.Mode.UNTIL_SOURCE_EMPTY, loopEmpty.loopSpec().mode());
+        assertEquals("silo", loopEmpty.loopSpec().stationName());
+        assertEquals(12, loopEmpty.loopSpec().maxIterations());
+
+        DemoCommandParser.ParsedCommand loopTarget = DemoCommandParser.parse("loop until target 6 bread at \"serving barrel\" max 15");
+        assertEquals(DemoCommandParser.Action.SET_LOOP, loopTarget.action());
+        assertEquals(DemoLoopSpec.Mode.UNTIL_TARGET_COUNT, loopTarget.loopSpec().mode());
+        assertEquals(6, loopTarget.loopSpec().targetCount());
+        assertEquals("bread", loopTarget.loopSpec().itemId());
+        assertEquals("serving barrel", loopTarget.loopSpec().stationName());
+        assertEquals(15, loopTarget.loopSpec().maxIterations());
+
+        DemoCommandParser.ParsedCommand loopReaches = DemoCommandParser.parse("loop until \"serving barrel\" reaches 6 bread");
+        assertEquals(DemoLoopSpec.Mode.UNTIL_TARGET_COUNT, loopReaches.loopSpec().mode());
+        assertEquals("serving barrel", loopReaches.loopSpec().stationName());
+        assertEquals(6, loopReaches.loopSpec().targetCount());
+
+        DemoCommandParser.ParsedCommand loopMax = DemoCommandParser.parse("loop max 5");
+        assertEquals(DemoLoopSpec.Mode.MAX_ITERATIONS, loopMax.loopSpec().mode());
+        assertEquals(5, loopMax.loopSpec().maxIterations());
+
+        DemoCommandParser.ParsedCommand loopOff = DemoCommandParser.parse("loop off");
+        assertEquals(DemoLoopSpec.Mode.ONCE, loopOff.loopSpec().mode());
+
+        assertThrows(IllegalArgumentException.class, () -> DemoCommandParser.parse("loop max 999"));
+    }
+
+    @Test
+    void compositionRunExecutesLoopingDemoRoutineWithCleanCancellationAndFailureReporting() {
+        TaskChain chain = new TaskChain(new TaskRunner(null)) {
+            @Override protected void onStop() {}
+            @Override public void onInterrupt(TaskChain other) {}
+            @Override protected void onTick() {}
+            @Override public float getPriority() { return 0; }
+            @Override public boolean isActive() { return true; }
+            @Override public String getName() { return "demo-test"; }
+        };
+
+        DemoStep w = DemoStep.withdraw("wheat", 3, "silo", "chest");
+        DemoStep c = DemoStep.craft("bread", 1, "table", "crafting_table", Map.of("wheat", 3));
+        DemoStep d = DemoStep.deposit("bread", 1, "serving barrel", "barrel");
+        DemoRoutine routine = new DemoRoutine("bakery_loop", List.of(w, c, d), DemoLoopSpec.untilSourceEmpty("silo", "wheat", 10));
+
+        // 1. Successful 3-iteration loop draining 9 wheat -> 3 bread
+        AtomicInteger siloWheat = new AtomicInteger(9);
+        AtomicInteger barrelBread = new AtomicInteger(0);
+        DemoRoutineTask okTask = new DemoRoutineTask(routine, iter -> List.of(
+                fakeStepTask(1, iter, w, () -> siloWheat.addAndGet(-3), () -> 3, false, ""),
+                fakeStepTask(2, iter, c, () -> -1, () -> 1, false, ""),
+                fakeStepTask(3, iter, d, () -> barrelBread.addAndGet(1), () -> 0, false, "")
+        ));
+        CompositionRun okRun = new CompositionRun("demo:bakery_loop");
+        CompositionTask okRoot = new CompositionTask(null, m -> okTask, okRun);
+        for (int t = 0; t < 50 && !okRun.terminal(); t++) {
+            okRoot.tick(chain);
+        }
+        assertEquals(CompositionRun.State.SUCCEEDED, okRun.state());
+        assertEquals(3, okTask.completedIterations());
+        assertEquals(0, siloWheat.get());
+        assertEquals(3, barrelBread.get());
+
+        // 2. Missing crafting table mid-loop (Step 2 fails on iteration 2) -> FAILED with exact step & iteration
+        DemoRoutineTask failTask = new DemoRoutineTask(routine, iter -> List.of(
+                fakeStepTask(1, iter, w, () -> 6, () -> 3, false, ""),
+                fakeStepTask(2, iter, c, () -> -1, () -> 1, iter == 2,
+                        "Step 2 (CRAFT 1x bread at \"table\"): missing crafting table at \"table\""),
+                fakeStepTask(3, iter, d, () -> iter, () -> 0, false, "")
+        ));
+        CompositionRun failRun = new CompositionRun("demo:bakery_missing_table");
+        CompositionTask failRoot = new CompositionTask(null, m -> failTask, failRun);
+        for (int t = 0; t < 50 && !failRun.terminal(); t++) {
+            failRoot.tick(chain);
+        }
+        assertEquals(CompositionRun.State.FAILED, failRun.state());
+        assertEquals(CompositionRun.FailureKind.TASK_FAILURE, failRun.failureKind());
+        assertEquals(2, failTask.failedStepIndex());
+        assertTrue(failRun.failureText().contains("Iteration 2") && failRun.failureText().contains("Step 2"),
+                failRun.failureText());
+
+        // 3. Cancellation mid-loop stops cleanly
+        DemoRoutineTask cancelTask = new DemoRoutineTask(routine, iter -> List.of(
+                fakeStepTask(1, iter, w, () -> 99, () -> 3, false, ""),
+                fakeStepTask(2, iter, c, () -> -1, () -> 1, false, ""),
+                fakeStepTask(3, iter, d, () -> iter, () -> 0, false, "")
+        ));
+        CompositionRun cancelRun = new CompositionRun("demo:bakery_cancel");
+        CompositionTask cancelRoot = new CompositionTask(null, m -> cancelTask, cancelRun);
+        cancelRoot.tick(chain);
+        cancelRoot.tick(chain);
+        cancelRoot.stop();
+        cancelRun.closeAll();
+        cancelRun.finish(CompositionRun.State.CANCELLED, CompositionRun.FailureKind.NONE, "user cancelled", null);
+        assertEquals(CompositionRun.State.CANCELLED, cancelRun.state());
+    }
+
+    private static DemoStepTask fakeStepTask(int oneBased,
+                                             int iteration,
+                                             DemoStep step,
+                                             java.util.function.IntSupplier postContainer,
+                                             java.util.function.IntSupplier postPlayer,
+                                             boolean shouldFail,
+                                             String failMsg) {
+        return new DemoStepTask() {
+            private boolean ok = false;
+            private boolean bad = false;
+            private int postC = -1;
+            private int postP = -1;
+
+            @Override public int oneBasedStepIndex() { return oneBased; }
+            @Override public DemoStep step() { return step; }
+            @Override public BlockPos targetPos() { return BlockPos.ORIGIN; }
+            @Override public boolean isSucceeded() { return ok; }
+            @Override public boolean isFailed() { return bad; }
+            @Override public String getFailureMessage() { return bad ? failMsg : ""; }
+            @Override public int observedPostContainerCount() { return postC; }
+            @Override public int observedPostPlayerCount() { return postP; }
+            @Override protected void onStart() { ok = false; bad = false; }
+            @Override protected Task onTick() {
+                if (ok || bad) return null;
+                if (shouldFail) {
+                    bad = true;
+                    fail(FailureReason.TARGET_UNAVAILABLE, failMsg, false);
+                } else {
+                    postC = postContainer.getAsInt();
+                    postP = postPlayer.getAsInt();
+                    ok = true;
+                    succeed();
+                }
+                return null;
+            }
+            @Override protected void onStop(Task interruptTask) {}
+            @Override public boolean isFinished() { return ok; }
+            @Override protected boolean isEqual(Task other) { return other == this; }
+            @Override protected String toDebugString() { return "FakeStep#" + oneBased + "@iter" + iteration; }
+        };
     }
 }

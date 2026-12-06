@@ -39,7 +39,7 @@ import java.util.Optional;
  * reading fresh slot order and inventory state via {@link DemoContainerSnapshots} and planning clicks via
  * {@link DemoTransferState} / {@link ContainerTransferPlanner}.
  */
-public final class DemoTransferStepTask extends Task {
+public final class DemoTransferStepTask extends DemoStepTask {
 
     private static final int SCREEN_SYNC_TICKS = 3;
     private static final int CLICK_COOLDOWN_TICKS = 2;
@@ -47,6 +47,7 @@ public final class DemoTransferStepTask extends Task {
     private static final long VISIT_TIMEOUT_MS = 30_000L;
 
     private final int oneBasedStepIndex;
+    private final int iteration;
     private final DemoStep step;
     private final BlockPos targetPos;
     private final Dimension dimension;
@@ -57,6 +58,10 @@ public final class DemoTransferStepTask extends Task {
     private boolean succeeded = false;
     private boolean failed = false;
     private String failureMessage = "";
+    private int observedPostContainerCount = -1;
+    private int observedPostPlayerCount = -1;
+    private boolean missingItemInSourceFailure = false;
+    private int observedFoundInSource = -1;
 
     private int openAttempts = 0;
     private long visitStartedMs = 0L;
@@ -69,7 +74,16 @@ public final class DemoTransferStepTask extends Task {
                                 DemoStep step,
                                 BlockPos targetPos,
                                 Dimension dimension) {
+        this(oneBasedStepIndex, 1, step, targetPos, dimension);
+    }
+
+    public DemoTransferStepTask(int oneBasedStepIndex,
+                                int iteration,
+                                DemoStep step,
+                                BlockPos targetPos,
+                                Dimension dimension) {
         this.oneBasedStepIndex = oneBasedStepIndex;
+        this.iteration = Math.max(1, iteration);
         this.step = Objects.requireNonNull(step, "step");
         if (!step.resolved()) {
             throw new IllegalArgumentException("Cannot replay unresolved step #" + oneBasedStepIndex);
@@ -83,28 +97,54 @@ public final class DemoTransferStepTask extends Task {
         this.maxStackSize = Math.max(1, new ItemStack(this.targetItem).getMaxCount());
     }
 
+    @Override
     public int oneBasedStepIndex() {
         return oneBasedStepIndex;
     }
 
+    @Override
     public DemoStep step() {
         return step;
     }
 
+    @Override
     public BlockPos targetPos() {
         return targetPos;
     }
 
+    @Override
     public boolean isSucceeded() {
         return succeeded;
     }
 
+    @Override
     public boolean isFailed() {
         return failed;
     }
 
+    @Override
     public String getFailureMessage() {
         return failureMessage;
+    }
+
+    @Override
+    public int observedPostContainerCount() {
+        return observedPostContainerCount;
+    }
+
+    @Override
+    public int observedPostPlayerCount() {
+        return observedPostPlayerCount;
+    }
+
+    @Override
+    public boolean isMissingItemInSourceFailure() {
+        return missingItemInSourceFailure;
+    }
+
+    @Override
+    public int observedFoundInSource() {
+        return observedFoundInSource;
     }
 
     @Override
@@ -120,6 +160,10 @@ public final class DemoTransferStepTask extends Task {
         succeeded = false;
         failed = false;
         failureMessage = "";
+        observedPostContainerCount = -1;
+        observedPostPlayerCount = -1;
+        missingItemInSourceFailure = false;
+        observedFoundInSource = -1;
         openAttempts = 0;
         visitStartedMs = System.currentTimeMillis();
         screenObservedOpen = false;
@@ -229,6 +273,8 @@ public final class DemoTransferStepTask extends Task {
 
         switch (decision.status()) {
             case SUCCEEDED -> {
+                observedPostContainerCount = snap.countInContainer(step.itemId());
+                observedPostPlayerCount = snap.countInPlayer(step.itemId());
                 StorageHelper.closeScreen();
                 succeeded = true;
                 setDebugState("Verified " + step.describeShort());
@@ -237,6 +283,11 @@ public final class DemoTransferStepTask extends Task {
                 return null;
             }
             case FAILED -> {
+                if (decision.failureKind() == DemoTransferState.FailureKind.MISSING_ITEM
+                        && step.action() == DemoStep.Action.WITHDRAW) {
+                    missingItemInSourceFailure = true;
+                    observedFoundInSource = snap.countInContainer(step.itemId());
+                }
                 cleanupCursorBeforeClose(mod, handler);
                 StorageHelper.closeScreen();
                 failStep(mod, mapFailureReason(decision.failureKind()), decision.message());
@@ -336,6 +387,7 @@ public final class DemoTransferStepTask extends Task {
     protected boolean isEqual(Task other) {
         if (other instanceof DemoTransferStepTask that) {
             return oneBasedStepIndex == that.oneBasedStepIndex
+                    && iteration == that.iteration
                     && step.equals(that.step)
                     && targetPos.equals(that.targetPos)
                     && dimension == that.dimension;
@@ -345,7 +397,7 @@ public final class DemoTransferStepTask extends Task {
 
     @Override
     protected String toDebugString() {
-        return "DemoStep#" + oneBasedStepIndex + " " + step.describeShort() + " @" + targetPos.toShortString();
+        return "DemoStep#" + oneBasedStepIndex + " (iter " + iteration + ") " + step.describeShort() + " @" + targetPos.toShortString();
     }
 
     private String stepPrefix() {

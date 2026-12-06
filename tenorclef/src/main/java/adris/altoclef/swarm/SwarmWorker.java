@@ -1,5 +1,7 @@
 package adris.altoclef.swarm;
 
+import adris.altoclef.swarm.spawnproof.SpawnProofTask;
+import adris.altoclef.swarm.survey.CorridorBuildTask;
 import adris.altoclef.swarm.survey.SurveyGrid;
 import adris.altoclef.swarm.survey.SurveyTask;
 
@@ -50,6 +52,8 @@ public final class SwarmWorker {
         SwarmMessage reg = SwarmMessage.of("reg", "caps", Capability.encode(caps));
         double[] p = executor.position(); // lets the leader place the first offer by distance, before any heartbeat
         if (p != null) reg.put("x", String.valueOf(p[0])).put("y", String.valueOf(p[1])).put("z", String.valueOf(p[2]));
+        int tc = executor.torchCount();
+        if (tc >= 0) reg.put("torches", tc);
         uplink.send(reg);
         registered = true;
         lastHeartbeat = Long.MIN_VALUE / 2;
@@ -77,8 +81,46 @@ public final class SwarmWorker {
             case "upd" -> {
                 if (current != null && current.equals(m.get("a"))) executor.update(m.fields());
             }
+            case "cfp" -> bidOnCall(m);
             default -> { }
         }
+    }
+
+    /** Evaluates a bounded list of candidate survey regions using only this client's local travel estimate. */
+    private void bidOnCall(SwarmMessage m) {
+        String aid = m.get("aid");
+        if (aid == null) return;
+        if (current != null || !executor.alive()) {
+            uplink.send(SwarmMessage.of("bid", "aid", aid, "busy", "1"));
+            return;
+        }
+        String raw = m.get("c", "");
+        StringBuilder bids = new StringBuilder();
+        if (!raw.isEmpty()) {
+            for (String entry : raw.split(",")) {
+                String[] parts = entry.split(":");
+                if (parts.length < 4) continue;
+                try {
+                    String sv = parts[0];
+                    int rg = Integer.parseInt(parts[1]);
+                    double tx = Double.parseDouble(parts[2]);
+                    double tz = Double.parseDouble(parts[3]);
+                    double cost = executor.estimateTravelCost(tx, tz);
+                    if (bids.length() > 0) bids.append(',');
+                    if (Double.isInfinite(cost) || Double.isNaN(cost)) {
+                        bids.append(sv).append(':').append(rg).append(":inf");
+                    } else {
+                        bids.append(sv).append(':').append(rg).append(':').append(Math.round(cost * 10.0) / 10.0);
+                    }
+                } catch (NumberFormatException ignored) {
+                    // drop malformed candidate entry
+                }
+            }
+        }
+        SwarmMessage reply = SwarmMessage.of("bid", "aid", aid, "b", bids.toString());
+        double[] p = executor.position();
+        if (p != null) reply.put("x", String.valueOf(p[0])).put("z", String.valueOf(p[2]));
+        uplink.send(reply);
     }
 
     private void offered(SwarmMessage m) {
@@ -109,6 +151,48 @@ public final class SwarmWorker {
             executor.start(currentObjective);
             return;
         }
+        if ("corridor".equals(m.get("kind"))) {
+            CorridorBuildTask task = CorridorBuildTask.from(m);
+            if (task == null) {
+                uplink.send(SwarmMessage.of("reject", "a", a, "why", "bad corridor offer"));
+                return;
+            }
+            if (!executor.alive()) {
+                uplink.send(SwarmMessage.of("reject", "a", a, "why", "dead"));
+                return;
+            }
+            current = a;
+            currentSurvey = null;
+            pendingMasks.clear();
+            currentObjective = Objective.corridorBuild(task);
+            lastProgress = -1;
+            uplink.send(SwarmMessage.of("accept", "a", a));
+            executor.start(currentObjective);
+            // Apply any initial verified/unreachable unlock snapshot carried on the offer itself.
+            if (m.get("obs") != null || m.get("unreach") != null) {
+                executor.update(m.fields());
+            }
+            return;
+        }
+        if ("spawnproof".equals(m.get("kind"))) {
+            SpawnProofTask task = SpawnProofTask.from(m);
+            if (task == null) {
+                uplink.send(SwarmMessage.of("reject", "a", a, "why", "bad spawnproof offer"));
+                return;
+            }
+            if (!executor.alive()) {
+                uplink.send(SwarmMessage.of("reject", "a", a, "why", "dead"));
+                return;
+            }
+            current = a;
+            currentSurvey = null;
+            pendingMasks.clear();
+            currentObjective = Objective.spawnProof(task);
+            lastProgress = -1;
+            uplink.send(SwarmMessage.of("accept", "a", a));
+            executor.start(currentObjective);
+            return;
+        }
         String item = m.get("item");
         if (item == null) {
             uplink.send(SwarmMessage.of("reject", "a", a, "why", "bad offer"));
@@ -134,6 +218,8 @@ public final class SwarmWorker {
             if (p != null) hb.put("x", String.valueOf(p[0])).put("y", String.valueOf(p[1])).put("z", String.valueOf(p[2]));
             if (current != null) hb.put("a", current);
             if (!executor.alive()) hb.put("alive", "0");
+            int tc = executor.torchCount();
+            if (tc >= 0) hb.put("torches", tc);
             String risk = executor.risk();
             if (risk != null && !risk.isEmpty()) hb.put("risk", risk);
             uplink.send(hb);

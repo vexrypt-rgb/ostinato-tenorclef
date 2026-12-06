@@ -156,12 +156,14 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile IHeadlessAgent agent;
     private volatile boolean agentAttached;
     private volatile HeadlessSwarmLink swarmLink;
+    private volatile HeadlessFleetController fleetController;
     private volatile Consumer<String> chatReceiveListener;
     private volatile Consumer<net.minecraft.network.protocol.Packet<?>> outboundObserver;
     private volatile boolean stopRequested;
     private volatile float lastHealth = 20.0f;
     private volatile int lastFood = 20;
     private volatile float lastSaturation = 5.0f;
+    private volatile int lastAirSupply = 300;
     // Ostinato: the PLAY codec needs datapack registries that Bootstrap does not create. The
     // built-in access is a placeholder until configuration has delivered the real registry data.
     private volatile RegistryAccess.Frozen registryAccess;
@@ -313,6 +315,99 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (current != null) {
             current.baritone().setSwarm(swarmLink);
         }
+    }
+
+    public void attachFleetController(HeadlessFleetController fleetController) {
+        this.fleetController = fleetController;
+    }
+
+    @Override
+    public void setKeepLight(boolean keepLight) {
+        chunks.setKeepLight(keepLight);
+    }
+
+    @Override
+    public boolean isKeepLight() {
+        return chunks.isKeepLight();
+    }
+
+    @Override
+    public long lightUpdateVersion() {
+        return chunks.lightUpdates();
+    }
+
+    @Override
+    public void publishCityTelemetry(String json) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.setCityTelemetryJson(json);
+        }
+    }
+
+    @Override
+    public void requestFleetScale(int targetCount) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.scaleToAsync(targetCount, 150, null);
+        }
+    }
+
+    @Override
+    public int fleetBotCount() {
+        HeadlessFleetController fc = this.fleetController;
+        return fc != null ? fc.botCount() : 1;
+    }
+
+    @Override
+    public int fleetTargetBotCount() {
+        HeadlessFleetController fc = this.fleetController;
+        return fc != null ? fc.targetBotCount() : 1;
+    }
+
+    @Override
+    public java.util.List<String> fleetBotIds() {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc == null) {
+            return java.util.List.of(username);
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (HeadlessFleetController.ManagedBot mb : fc.listBots()) {
+            if (mb.bot().state() != State.DISCONNECTED) {
+                ids.add(mb.id());
+            }
+        }
+        return ids;
+    }
+
+    @Override
+    public void dispatchFleetCommand(String targetBot, String command) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null && targetBot != null && !targetBot.isBlank() && command != null && !command.isBlank()) {
+            try {
+                fc.dispatchCommand(targetBot, command, "city", null);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void queuePlaceBlock(int x, int y, int z, String blockId) {
+        String suffix = (blockId != null && !blockId.isBlank()) ? (" " + blockId.trim()) : "";
+        pathingLines.add("place " + x + " " + y + " " + z + suffix);
+    }
+
+    @Override
+    public void queueBreakBlock(int x, int y, int z) {
+        HeadlessLiveDriver current = live;
+        if (current != null) {
+            pathingLines.add("goto " + x + " " + y + " " + z);
+        }
+    }
+
+    @Override
+    public boolean isDriverBusy() {
+        HeadlessLiveDriver current = live;
+        return current != null && (current.controlsMovement() || current.baritone().getPathingBehavior().planning());
     }
 
     public HeadlessSwarmLink swarmLink() {
@@ -569,6 +664,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             chunks.loadChunk((ClientboundLevelChunkWithLightPacket) p);
             return;
         }
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundLightUpdatePacket) {
+            chunks.applyLightUpdate((net.minecraft.network.protocol.game.ClientboundLightUpdatePacket) p);
+            return;
+        }
         if (p instanceof ClientboundSectionBlocksUpdatePacket) {
             ((ClientboundSectionBlocksUpdatePacket) p).runUpdates((pos, state) -> {
                 if (!absorbPredictedUpdate(pos, state)) {
@@ -605,17 +704,21 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (p instanceof ClientboundSetChunkCacheCenterPacket) {
             chunkCenterX = ((ClientboundSetChunkCacheCenterPacket) p).getX();
             chunkCenterZ = ((ClientboundSetChunkCacheCenterPacket) p).getZ();
-            int dropped = chunks.retainAround(chunkCenterX, chunkCenterZ, chunkRadius);
+            // Keep +2 chunk retention margin over server viewDistance so local pruning never creates
+            // unloaded black-hole chunks that the server still thinks the client holds.
+            int keepRadius = chunkRadius >= 0 ? chunkRadius + 2 : -1;
+            int dropped = chunks.retainAround(chunkCenterX, chunkCenterZ, keepRadius);
             if (dropped > 0) {
                 event("chunk center " + chunkCenterX + "," + chunkCenterZ
-                        + " radius=" + chunkRadius + " dropped=" + dropped
+                        + " radius=" + keepRadius + " dropped=" + dropped
                         + " remain=" + chunks.chunkCount());
             }
             return;
         }
         if (p instanceof ClientboundSetChunkCacheRadiusPacket) {
             chunkRadius = chunks.effectiveRetentionRadius(((ClientboundSetChunkCacheRadiusPacket) p).getRadius());
-            int dropped = chunks.retainAround(chunkCenterX, chunkCenterZ, chunkRadius);
+            int keepRadius = chunkRadius >= 0 ? chunkRadius + 2 : -1;
+            int dropped = chunks.retainAround(chunkCenterX, chunkCenterZ, keepRadius);
             event("chunk radius " + chunkRadius
                     + (dropped > 0 ? " dropped=" + dropped + " remain=" + chunks.chunkCount() : ""));
             return;
@@ -642,6 +745,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 }
             }
             dimension = newDimension;
+            lastAirSupply = 300;
             respawnClickTick = -1L; // the new LocalPlayer: no death screen
             awaitingRespawn = false;
             spawnKnown = false;
@@ -782,6 +886,16 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             if (sprinting != null && self != null) {
                 self.serverSprinting(sprinting);
             }
+            for (var item : data.packedItems()) {
+                // Entity.DATA_AIR_SUPPLY_ID is index 1 (Integer) in vanilla Minecraft.
+                if (item.id() == 1 && item.value() instanceof Integer air) {
+                    lastAirSupply = air;
+                    HeadlessPlayer body = inventory.player();
+                    if (body != null) {
+                        body.setAirSupply(air);
+                    }
+                }
+            }
         }
         // Ostinato: while a fight is on, packets about this bot's own player (effects, cooldowns, absorption, hurt)
         if (entities.mirror() && HeadlessSelfMirror.handle(inventory.player(), p, playerId)) {
@@ -885,6 +999,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         yRot = yaw;
         xRot = pitch;
         spawnKnown = true;
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.worldDiffs().setFocusIfUnset((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        }
         spawnTeleports++;
         // Do not send our own position in this tick; wait for the accepted pose.
         movementSuppressedUntilTick.set((int) ticks.get());
@@ -1318,6 +1436,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 player.setHealth(lastHealth);
                 player.getFoodData().setFoodLevel(lastFood);
                 player.getFoodData().setSaturation(lastSaturation);
+                player.setAirSupply(lastAirSupply);
                 inventory.bind(player);
                 HeadlessLiveDriver created = new HeadlessLiveDriver(this, player, level);
                 if (swarmLink != null) {
@@ -1377,7 +1496,6 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         baritone.pathing.calc.PiCheap.releaseThreadLocal();
         baritone.pathing.kinematic.BsiWorld.releaseThreadLocal();
         baritone.pathing.RouteReuse.clear();
-        baritone.pathing.movement.Movement.breathing = false;
         baritone.api.utils.RayTraceUtils.fluidHandling = net.minecraft.world.level.ClipContext.Fluid.NONE;
         Thread.interrupted();
     }
@@ -1435,13 +1553,22 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 event("mine " + parsed.text());
                 System.out.println("[HeadlessPathing] mine " + parsed.text() + " " + live.status());
             }
+            case MINE_AT -> {
+                ensureHost();
+                ensureMovement();
+                live.sync(movement);
+                live.mineAt(parsed.x(), parsed.y(), parsed.z());
+                event("mine_at " + parsed.x() + " " + parsed.y() + " " + parsed.z());
+            }
             case PLACE -> {
                 ensureHost();
                 ensureMovement();
                 live.sync(movement);
-                live.place(parsed.x(), parsed.y(), parsed.z());
-                event("place " + parsed.x() + " " + parsed.y() + " " + parsed.z());
-                System.out.println("[HeadlessPlace] place " + parsed.x() + " " + parsed.y() + " " + parsed.z());
+                live.place(parsed.x(), parsed.y(), parsed.z(), parsed.text());
+                event("place " + parsed.x() + " " + parsed.y() + " " + parsed.z()
+                        + (parsed.text().isEmpty() ? "" : " " + parsed.text()));
+                System.out.println("[HeadlessPlace] place " + parsed.x() + " " + parsed.y() + " " + parsed.z()
+                        + (parsed.text().isEmpty() ? "" : " " + parsed.text()));
             }
             case KILL -> {
                 ensureHost();
@@ -1719,6 +1846,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     public float health() {
         HeadlessPlayer body = inventory.player();
         return body != null ? body.getHealth() : lastHealth;
+    }
+
+    int lastAirSupply() {
+        return lastAirSupply;
     }
 
     public int food() {

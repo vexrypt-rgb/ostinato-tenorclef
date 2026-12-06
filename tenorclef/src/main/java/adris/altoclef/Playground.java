@@ -166,11 +166,44 @@ public class Playground {
             case "teach_by_demo_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.TeachByDemoFixture.start(mod, true));
                 break;
+            case "teach_by_demo_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.TeachByDemoV2Fixture.start(mod, false));
+                break;
+            case "teach_by_demo_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.TeachByDemoV2Fixture.start(mod, true));
+                break;
             case "animal_husbandry_fixture":
                 Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryFixture.start(mod, false));
                 break;
             case "animal_husbandry_fixture_exit":
                 Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryFixture.start(mod, true));
+                break;
+            case "animal_husbandry_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryV2Fixture.start(mod, false));
+                break;
+            case "animal_husbandry_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.AnimalHusbandryV2Fixture.start(mod, true));
+                break;
+            case "road_network_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.RoadNetworkV2Fixture.start(mod, false));
+                break;
+            case "road_network_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.RoadNetworkV2Fixture.start(mod, true));
+                break;
+            case "swarm_exploration_v2_fixture":
+                Debug.logMessage(adris.altoclef.benchmark.SwarmExplorationV2Fixture.start(mod, false));
+                break;
+            case "swarm_exploration_v2_fixture_exit":
+                Debug.logMessage(adris.altoclef.benchmark.SwarmExplorationV2Fixture.start(mod, true));
+                break;
+            case "spawnproof_v2_duo_leader":
+                Debug.logMessage(adris.altoclef.benchmark.SpawnProofV2DuoFixture.startLeader(mod, false));
+                break;
+            case "spawnproof_v2_duo_leader_exit":
+                Debug.logMessage(adris.altoclef.benchmark.SpawnProofV2DuoFixture.startLeader(mod, true));
+                break;
+            case "spawnproof_v2_duo_worker":
+                Debug.logMessage(adris.altoclef.benchmark.SpawnProofV2DuoFixture.startWorker(mod));
                 break;
             case "":
                 // None specified

@@ -31,6 +31,14 @@ public final class SurveyScout implements AssignmentExecutor {
         /** How many chunks around the player this client keeps loaded. */
         int viewRadius();
         long nowMs();
+        /**
+         * Estimated local travel cost (blocks) to a target XZ using only chunks this client has observed;
+         * defaults to straight-line distance from {@link #position()}.
+         */
+        default double estimatePathCost(double targetX, double targetZ) {
+            double[] p = position();
+            return p == null ? 0.0 : Math.hypot(targetX - p[0], targetZ - p[2]);
+        }
     }
 
     public static final class Config {
@@ -46,6 +54,7 @@ public final class SurveyScout implements AssignmentExecutor {
     private final Set<Long> seen = new HashSet<>();            // every in-area chunk this client has had loaded
     private final Set<Long> fresh = new LinkedHashSet<>();     // seen but not yet handed to drainObserved
     private final Set<Long> todo = new LinkedHashSet<>();      // region chunks nobody has observed yet
+    private final Set<Long> priorityTodo = new LinkedHashSet<>(); // priority corridor/blueprint frontier chunks
     private final Set<Long> abandoned = new HashSet<>();
     private final Map<Long, Integer> tries = new HashMap<>();
     private final Map<Long, String> whyAbandoned = new HashMap<>();
@@ -70,15 +79,19 @@ public final class SurveyScout implements AssignmentExecutor {
         seen.clear();
         fresh.clear();
         todo.clear();
+        priorityTodo.clear();
         abandoned.clear();
         tries.clear();
         whyAbandoned.clear();
         target = null;
         long m = task.todo();
+        long pm = task.priorityMask() & m;
         while (m != 0) {
             int bit = Long.numberOfTrailingZeros(m);
             m &= m - 1;
-            todo.add(SurveyGrid.pack(grid.chunkX(task.region(), bit), grid.chunkZ(task.region(), bit)));
+            long packed = SurveyGrid.pack(grid.chunkX(task.region(), bit), grid.chunkZ(task.region(), bit));
+            todo.add(packed);
+            if ((pm & (1L << bit)) != 0) priorityTodo.add(packed);
         }
         initialTodo = Math.max(1, todo.size());
         lastProgressMs = port.nowMs();
@@ -98,12 +111,15 @@ public final class SurveyScout implements AssignmentExecutor {
         int before = seen.size();
         scan(p);
         todo.removeAll(seen);
+        priorityTodo.removeAll(seen);
         abandoned.removeAll(seen); // seeing it settles it, whatever was concluded before
         whyAbandoned.keySet().retainAll(abandoned);
         if (seen.size() != before) lastProgressMs = now;
         if (todo.isEmpty()) return finish(abandoned.isEmpty() ? Status.succeeded(left()) : Status.failed(abandonReason(), left()));
 
-        if (target != null && !todo.contains(target)) target = null; // seen on the way, or another scout saw it
+        if (target != null && (!todo.contains(target) || (!priorityTodo.isEmpty() && !priorityTodo.contains(target)))) {
+            target = null; // seen on the way, another scout saw it, or higher-priority corridor frontier arrived
+        }
         if (target != null && !port.moving()) {
             // The walk ended and the chunk is still not seen: unreachable, or it never loads.
             int n = tries.merge(target, 1, Integer::sum);
@@ -112,6 +128,7 @@ public final class SurveyScout implements AssignmentExecutor {
                 abandoned.add(target);
                 whyAbandoned.put(target, close ? "CHUNK_NOT_LOADED" : "NO_PATH");
                 todo.remove(target);
+                priorityTodo.remove(target);
                 lastProgressMs = now; // working through a give-up is not a stall
             }
             target = null;
@@ -174,9 +191,10 @@ public final class SurveyScout implements AssignmentExecutor {
     }
 
     private long nearest(double[] p) {
+        Set<Long> pool = priorityTodo.isEmpty() ? todo : priorityTodo;
         long best = 0;
         double bd = Double.POSITIVE_INFINITY;
-        for (long k : todo) {
+        for (long k : pool) {
             double d = Math.hypot(SurveyGrid.unpackX(k) * 16.0 + 8 - p[0], SurveyGrid.unpackZ(k) * 16.0 + 8 - p[2]);
             if (d < bd || (d == bd && k < best)) {
                 bd = d;
@@ -203,13 +221,28 @@ public final class SurveyScout implements AssignmentExecutor {
 
     @Override
     public void update(Map<String, String> fields) {
+        if (task == null || fields == null) return;
         String hex = fields.get("todo");
-        if (hex == null || task == null) return;
-        try {
-            long keep = Long.parseUnsignedLong(hex, 16);
-            todo.removeIf(k -> (keep & (1L << grid.bitOf(task.region(), SurveyGrid.unpackX(k), SurveyGrid.unpackZ(k)))) == 0);
-        } catch (NumberFormatException ignored) {
-            // a garbled update changes nothing
+        if (hex != null) {
+            try {
+                long keep = Long.parseUnsignedLong(hex, 16);
+                todo.removeIf(k -> (keep & (1L << grid.bitOf(task.region(), SurveyGrid.unpackX(k), SurveyGrid.unpackZ(k)))) == 0);
+                priorityTodo.retainAll(todo);
+            } catch (NumberFormatException ignored) {
+                // a garbled update changes nothing
+            }
+        }
+        String prioHex = fields.get("prio");
+        if (prioHex != null && !prioHex.isEmpty()) {
+            try {
+                long pm = Long.parseUnsignedLong(prioHex, 16);
+                for (long k : todo) {
+                    int bit = grid.bitOf(task.region(), SurveyGrid.unpackX(k), SurveyGrid.unpackZ(k));
+                    if ((pm & (1L << bit)) != 0) priorityTodo.add(k);
+                }
+            } catch (NumberFormatException ignored) {
+                // ignore malformed priority update
+            }
         }
     }
 
@@ -226,6 +259,9 @@ public final class SurveyScout implements AssignmentExecutor {
 
     @Override
     public double[] position() { return port.position(); }
+
+    @Override
+    public double estimateTravelCost(double x, double z) { return port.estimatePathCost(x, z); }
 
     @Override
     public void cancel() {

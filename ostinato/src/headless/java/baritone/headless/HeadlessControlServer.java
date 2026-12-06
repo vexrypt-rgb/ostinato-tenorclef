@@ -121,7 +121,15 @@ public final class HeadlessControlServer implements AutoCloseable {
         }
     }
 
-    private HttpResponse routeHttp(String method, String path, byte[] bodyBytes) {
+    private HttpResponse routeHttp(String method, String rawPath, byte[] bodyBytes) {
+        String path = rawPath == null ? "/" : rawPath;
+        String query = "";
+        int qIdx = path.indexOf('?');
+        if (qIdx >= 0) {
+            query = path.substring(qIdx + 1);
+            path = path.substring(0, qIdx);
+        }
+        Map<String, String> params = parseQueryParams(query);
         String bodyStr = new String(bodyBytes, StandardCharsets.UTF_8).trim();
         try {
             if ("GET".equals(method) && "/health".equals(path)) {
@@ -130,8 +138,34 @@ public final class HeadlessControlServer implements AutoCloseable {
             if ("GET".equals(method) && "/bots".equals(path)) {
                 return jsonResponse(200, "OK", fleet.listBotsJson());
             }
+            if ("POST".equals(method) && "/bots/scale".equals(path)) {
+                JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
+                int target = payload.has("target") && !payload.get("target").isJsonNull()
+                        ? payload.get("target").getAsInt()
+                        : (payload.has("bots") && !payload.get("bots").isJsonNull() ? payload.get("bots").getAsInt() : -1);
+                if (target < 0) {
+                    throw new IllegalArgumentException("target bot count is required");
+                }
+                int stagger = payload.has("staggerMs") && !payload.get("staggerMs").isJsonNull()
+                        ? payload.get("staggerMs").getAsInt() : 150;
+                String prefix = payload.has("prefix") && !payload.get("prefix").isJsonNull()
+                        ? payload.get("prefix").getAsString() : null;
+                return jsonResponse(200, "OK", fleet.scaleTo(target, stagger, prefix));
+            }
             if ("GET".equals(method) && "/center/snapshot".equals(path)) {
                 return jsonResponse(200, "OK", fleet.centerSnapshotJson(port()));
+            }
+            if ("GET".equals(method) && "/center/world/snapshot".equals(path)) {
+                int maxSec = parseIntParam(params, "maxSections", HeadlessWorldDiffTracker.MAX_SECTIONS);
+                return jsonResponse(200, "OK", fleet.worldDiffs().snapshotJson(maxSec));
+            }
+            if ("GET".equals(method) && "/center/world/diffs".equals(path)) {
+                long since = parseLongParam(params, "since", 0L);
+                int limit = parseIntParam(params, "limit", 4096);
+                return jsonResponse(200, "OK", fleet.worldDiffs().diffsJson(since, limit));
+            }
+            if ("GET".equals(method) && "/city/status".equals(path)) {
+                return jsonResponse(200, "OK", fleet.cityStatusJson());
             }
             if ("POST".equals(method) && "/center/request".equals(path)) {
                 CenterRequest centerReq = parseCenterRequest(bodyStr);
@@ -269,6 +303,40 @@ public final class HeadlessControlServer implements AutoCloseable {
             return obj.get("command").getAsString();
         }
         return bodyStr;
+    }
+
+    private static Map<String, String> parseQueryParams(String query) {
+        Map<String, String> map = new HashMap<>();
+        if (query == null || query.isBlank()) {
+            return map;
+        }
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) {
+                map.put(decodeSegment(pair.substring(0, eq)), decodeSegment(pair.substring(eq + 1)));
+            }
+        }
+        return map;
+    }
+
+    private static int parseIntParam(Map<String, String> params, String key, int def) {
+        String raw = params.get(key);
+        if (raw == null || raw.isBlank()) return def;
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private static long parseLongParam(Map<String, String> params, String key, long def) {
+        String raw = params.get(key);
+        if (raw == null || raw.isBlank()) return def;
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return def;
+        }
     }
 
     private void handleWebSocket(Socket socket, BufferedInputStream in, OutputStream out, HttpRequestHeader req)
@@ -415,6 +483,22 @@ public final class HeadlessControlServer implements AutoCloseable {
                     reply.add("data", fleet.dispatchCommand(bot, command));
                 }
                 case "spawn" -> reply.add("data", fleet.botSummaryJson(spawnFromJson(req)));
+                case "scale" -> {
+                    int target = req.has("target") ? req.get("target").getAsInt() : req.get("bots").getAsInt();
+                    int stagger = req.has("staggerMs") ? req.get("staggerMs").getAsInt() : 150;
+                    String prefix = req.has("prefix") && !req.get("prefix").isJsonNull() ? req.get("prefix").getAsString() : null;
+                    reply.add("data", fleet.scaleTo(target, stagger, prefix));
+                }
+                case "world_snapshot" -> {
+                    int maxSec = req.has("maxSections") ? req.get("maxSections").getAsInt() : HeadlessWorldDiffTracker.MAX_SECTIONS;
+                    reply.add("data", fleet.worldDiffs().snapshotJson(maxSec));
+                }
+                case "world_diffs" -> {
+                    long since = req.has("since") ? req.get("since").getAsLong() : 0L;
+                    int limit = req.has("limit") ? req.get("limit").getAsInt() : 4096;
+                    reply.add("data", fleet.worldDiffs().diffsJson(since, limit));
+                }
+                case "city_status" -> reply.add("data", fleet.cityStatusJson());
                 case "stop" -> {
                     String bot = req.get("bot").getAsString();
                     if ("all".equalsIgnoreCase(bot)) {

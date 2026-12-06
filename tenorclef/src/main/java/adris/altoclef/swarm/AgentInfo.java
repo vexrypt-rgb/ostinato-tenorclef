@@ -14,11 +14,16 @@ public final class AgentInfo {
     private float health = 20f;
     private String risk = "";
     private long lastSeenMs;
+    private long readySinceMs;
+    private String reportedAssignment;
+    /** Reported ordinary torch stock, or -1 when unknown. */
+    private int torches = -1;
 
     AgentInfo(String id, Set<Capability> caps, long now) {
         this.id = id;
         this.capabilities.addAll(caps);
         this.lastSeenMs = now;
+        this.readySinceMs = now;
     }
 
     public Set<Capability> capabilities() { return capabilities; }
@@ -31,9 +36,15 @@ public final class AgentInfo {
     public float health() { return health; }
     public String risk() { return risk; }
     public long lastSeenMs() { return lastSeenMs; }
+    public long readySinceMs() { return readySinceMs; }
+    public int torches() { return torches; }
+    String reportedAssignment() { return reportedAssignment; }
 
     void setLifecycle(AgentLifecycle l) { lifecycle = l; }
+    void setReadySince(long now) { readySinceMs = now; }
+    void setReportedAssignment(String id) { reportedAssignment = id; }
     void setAssignment(String id) { assignmentId = id; }
+    void setTorches(int count) { torches = count; }
     void touch(long now) { lastSeenMs = now; }
     void setPosition(double x, double y, double z) { this.x = x; this.y = y; this.z = z; hasPosition = true; }
     void setHealth(float h) { health = h; }

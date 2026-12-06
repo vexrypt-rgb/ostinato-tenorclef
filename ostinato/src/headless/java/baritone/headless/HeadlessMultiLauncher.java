@@ -101,6 +101,7 @@ public final class HeadlessMultiLauncher {
 
         HeadlessFleetController fleet = new HeadlessFleetController(
                 scheduler, registries, eventLoop, agentFactory, host, port, configRoot);
+        fleet.setScalePrefix(prefix);
 
         HeadlessControlServer controlServer = null;
         if (controlPort >= 0) {
@@ -133,9 +134,11 @@ public final class HeadlessMultiLauncher {
 
         if (swarmLeader != null && !swarmLeader.isBlank()) {
             fleet.swarmBus().setLeader(swarmLeader);
+        } else if (swarmAuto && botCount > 0) {
+            fleet.swarmBus().setLeader(accounts.get(0).username());
         }
         if (swarmAuto && botCount > 0) {
-            fleet.bootstrapLocalSwarm(swarmLeader);
+            fleet.bootstrapLocalSwarm(swarmLeader != null && !swarmLeader.isBlank() ? swarmLeader : accounts.get(0).username());
         }
 
         if (enableStdin) {

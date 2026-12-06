@@ -77,6 +77,7 @@ public final class CenterApp {
         }
         SwarmSource source;
         CommandPort port;
+        HeadlessControlSource headlessSourceRef = null;
         Path dir = first(a, "dir") == null ? null : Path.of(first(a, "dir"));
         if (first(a, "fake") != null) {
             DemoSwarm demo = new DemoSwarm(Math.max(1, Integer.parseInt(first(a, "fake"))), System::currentTimeMillis);
@@ -84,11 +85,13 @@ public final class CenterApp {
             port = new FakeCommandPort(demo.swarm().hostName());
         } else if (!headlessEndpoints.isEmpty() && dir == null) {
             HeadlessControlSource hSource = new HeadlessControlSource(headlessEndpoints, System::currentTimeMillis);
+            headlessSourceRef = hSource;
             source = hSource;
             port = new HeadlessControlCommandPort(headlessEndpoints, hSource::endpointForBot, System::currentTimeMillis);
         } else if (!headlessEndpoints.isEmpty()) {
             FeedReader feedReader = new FeedReader(dir, System::currentTimeMillis);
             HeadlessControlSource hSource = new HeadlessControlSource(headlessEndpoints, System::currentTimeMillis);
+            headlessSourceRef = hSource;
             source = new CompositeSwarmSource(List.of(feedReader, hSource), System::currentTimeMillis);
             CommandPort hPort = new HeadlessControlCommandPort(headlessEndpoints, hSource::endpointForBot, System::currentTimeMillis);
             CommandPort cPort = new CenterClient(dir, System::currentTimeMillis);
@@ -101,6 +104,8 @@ public final class CenterApp {
             source = new FeedReader(dir, System::currentTimeMillis);
             port = new CenterClient(dir, System::currentTimeMillis);
         }
+        final HeadlessControlSource liveHeadless = headlessSourceRef;
+        final int liveControlPort = headlessEndpoints.isEmpty() ? 18080 : headlessEndpoints.get(0).port();
         if (source instanceof AutoCloseable closeable) {
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 try {
@@ -128,6 +133,12 @@ public final class CenterApp {
             if (prefs != null) {
                 shell.setPrefsDir(prefs);
             }
+            if (shell.cityView() != null) {
+                shell.cityView().configureShortcutPaths(resolveRepoRoot(), prefs, null, liveControlPort);
+            }
+            if (liveHeadless != null) {
+                shell.setOnScaleFleet(liveHeadless::scaleFleet);
+            }
             JFrame frame = frame(shell, pos);
             Probe probe = new Probe(logger, first(a, "shots") == null ? null : Path.of(first(a, "shots")));
             worker.scheduleWithFixedDelay(() -> {
@@ -135,6 +146,9 @@ public final class CenterApp {
                 CenterShell.Prefs read = CenterShell.readPrefs(prefs);
                 SwingUtilities.invokeLater(() -> {
                     shell.update(view, read);
+                    if (liveHeadless != null) {
+                        shell.updateCity(liveHeadless.cityWorld(), liveHeadless.cityTelemetry(), view);
+                    }
                     probe.after(shell, view);
                 });
                 logger.tiles(view);
@@ -149,6 +163,18 @@ public final class CenterApp {
             }
             logger.line("shown at " + frame.getX() + "," + frame.getY());
         });
+    }
+
+    private static Path resolveRepoRoot() {
+        Path cur = Path.of(".").toAbsolutePath().normalize();
+        for (int i = 0; i < 6 && cur != null; i++) {
+            if (Files.isRegularFile(cur.resolve("scripts").resolve("start-headless-multi.bat"))
+                    || Files.isRegularFile(cur.resolve("scripts").resolve("start-headless-multi.sh"))) {
+                return cur;
+            }
+            cur = cur.getParent();
+        }
+        return Path.of(".").toAbsolutePath().normalize();
     }
 
     /** The frame, shown at {@code pos} (second monitor) without taking focus. */

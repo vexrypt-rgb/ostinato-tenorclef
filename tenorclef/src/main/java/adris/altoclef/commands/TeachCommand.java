@@ -14,13 +14,15 @@ import java.util.List;
 /**
  * Normal player command entry point for teach-by-demonstration routines:
  * <ul>
- *     <li>{@code @teach start [sourceStation] [destStation]} (aliases: {@code record}, {@code watch})</li>
+ *     <li>{@code @teach start [station1] [station2] ...} (aliases: {@code record}, {@code watch})</li>
+ *     <li>{@code @teach example [station1] ...} — record a 2nd example and merge/generalize with current draft</li>
  *     <li>{@code @teach stop} — stop recording and show editable summary (or stop active replay)</li>
  *     <li>{@code @teach summary} — inspect draft/saved summary and last replay outcome</li>
  *     <li>{@code @teach edit <step#> <station|item|count|action> <value>}</li>
- *     <li>{@code @teach edit <step#> <withdraw|deposit> <count> <item> <station>}</li>
- *     <li>{@code @teach confirm <step#> [<withdraw|deposit> <count> <item> <station>]}</li>
+ *     <li>{@code @teach edit <step#> <withdraw|deposit|craft> <count> <item> <station>}</li>
+ *     <li>{@code @teach confirm <step#> [<withdraw|deposit|craft> <count> <item> <station>]}</li>
  *     <li>{@code @teach remove <step#>}</li>
+ *     <li>{@code @teach loop <off|once|max K|until <station> empty [max K]|until target N [item] [at station] [max K]>}</li>
  *     <li>{@code @teach save <routineName>}</li>
  *     <li>{@code @teach load <routineName>}</li>
  *     <li>{@code @teach list}</li>
@@ -36,7 +38,7 @@ public class TeachCommand extends Command {
 
     public TeachCommand() {
         super(List.of("teach", "demo"),
-                "Teach container transfer routines by demonstration: @teach <start|stop|summary|edit|confirm|save|bind|run|list|cancel>");
+                "Teach container & crafting routines by demonstration: @teach <start|example|stop|summary|edit|confirm|loop|save|bind|run|list|cancel>");
     }
 
     @Override
@@ -62,6 +64,7 @@ public class TeachCommand extends Command {
         try {
             String output = switch (parsed.action()) {
                 case START -> svc.startRecording(mod, parsed.hints());
+                case START_EXAMPLE -> svc.startSecondExample(mod, parsed.hints());
                 case STOP -> svc.stopRecordingOrReplay(mod);
                 case CANCEL -> svc.cancel(mod);
                 case SUMMARY -> svc.summary(mod);
@@ -70,6 +73,7 @@ public class TeachCommand extends Command {
                         parsed.count(), parsed.itemId(), parsed.stationName(), false);
                 case CONFIRM -> svc.confirmStep(parsed.stepIndex(), parsed);
                 case REMOVE -> svc.removeStep(parsed.stepIndex());
+                case SET_LOOP -> svc.setLoop(parsed.loopSpec());
                 case SAVE -> svc.saveDraft(parsed.name());
                 case LOAD -> svc.loadRoutine(parsed.name());
                 case LIST -> svc.listRoutines();

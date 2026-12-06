@@ -175,8 +175,13 @@ public abstract class Movement implements IMovement, MovementHelper {
         return currentState.getStatus();
     }
 
-    /** Surfacing for air in the swim pose; shared by movements so it survives path segments. */
-    public static boolean breathing;
+    /** Surfacing for air in the swim pose; per-movement so concurrent headless bots never clobber each other. */
+    protected boolean breathing;
+
+    /** Current execution status (PREPPING, WAITING, RUNNING, etc.). */
+    public MovementStatus currentStatus() {
+        return currentState.getStatus();
+    }
 
     /** Blocks from the eyes up to open air straight above, or -1 if roofed over within 24. */
     private double surfaceAbove(net.minecraft.world.entity.player.Player p) {

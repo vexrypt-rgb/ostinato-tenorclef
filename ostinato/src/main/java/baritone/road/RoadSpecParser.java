@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Pure parser for {@code #road plan|build <from> <to> [options]} arguments.
+ * Pure parser for {@code #road plan|build <wp1> <wp2> [wp3 ...] [options]} arguments.
  * Resolves {@code x,y,z}, {@code here}, or named waypoints via a caller-supplied resolver so unit tests stay free of MC classes.
  */
 public final class RoadSpecParser {
@@ -45,7 +45,8 @@ public final class RoadSpecParser {
      * Parses tokens such as:
      * <pre>
      * hall village protect=12,5:22,18 budget=48 width=2 block=cobblestone margin=24
-     * 0,64,0 50,64,0 protect=20,63,-5:30,70,5 budget=48
+     * hall hilltop village protect=field@10,-4:20,4 budget=120 block=cobblestone stairs=cobblestone_stairs slab=cobblestone_slab
+     * 0,64,0 50,64,0 protect=20,63,-5:30,70,5 budget=48 level=true
      * </pre>
      */
     public static RoadSpec parse(
@@ -54,17 +55,20 @@ public final class RoadSpecParser {
             SelectionResolver selections) {
         if (tokens == null || tokens.size() < 2) {
             throw new IllegalArgumentException(
-                    "Usage: <from> <to> [protect=x1,z1:x2,z2 | protect=x1,y1,z1:x2,y2,z2 | protect=name:r | protect=sel] "
-                            + "[budget=48] [width=2] [headroom=2] [margin=24] [block=cobblestone]");
+                    "Usage: <wp1> <wp2> [wp3 ...] [protect=x1,z1:x2,z2 | protect=x1,y1,z1:x2,y2,z2 | protect=name:r | protect=sel] "
+                            + "[budget=48] [width=2] [headroom=2] [margin=24] [block=cobblestone] [stairs=cobblestone_stairs] [slab=cobblestone_slab] [level=false]");
         }
 
         List<String> positional = new ArrayList<>();
         List<ProtectedZone> protectedZones = new ArrayList<>();
         int width = RoadSpec.DEFAULT_WIDTH;
         int headroom = RoadSpec.DEFAULT_HEADROOM;
-        int budget = RoadSpec.DEFAULT_MAX_PLACED_BLOCKS;
+        Integer explicitBudget = null;
         int margin = RoadSpec.DEFAULT_CORRIDOR_MARGIN;
         String blockId = RoadSpec.DEFAULT_DECK_BLOCK_ID;
+        String stairBlockId = null;
+        String slabBlockId = null;
+        boolean allowSlopes = true;
 
         for (String raw : tokens) {
             if (raw == null || raw.isBlank()) continue;
@@ -73,7 +77,7 @@ public final class RoadSpecParser {
             if (low.startsWith("protect=")) {
                 parseProtected(tok.substring("protect=".length()), endpoints, selections, protectedZones);
             } else if (low.startsWith("budget=") || low.startsWith("maxblocks=")) {
-                budget = parseIntFlag(tok);
+                explicitBudget = parseIntFlag(tok);
             } else if (low.startsWith("width=")) {
                 width = parseIntFlag(tok);
             } else if (low.startsWith("headroom=")) {
@@ -83,25 +87,42 @@ public final class RoadSpecParser {
             } else if (low.startsWith("block=") || low.startsWith("material=")) {
                 int eq = tok.indexOf('=');
                 blockId = tok.substring(eq + 1).trim();
+            } else if (low.startsWith("stairs=") || low.startsWith("stair=")) {
+                int eq = tok.indexOf('=');
+                stairBlockId = tok.substring(eq + 1).trim();
+            } else if (low.startsWith("slab=") || low.startsWith("slabs=")) {
+                int eq = tok.indexOf('=');
+                slabBlockId = tok.substring(eq + 1).trim();
+            } else if (low.startsWith("level=")) {
+                allowSlopes = !parseBoolFlag(tok);
+            } else if (low.startsWith("slopes=") || low.startsWith("graded=")) {
+                allowSlopes = parseBoolFlag(tok);
+            } else if (low.startsWith("supply=") || low.startsWith("chest=")) {
+                // Supply chest is owned by TenorClef (@road); ignore here so shared command strings parse cleanly.
             } else {
                 positional.add(tok);
             }
         }
 
-        if (positional.size() != 2) {
+        if (positional.size() < 2) {
             throw new IllegalArgumentException(
-                    "Expected exactly 2 endpoints (<from> <to>), got " + positional.size() + ": " + positional);
+                    "Expected at least 2 waypoints (<wp1> <wp2> [wp3 ...]), got " + positional.size() + ": " + positional);
         }
 
-        String fromTok = positional.get(0);
-        String toTok = positional.get(1);
-        int[] start = resolveEndpoint(fromTok, endpoints);
-        int[] end = resolveEndpoint(toTok, endpoints);
+        List<RoadSpec.Waypoint> waypoints = new ArrayList<>(positional.size());
+        for (String wpTok : positional) {
+            int[] coords = resolveEndpoint(wpTok, endpoints);
+            waypoints.add(new RoadSpec.Waypoint(wpTok, coords[0], coords[1], coords[2]));
+        }
+
+        int budget = explicitBudget != null
+                ? explicitBudget
+                : (waypoints.size() >= 3 ? RoadSpec.DEFAULT_NETWORK_MAX_PLACED_BLOCKS : RoadSpec.DEFAULT_MAX_PLACED_BLOCKS);
 
         return new RoadSpec(
-                fromTok, start[0], start[1], start[2],
-                toTok, end[0], end[1], end[2],
-                width, headroom, budget, margin, blockId, protectedZones);
+                waypoints,
+                width, headroom, budget, margin,
+                blockId, stairBlockId, slabBlockId, allowSlopes, protectedZones);
     }
 
     public static List<String> tokenize(String raw) {
@@ -138,7 +159,6 @@ public final class RoadSpecParser {
         if (raw.isBlank()) {
             throw new IllegalArgumentException("protect= requires coordinates, 'sel', or waypoint:radius");
         }
-        // Allow multiple semicolon-separated zones in one protect= flag.
         for (String entry : raw.split(";")) {
             String trimmed = entry.trim();
             if (trimmed.isEmpty()) continue;
@@ -180,7 +200,6 @@ public final class RoadSpecParser {
                 out.add(ProtectedZone.columns(zoneName, l2[0], l2[1], r2[0], r2[1]));
                 continue;
             }
-            // Fallback: waypointName:radius
             int radius;
             try {
                 radius = Integer.parseInt(right);
@@ -204,6 +223,18 @@ public final class RoadSpecParser {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid integer flag: " + tok);
         }
+    }
+
+    private static boolean parseBoolFlag(String tok) {
+        int eq = tok.indexOf('=');
+        String val = tok.substring(eq + 1).trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(val) || "1".equals(val) || "yes".equals(val) || "on".equals(val)) {
+            return true;
+        }
+        if ("false".equals(val) || "0".equals(val) || "no".equals(val) || "off".equals(val)) {
+            return false;
+        }
+        throw new IllegalArgumentException("Invalid boolean flag: " + tok);
     }
 
     private static int[] tryParseCoords3(String token) {

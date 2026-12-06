@@ -9,9 +9,14 @@ pre-stocked materials, a baseline the player approves and that survives restarts
 #baseline save wall 4,-60,6:13,-57,6      snapshot the loaded region (or select it with #sel first)
 #baseline accept wall cells=7,-60,6;7,-59,6   "this doorway is intended" (box=x1,y1,z1:x2,y2,z2 also works)
 #baseline exclude wall cells=...          unmanaged: never compared, restored or reported
-#baseline check wall                      matched / needs review / would restore / unknown
-#baseline repair wall box=11,-58,6:12,-57,6   restore only what this selection authorizes
-#baseline policy wall box=...             standing zone: damage inside it is restored without a selection
+#baseline policy wall restore-missing-masonry cap=16 supply=4,-60,2 [interval=5s]
+#baseline policy wall restore-approved-families families=masonry,timber cap=16 supply=4,-60,2
+#baseline policy wall manual-review-only | box=... | clear
+#baseline supply wall 4,-60,2 | clear     designate supply chest for automatic material withdrawal
+#baseline watch wall [on|off]             toggle scheduled background checks for this saved region
+#baseline resume [wall] | status [wall]   clear cap/shortage pause or inspect upkeep status
+#baseline check wall                      matched / needs review / would restore / materials / unknown
+#baseline repair wall [box=...|confirm]   restore authorized damage (withdraws from supply chest if needed)
 #baseline stop | list
 ```
 
@@ -79,6 +84,23 @@ zone, then a third gap with no bricks in the inventory (refused with the exact s
 saves a second baseline from a `#sel` selection, visits the Nether (every command is refused, the world is untouched) and
 returns. Every repair is checked independently on the integrated server's world, including that no scaffolding is left. Results append to `upkeeptest-result.txt`.
 
-## Not in this slice
+## Standing repair policies & supply chest (Wave 2)
 
-Autonomous repair of ambiguous changes, and automatic material replenishment (a shortage is reported, never fetched).
+Per-region standing policies persist in `<swarmCenterDir>/baselines/<name>.baseline`:
+
+* `manual-review-only` (default): every diff requires an explicit selection (or legacy `box=` zone).
+* `restore-missing-masonry`: authorizes missing (air) static masonry cells up to `cap` (default 16); non-air player replacements, non-masonry cells, containers and accepted openings stay `review`.
+* `restore-approved-families`: authorizes missing or wrong-state cells matching configured `families=` (e.g. `masonry`, `timber`, `stairs`, `slab`, or exact block IDs) up to `cap`; different-block replacements and containers stay `review`.
+* Cycle safety cap (`cap=N`): if standing-policy candidates exceed `N`, zero blocks are auto-restored and upkeep pauses for player review until confirmed (`#baseline repair <name> confirm`), accepted, or resumed.
+* Automatic supply (`supply=x,y,z`): `RegionSupplyPlan` computes the exact bill of materials. When player inventory is short, `RegionUpkeepBehavior` acquires a Phase 3 cooperative chest lease (`ChestLeaseTable`), walks to the designated chest, opens it as an ordinary player, verifies live contents before taking any item (zero partial claims on shortfall), withdraws exact missing counts via `ContainerWithdrawPlanner`, closes the chest, releases the lease, re-verifies the diff and inventory, and launches the settle-verified repair session.
+* Background checks are scheduled (`interval=`, default 100 ticks / 5 s) and bounded strictly to saved baselines in the current world and dimension, with bounded retries and immediate cancellation via `#baseline stop`.
+
+## Wave 2 live fixture
+
+`RegionUpkeepV2LiveTest`:
+
+```
+-Dostinato.testHarness=true -Dostinato.upkeeptest=v2 -Dostinato.upkeeptest.world=NAME -Dostinato.upkeeptest.exit=true
+```
+
+Runs through `:fabric:runClient` and verifies all four Wave 2 pass cases independently against the integrated server world and containers (small 6-block masonry patch with empty bot inventory and exact supply withdrawal, container + out-of-policy edits untouched/reviewed, 24-block removal paused by cap 16, and short supply chest reporting exact deficit with zero partial withdrawal). Results append to `upkeeptest-v2-result.txt`.

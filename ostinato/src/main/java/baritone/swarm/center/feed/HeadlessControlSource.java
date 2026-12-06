@@ -36,6 +36,9 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
     private final Alerts.Stuck stuck = new Alerts.Stuck();
     private final Map<HeadlessEndpoint, EndpointState> states = new LinkedHashMap<>();
     private final ConcurrentHashMap<String, HeadlessEndpoint> botOwners = new ConcurrentHashMap<>();
+    private final CityVoxelWorld cityWorld = new CityVoxelWorld();
+    private volatile CityTelemetryFeed cityTelemetry = CityTelemetryFeed.EMPTY;
+    private volatile boolean worldInitialized = false;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private static final class EndpointState {
@@ -66,6 +69,30 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
             return null;
         }
         return botOwners.get(botName.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public CityVoxelWorld cityWorld() {
+        return cityWorld;
+    }
+
+    public CityTelemetryFeed cityTelemetry() {
+        return cityTelemetry;
+    }
+
+    /** Sends an asynchronous live fleet scale request ({@code POST /bots/scale}) to the primary headless endpoint. */
+    public void scaleFleet(int targetBots) {
+        if (endpoints.isEmpty() || closed.get()) {
+            return;
+        }
+        HeadlessEndpoint ep = endpoints.get(0);
+        int clamped = Math.max(1, Math.min(100, targetBots));
+        String body = "{\"target\":" + clamped + ",\"staggerMs\":150}";
+        HttpRequest req = HttpRequest.newBuilder(ep.httpUri("/bots/scale"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        http.sendAsync(req, HttpResponse.BodyHandlers.ofString());
     }
 
     @Override
@@ -140,6 +167,14 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
                     observations.addAll(cf.observations());
                     obsTotal += cf.observationTotal();
                 }
+                Map<String, Object> cityMap = Json.obj(root, "city");
+                if (cityMap != null) {
+                    CityTelemetryFeed parsedCity = CityTelemetryFeed.fromCityObject(cityMap);
+                    cityTelemetry = parsedCity;
+                    if (!closed.get() && parsedCity.worldSeq() > cityWorld.seq()) {
+                        pollWorldDiffs(ep);
+                    }
+                }
             } catch (IllegalArgumentException e) {
                 problems.add(ep.label() + ": " + e.getMessage());
             }
@@ -173,6 +208,37 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
             st.lastError = "interrupted";
         } catch (IOException | RuntimeException e) {
             st.lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        }
+    }
+
+    private void pollWorldDiffs(HeadlessEndpoint ep) {
+        try {
+            if (!worldInitialized) {
+                HttpRequest req = HttpRequest.newBuilder(ep.httpUri("/center/world/snapshot"))
+                        .timeout(Duration.ofMillis(1500))
+                        .GET()
+                        .build();
+                HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200 && resp.body() != null && !resp.body().isBlank()) {
+                    cityWorld.ingestSnapshotJson(resp.body());
+                    worldInitialized = true;
+                }
+                return;
+            }
+            HttpRequest req = HttpRequest.newBuilder(ep.httpUri("/center/world/diffs?since=" + cityWorld.seq()))
+                    .timeout(Duration.ofMillis(1200))
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 200 && resp.body() != null && !resp.body().isBlank()) {
+                boolean needReset = cityWorld.ingestDiffsJson(resp.body());
+                if (needReset) {
+                    worldInitialized = false;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException ignored) {
         }
     }
 

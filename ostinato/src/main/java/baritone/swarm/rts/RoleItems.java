@@ -17,6 +17,10 @@ public final class RoleItems {
     public static final Set<String> MINED = Set.of("cobblestone", "cobbled_deepslate", "stone", "deepslate", "dirt",
             "gravel", "sand", "andesite", "diorite", "granite", "tuff", "calcite", "flint", "coal", "raw_iron",
             "raw_copper", "raw_gold", "diamond", "emerald", "lapis_lazuli", "redstone", "quartz", "amethyst_shard");
+    public static final Set<String> RANCH_OUTPUTS = Set.of("beef", "leather", "mutton", "porkchop", "chicken",
+            "feather", "egg");
+    public static final Set<String> RANCH_SUPPLIES = Set.of("lead", "wheat", "carrot", "potato", "beetroot",
+            "wheat_seeds", "melon_seeds", "pumpkin_seeds", "beetroot_seeds", "torchflower_seeds", "pitcher_pod");
     /** Seeds a farmer keeps back for replanting. */
     public static final int SEED_KEEP = 16;
 
@@ -56,6 +60,11 @@ public final class RoleItems {
             case STORAGE:
             case ARMORER:
                 return !isFood(id) && !id.equals("torch") && !id.equals("crafting_table");
+            case RANCHER:
+                if (RANCH_SUPPLIES.contains(id)) {
+                    return false;
+                }
+                return RANCH_OUTPUTS.contains(id) || id.endsWith("_wool");
             default:
                 return false;
         }

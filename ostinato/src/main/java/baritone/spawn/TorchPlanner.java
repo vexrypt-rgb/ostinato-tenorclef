@@ -95,6 +95,9 @@ public final class TorchPlanner {
             }
         }
         List<Integer> kept = prune(model, chosen, targets);
+        if (kept.size() >= 2 && kept.size() <= 64 && remaining.isEmpty()) {
+            kept = consolidate2to1(model, grid.box, kept, cands, targets);
+        }
         BitSet coveredSet = new BitSet();
         int[] keptArr = kept.stream().mapToInt(Integer::intValue).toArray();
         for (int lit : model.spread(keptArr, keptArr.length)) {
@@ -163,6 +166,144 @@ public final class TorchPlanner {
             }
         }
         return kept;
+    }
+
+    /**
+     * Local 2-for-1 consolidation pass: if two nearby chosen torches have a combined uniquely-covered target set that
+     * a single legal candidate torch can light by itself, replace the pair with that single torch and re-prune.
+     * Strictly reduces torch count while preserving 100% coverage of {@code targets}.
+     */
+    private static List<Integer> consolidate2to1(LightModel model, SpawnBox box, List<Integer> chosen, int[] cands, int[] targets) {
+        if (chosen.size() < 2 || targets.length == 0) {
+            return chosen;
+        }
+        BitSet isTarget = new BitSet();
+        int maxTarget = 0;
+        for (int t : targets) {
+            isTarget.set(t);
+            if (t > maxTarget) {
+                maxTarget = t;
+            }
+        }
+        List<Integer> cur = new ArrayList<>(chosen);
+        int[] one = new int[1];
+        int maxPairSpan = SpawnRules.REACH * 2;
+        boolean improved = true;
+        int passCap = 16;
+        while (improved && cur.size() >= 2 && passCap-- > 0) {
+            improved = false;
+            int m = cur.size();
+            int[][] lit = new int[m][];
+            int[] count = new int[maxTarget + 1];
+            for (int k = 0; k < m; k++) {
+                one[0] = cur.get(k);
+                int[] raw = model.spread(one, 1);
+                int n = 0;
+                for (int c : raw) {
+                    if (isTarget.get(c)) {
+                        n++;
+                    }
+                }
+                int[] only = new int[n];
+                int p = 0;
+                for (int c : raw) {
+                    if (isTarget.get(c)) {
+                        only[p++] = c;
+                        count[c]++;
+                    }
+                }
+                lit[k] = only;
+            }
+            outer:
+            for (int a = 0; a < m; a++) {
+                int ax = box.xAt(cur.get(a)), ay = box.yAt(cur.get(a)), az = box.zAt(cur.get(a));
+                for (int b = a + 1; b < m; b++) {
+                    int bx = box.xAt(cur.get(b)), by = box.yAt(cur.get(b)), bz = box.zAt(cur.get(b));
+                    if (Math.abs(ax - bx) + Math.abs(ay - by) + Math.abs(az - bz) > maxPairSpan) {
+                        continue;
+                    }
+                    // Temporarily remove a and b from count to find the exact cells that become uncovered.
+                    for (int t : lit[a]) count[t]--;
+                    for (int t : lit[b]) count[t]--;
+                    List<Integer> needed = new ArrayList<>();
+                    int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+                    int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+                    for (int t : lit[a]) {
+                        if (count[t] == 0) {
+                            needed.add(t);
+                            count[t] = -1; // avoid duplicate if also in lit[b]
+                            int tx = box.xAt(t), ty = box.yAt(t), tz = box.zAt(t);
+                            if (tx < minX) minX = tx; if (tx > maxX) maxX = tx;
+                            if (ty < minY) minY = ty; if (ty > maxY) maxY = ty;
+                            if (tz < minZ) minZ = tz; if (tz > maxZ) maxZ = tz;
+                        }
+                    }
+                    for (int t : lit[b]) {
+                        if (count[t] == 0) {
+                            needed.add(t);
+                            count[t] = -1;
+                            int tx = box.xAt(t), ty = box.yAt(t), tz = box.zAt(t);
+                            if (tx < minX) minX = tx; if (tx > maxX) maxX = tx;
+                            if (ty < minY) minY = ty; if (ty > maxY) maxY = ty;
+                            if (tz < minZ) minZ = tz; if (tz > maxZ) maxZ = tz;
+                        }
+                    }
+                    // Restore count array cleanly.
+                    for (int t : needed) count[t] = 0;
+                    for (int t : lit[a]) count[t]++;
+                    for (int t : lit[b]) count[t]++;
+
+                    if (needed.isEmpty()) {
+                        cur.remove(b);
+                        cur.remove(a);
+                        cur = prune(model, cur, targets);
+                        improved = true;
+                        break outer;
+                    }
+                    if ((maxX - minX) > maxPairSpan || (maxY - minY) > maxPairSpan || (maxZ - minZ) > maxPairSpan) {
+                        continue;
+                    }
+                    int replacement = -1;
+                    BitSet needSet = new BitSet();
+                    for (int t : needed) needSet.set(t);
+                    int needCount = needed.size();
+                    for (int cand : cands) {
+                        int cx = box.xAt(cand), cy = box.yAt(cand), cz = box.zAt(cand);
+                        // Fast Manhattan bound against extreme corners of needed cells.
+                        if (Math.max(Math.abs(cx - minX), Math.abs(cx - maxX))
+                                + Math.max(Math.abs(cy - minY), Math.abs(cy - maxY))
+                                + Math.max(Math.abs(cz - minZ), Math.abs(cz - maxZ)) > SpawnRules.REACH * 2) {
+                            continue;
+                        }
+                        if (cx < minX - SpawnRules.REACH || cx > maxX + SpawnRules.REACH
+                                || cy < minY - SpawnRules.REACH || cy > maxY + SpawnRules.REACH
+                                || cz < minZ - SpawnRules.REACH || cz > maxZ + SpawnRules.REACH) {
+                            continue;
+                        }
+                        one[0] = cand;
+                        int hit = 0;
+                        for (int c : model.spread(one, 1)) {
+                            if (needSet.get(c)) {
+                                hit++;
+                            }
+                        }
+                        if (hit == needCount) {
+                            replacement = cand;
+                            break;
+                        }
+                    }
+                    if (replacement >= 0) {
+                        cur.remove(b);
+                        cur.remove(a);
+                        cur.add(replacement);
+                        cur = prune(model, cur, targets);
+                        improved = true;
+                        break outer;
+                    }
+                }
+            }
+        }
+        return cur;
     }
 
     /** Test helper: the sorted torch cells as "x,y,z" strings. */
