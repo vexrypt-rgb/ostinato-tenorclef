@@ -259,6 +259,15 @@ public final class PathBench {
     }
 
     public static Result run(Query q, Finder finder) {
+        return run(q, finder, TIMEOUT_MS);
+    }
+
+    /**
+     * Ostinato: {@link #run(Query, Finder)} with the search's wall-clock bound given. A search cut off by its bound
+     * depends on how fast the machine is at that moment; tests that compare two searches node for node pass a bound
+     * the search cannot reach, so the comparison stays deterministic.
+     */
+    public static Result run(Query q, Finder finder, long timeoutMs) {
         SyntheticWorld w = world(q.terrain);
         CalculationContext ctx = context(w);
         com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
@@ -275,7 +284,7 @@ public final class PathBench {
             // costs the game has already memoized.
             ctx.claimSearchCaches();
             AbstractNodeCostSearch f = finder.create(q.start, q.goal, ctx);
-            p = f.calculate0(TIMEOUT_MS, TIMEOUT_MS);
+            p = f.calculate0(timeoutMs, timeoutMs);
         } finally {
             ctx.releaseSearchCaches();
             System.setOut(out);

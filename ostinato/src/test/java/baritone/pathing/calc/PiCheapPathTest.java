@@ -116,6 +116,13 @@ public class PiCheapPathTest {
         assertSame(b, stock.removeLowest());
     }
 
+    /**
+     * Both searches run to completion: BREAK_PLACE/MEDIUM/0 expands 607,396 nodes (about 7-8 s on the 4-core CI host),
+     * so under PathBench's 10 s bound a slower moment cut the second search off and the comparison failed on wall time,
+     * not on a route difference (full suite after the main merge, 2026-12-06; origin/main alone failed the same way).
+     */
+    static final long COMPLETE_SEARCH_MS = 600_000;
+
     @Test
     public void onMatchesOffOnShortAndOneMedium() {
         Baritone.settings().piCheapPathing.value = false;
@@ -123,9 +130,9 @@ public class PiCheapPathTest {
                 .filter(q -> q.length() == PathBench.Length.SHORT
                         || (q.length() == PathBench.Length.MEDIUM && q.n() == 0))
                 .toList();
-        List<PathBench.Result> off = qs.stream().map(q -> PathBench.run(q, PathBench.ASTAR)).toList();
+        List<PathBench.Result> off = qs.stream().map(q -> PathBench.run(q, PathBench.ASTAR, COMPLETE_SEARCH_MS)).toList();
         Baritone.settings().piCheapPathing.value = true;
-        List<PathBench.Result> on = qs.stream().map(q -> PathBench.run(q, PathBench.ASTAR)).toList();
+        List<PathBench.Result> on = qs.stream().map(q -> PathBench.run(q, PathBench.ASTAR, COMPLETE_SEARCH_MS)).toList();
         assertEquals(off.size(), on.size());
         for (int i = 0; i < off.size(); i++) {
             PathBench.Result a = off.get(i);
