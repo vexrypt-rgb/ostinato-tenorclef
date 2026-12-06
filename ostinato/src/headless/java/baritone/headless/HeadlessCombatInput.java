@@ -172,6 +172,9 @@ public final class HeadlessCombatInput implements ICombatInput {
                 useHeld = false;
                 return;
             }
+            // Minecraft.pick, before handleKeybinds: the crosshair of the look this tick sends (the mouse turned between
+            // the ticks, not after this one's keys)
+            hit = raycastHitResult(1.0f);
             if (hotbar >= 0) {
                 player.getInventory().setSelectedSlot(hotbar); // the slot key; the packet follows with the next action or tick
             }

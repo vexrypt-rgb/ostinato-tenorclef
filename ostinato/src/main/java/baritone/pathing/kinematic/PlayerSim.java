@@ -114,6 +114,13 @@ public final class PlayerSim {
 
     public double x, y, z, vx, vy, vz;
     public boolean onGround, sprinting, collidedH, swimming;
+
+    /**
+     * Ostinato: LocalPlayer.canStartSprinting's {@code !isSlowDueToUsingItem()}: while set, the sprint key does not start
+     * a sprint (one already running goes on; shouldStopRunSprinting does not read the item). The caller sets it per
+     * tick from its body; off, the sim is as before.
+     */
+    public boolean sprintStartBlocked;
     /** Entity.minorHorizontalCollision: the wall met last tick was within 8 degrees of where the input pushed. */
     public boolean minorCollision;
     /** Entity.mainSupportingBlockPos (at supX/Y/Z when {@link #supported}) and Entity.onGroundNoBlocks. */
@@ -194,6 +201,11 @@ public final class PlayerSim {
      * 0.2), then sneaking (the sneaking speed attribute's default 0.3).
      */
     public static float[] keyInput(int input, int strafe, boolean using, boolean sneaking) {
+        return keyInput(input, strafe, using ? 0.2f : 1.0f, sneaking);
+    }
+
+    /** As above with the used item's own speed multiplier (UseEffects.speedMultiplier); 1 for no item in use. */
+    public static float[] keyInput(int input, int strafe, float useScale, boolean sneaking) {
         float mx = strafe, mz = input;
         float dist = (float) Math.sqrt(mx * mx + mz * mz);
         if (dist < 1.0E-4f) return new float[]{0.0f, 0.0f};
@@ -201,9 +213,9 @@ public final class PlayerSim {
         mz = mz / dist;
         mx *= 0.98f;
         mz *= 0.98f;
-        if (using) {
-            mx *= 0.2f;
-            mz *= 0.2f;
+        if (useScale != 1.0f) {
+            mx *= useScale;
+            mz *= useScale;
         }
         if (sneaking) {
             mx *= 0.3f;
@@ -252,7 +264,7 @@ public final class PlayerSim {
         }
         if (Math.abs(vy) < 0.003) vy = 0;
         // LocalPlayer.aiStep: the key starts a sprint; losing forward input, or a wall met more than 8 degrees off, stops it
-        sprinting = forward && !(collidedH && !minorCollision) && (sprint || sprinting);
+        sprinting = forward && !(collidedH && !minorCollision) && (sprinting || sprint && !sprintStartBlocked);
         inX = strafeImpulse;
         inZ = forwardImpulse;
         yawRad = yawDeg * ((float) Math.PI / 180);

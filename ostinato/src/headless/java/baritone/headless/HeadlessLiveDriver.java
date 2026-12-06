@@ -1054,9 +1054,9 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     }
 
     /**
-     * Ostinato: one tick of the fight. The crosshair is picked from the look already on the wire, the process decides
-     * (its look, its keys), and the tick's actions go out BEFORE the movement packet against that same sent look, the
-     * order vanilla's handleKeybinds has and the real client bot's ControlInput keeps; the new look is put back after.
+     * Ostinato: one tick of the fight. The process decides (its look, its keys) against the look on the wire; its look
+     * is stepped; then the tick's actions go out BEFORE the movement packet, picked and sent against the stepped look the
+     * packet carries, the order of vanilla's handleKeybinds and sendPosition within one tick.
      */
     private void pvpTick(HeadlessMovement movement) {
         try {
@@ -1086,16 +1086,19 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         }
         HeadlessSelfMirror.tick(player);
         pvp.tick(sentYaw, sentPitch);
-        Rotation desired = new Rotation(player.getYRot(), player.getXRot());
-        boolean restored = false;
-        if (!movement.lookMatchesLastSent(desired.getYaw(), desired.getPitch()) && !Float.isNaN(movement.lastSentYaw())) {
-            look.restoreRawPose(movement.lastSentYaw(), movement.lastSentPitch());
-            restored = true;
-        }
+        // The keys go out against the look this tick's movement packet carries: vanilla turns the mouse between ticks
+        // (Minecraft.runTick: the tick loop, then MouseHandler.handleAccumulatedMovement), so handleKeybinds' pick and
+        // its UseItem rotation and the sendPosition that follows all read one rotation. Acting against the previous
+        // tick's look sent a UseItem whose rotation no movement packet carried (Grim BadPacketsJ, Phase 5 smoke run).
+        float desiredYaw = player.getYRot(), desiredPitch = player.getXRot();
+        player.setYRot(movement.wireYaw(desiredYaw));
+        player.setXRot(Mth.wrapDegrees(desiredPitch));
         Vec3 before = player.getDeltaMovement();
-        pvp.flush();
-        if (restored) {
-            look.restoreRawPose(desired.getYaw(), desired.getPitch());
+        try {
+            pvp.flush();
+        } finally {
+            player.setYRot(desiredYaw);
+            player.setXRot(desiredPitch);
         }
         // Player.attack on a knockback hit scales the attacker's own velocity by (0.6, 1, 0.6) and stops its sprint (the
         // sprint stop is carried below with the pathing flow). The sim owns the velocity, so hand it the new one.

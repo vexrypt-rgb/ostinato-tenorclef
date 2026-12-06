@@ -9,7 +9,11 @@
 package baritone.headless;
 
 import com.mojang.authlib.GameProfile;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.component.UseEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -20,6 +24,76 @@ public final class HeadlessPlayer extends Player {
 
     public HeadlessPlayer(Level level, GameProfile profile) {
         super(level, profile);
+    }
+
+    // ------------------------------------------------------------------ LocalPlayer's item use
+
+    /**
+     * LocalPlayer.startedUsingItem: a client knows it is using an item from the moment it starts, not when the server's
+     * entity flag comes back a round trip later. LivingEntity.isUsingItem reads that flag, so a body without this
+     * override moved at full speed for the first ticks of every bite and shield raise (Grim NoSlow, Phase 5).
+     */
+    private boolean startedUsingItem;
+    private InteractionHand usingItemHand;
+
+    @Override
+    public void startUsingItem(InteractionHand hand) {
+        if (!getItemInHand(hand).isEmpty() && !isUsingItem()) {
+            asClient(() -> super.startUsingItem(hand));
+            startedUsingItem = true;
+            usingItemHand = hand;
+        }
+    }
+
+    @Override
+    public boolean isUsingItem() {
+        return startedUsingItem;
+    }
+
+    @Override
+    public void stopUsingItem() {
+        asClient(super::stopUsingItem);
+        startedUsingItem = false;
+    }
+
+    @Override
+    public InteractionHand getUsedItemHand() {
+        return usingItemHand != null ? usingItemHand : InteractionHand.MAIN_HAND;
+    }
+
+    /** LocalPlayer.onSyncedDataUpdated: the server's use flag starts or stops the local use when they disagree. */
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
+        super.onSyncedDataUpdated(accessor);
+        if (DATA_LIVING_ENTITY_FLAGS.equals(accessor)) {
+            byte flags = entityData.get(DATA_LIVING_ENTITY_FLAGS);
+            boolean serverUsing = (flags & 1) > 0;
+            InteractionHand serverHand = (flags & 2) > 0 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            if (serverUsing && !startedUsingItem) {
+                startUsingItem(serverHand);
+            } else if (!serverUsing && startedUsingItem) {
+                stopUsingItem();
+            }
+        }
+    }
+
+    /** The client's side of LivingEntity's use bookkeeping (its server side sets entity flags on a ServerLevel). */
+    private void asClient(Runnable task) {
+        if (level() instanceof HeadlessLevel headless) {
+            headless.asClient(task);
+        } else {
+            task.run();
+        }
+    }
+
+    /** LocalPlayer.isSlowDueToUsingItem: in use, and the item's use effects do not allow a sprint. */
+    public boolean isSlowDueToUsingItem() {
+        return isUsingItem() && !useItem.getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).canSprint();
+    }
+
+    /** LocalPlayer.itemUseSpeedMultiplier: what modifyInput scales the keys by while an item is in use. */
+    public float itemUseSpeedMultiplier() {
+        return useItem.getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier();
     }
 
     @Override

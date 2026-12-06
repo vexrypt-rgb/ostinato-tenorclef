@@ -386,6 +386,11 @@ public final class HeadlessMovement {
      * angle made that turn a ~360 degree yaw delta on the wire (Grim AimModulo360 while tracking a zombie). Pick the
      * equivalent of the requested yaw nearest the one last sent, and use that one float for the sim and the packet.
      */
+    /** The yaw this tick's movement packet will carry for a requested yaw (see {@link #continuousYaw}). */
+    public float wireYaw(float requested) {
+        return continuousYaw(requested);
+    }
+
     private float continuousYaw(float requested) {
         float wrapped = Mth.wrapDegrees(requested);
         if (Float.isNaN(lastSentYaw)) {
@@ -435,16 +440,26 @@ public final class HeadlessMovement {
         if (body != null) {
             SimAttributes.apply(sim, body);
         }
+        // LocalPlayer.modifyInput scales the keys by the used item's speed multiplier, and canStartSprinting refuses a
+        // new sprint while the item slows (this tick's use state: a use started by this tick's keys counts, as it does
+        // for vanilla, whose handleKeybinds runs before aiStep)
+        boolean using = body != null && body.isUsingItem() && !body.isPassenger();
+        float useScale = using ? body.itemUseSpeedMultiplier() : 1.0f;
+        sim.sprintStartBlocked = body != null && body.isSlowDueToUsingItem() && !body.isPassenger();
         boolean inFluid = sim.inWater() || sim.swimming;
         if (inFluid) {
             sim.tickWater(look, step.pitch, step.forward > 0, step.sprint, step.jump, step.shift);
         } else if (live != null) {
             // Ostinato: retain PlayerSim physics; use its existing sneak/impulse entry point.
-            float[] keys = PlayerSim.keyInput(step.forward, step.strafe, false, crouching);
+            float[] keys = PlayerSim.keyInput(step.forward, step.strafe, useScale, crouching);
             if (analog != null) {
                 double length = Math.max(1.0, Math.hypot(analog[0], analog[1]));
                 float scale = crouching ? 0.294f : 0.98f;
                 keys = new float[]{(float) (analog[0] / length * scale), (float) (analog[1] / length * scale)};
+                if (using) {
+                    keys[0] *= useScale;
+                    keys[1] *= useScale;
+                }
             }
             sim.tickImpulse(look, keys[0], keys[1], step.forward > 0, step.sprint, step.jump, step.shift);
         } else if (courseRunning()) {

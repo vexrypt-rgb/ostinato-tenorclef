@@ -235,7 +235,9 @@ public class HeadlessCombatInputTest {
         r.input.holdUse(true);
         List<Packet<?>> start = r.tick();
         ServerboundUseItemPacket first = of(start, ServerboundUseItemPacket.class).get(0);
-        assertFalse("a client does not know it is eating until the server's data says so", r.me.isUsingItem());
+        // LocalPlayer.startUsingItem sets startedUsingItem at once (this read "a client does not know it is eating until
+        // the server's data says so", which is LivingEntity's flag, not what LocalPlayer.isUsingItem answers)
+        assertTrue("a client knows it is eating from the tick it starts", r.me.isUsingItem());
         serverSetsUsing(r.me, true);
         assertTrue(r.me.isUsingItem());
         r.input.holdUse(false);
@@ -359,5 +361,26 @@ public class HeadlessCombatInputTest {
         public boolean isConnected() {
             return true;
         }
+    }
+
+    /**
+     * LocalPlayer.startedUsingItem: a bite is in use from the tick the client starts it (the movement that tick is
+     * already slowed), not from the server's entity flag a round trip later; the server's "not using" ends it.
+     */
+    @Test
+    public void aUseIsInUseTheTickItStartsAndTheServerEndsIt() {
+        Rig r = new Rig(null);
+        r.me.getInventory().setItem(0, new ItemStack(Items.GOLDEN_APPLE, 4));
+        r.me.getInventory().setSelectedSlot(0);
+        assertFalse(r.me.isUsingItem());
+        List<Packet<?>> out = r.tick(r.input::pressUse);
+        assertEquals(1, of(out, ServerboundUseItemPacket.class).size());
+        assertTrue("in use at once, before any entity data", r.me.isUsingItem());
+        assertTrue("food slows", r.me.isSlowDueToUsingItem());
+        assertEquals(0.2f, r.me.itemUseSpeedMultiplier(), 0f);
+        serverSetsUsing(r.me, false);
+        assertFalse("the server's flag ends it", r.me.isUsingItem());
+        serverSetsUsing(r.me, true);
+        assertTrue("and the server's flag starts one the client missed", r.me.isUsingItem());
     }
 }

@@ -303,6 +303,46 @@ public class HeadlessPvpTest {
         assertEquals(fightPackets(null), fightPackets(vetoPrepare));
     }
 
+    /**
+     * Ostinato Phase 5 (Grim BadPacketsJ): vanilla turns the mouse between ticks (Minecraft.runTick: the tick loop, then
+     * MouseHandler.handleAccumulatedMovement), so the UseItem that handleKeybinds sends and the sendPosition after it carry
+     * one rotation. A low bot eating while it turns to a foe off to its side: every UseItem's rotation is the one the
+     * movement packet of its tick leaves on the wire.
+     */
+    @Test
+    public void aUseItemCarriesTheRotationOfItsTicksMovementPacket() {
+        Fight f = new Fight(2.0);
+        f.me.getInventory().setItem(1, new ItemStack(Items.GOLDEN_APPLE, 6));
+        f.me.setHealth(5f);
+        // the foe stands off to the side, so the bot is still turning when it starts the bite
+        f.bot.entities().handle(new net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket(7,
+                new net.minecraft.world.entity.PositionMoveRotation(new Vec3(6.5, -60.0, 3.0), Vec3.ZERO, 0f, 0f),
+                java.util.Set.of(), true), 1);
+        f.pvp("Foe");
+        f.tick(60);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        float wireYaw = Float.NaN, wirePitch = Float.NaN;
+        net.minecraft.network.protocol.game.ServerboundUseItemPacket pending = null;
+        int uses = 0;
+        for (Packet<?> p : f.transport.sent) {
+            if (p instanceof net.minecraft.network.protocol.game.ServerboundUseItemPacket u) {
+                pending = u;
+                uses++;
+            } else if (p instanceof net.minecraft.network.protocol.game.ServerboundMovePlayerPacket m) {
+                if (m.hasRotation()) {
+                    wireYaw = m.getYRot(0f);
+                    wirePitch = m.getXRot(0f);
+                }
+                if (pending != null) {
+                    assertEquals("UseItem yaw against its tick's movement packet", wireYaw, pending.yRot(), 0f);
+                    assertEquals("UseItem pitch against its tick's movement packet", wirePitch, pending.xRot(), 0f);
+                    pending = null;
+                }
+            }
+        }
+        assertTrue("the bot ate: " + uses, uses > 0);
+    }
+
     /** The dataset: a fight with pvpDataset on is one gzipped JSONL file with its manifest, tick rows and result. */
     @Test
     public void aFightIsWrittenToTheDataset() throws Exception {
