@@ -13,3 +13,7 @@ kits: tune (dataset, shared learner), fights against sword, and evaluation of th
 - Training runs at the lowest CPU priority (`"python": ".../python-nice"`, a copy is here): in run 8 each train cell took
   all 4 cores for a few minutes and the server tick P95 went over 40 ms (52.7 and 41.5 ms). From run 9's first part
   (where a loop reniced the trainer) no train cell has raised a health alert.
+
+Results: `../academy/train-1v1-9/README.md`. In short, crystal mirrors end at every difficulty (faster on Hard), but
+sword against crystal on Normal and Hard is a one-shot from the first respawn anchor (iron armour, no Blast Protection),
+so those fight cells measure nothing; leave them out of later Normal and Hard blocks.
