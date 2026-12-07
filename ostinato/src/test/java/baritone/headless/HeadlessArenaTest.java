@@ -37,6 +37,8 @@ public class HeadlessArenaTest {
         public boolean ready() { return ready; }
         public int deaths() { return deaths; }
         public void command(String line) { lines.add(line); }
+        Object model;
+        public void model(Object m) { model = m; }
         String last() { return lines.isEmpty() ? null : lines.get(lines.size() - 1); }
     }
 
@@ -199,11 +201,14 @@ public class HeadlessArenaTest {
                 1500, 120_000, HeadlessArena.Config.defaultKit(), null, 0, 16);
         HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
         a.step(0);
-        assertEquals(List.of("forceload add 984 984 1016 1016"), admin.ran);
+        assertEquals(List.of("forceload add 983 983 1017 1017"), admin.ran);
         assertEquals("no match until the walls stand", 0, a.statusJson().get("started").getAsInt());
         a.step(250);
-        assertTrue(admin.ran.contains("fill 984 -60 984 1016 -57 984 barrier"));
-        assertTrue(admin.ran.contains("fill 1016 -60 984 1016 -57 1016 barrier"));
+        // 64 high: over any wind-charge hop; two thick, inner face 16 out: a pearl into it cannot be walked out the far side
+        assertTrue(admin.ran.contains("fill 983 -60 983 1017 3 984 barrier"));
+        assertTrue(admin.ran.contains("fill 983 -60 1016 1017 3 1017 barrier"));
+        assertTrue(admin.ran.contains("fill 983 -60 983 984 3 1017 barrier"));
+        assertTrue(admin.ran.contains("fill 1016 -60 983 1017 3 1017 barrier"));
         assertEquals(1, a.statusJson().get("started").getAsInt());
         int before = admin.ran.size();
         s.get(0).deaths++;
@@ -211,7 +216,7 @@ public class HeadlessArenaTest {
         a.step(2000);
         assertTrue("built once", admin.ran.subList(before, admin.ran.size()).stream().noneMatch(x -> x.startsWith("fill")));
         a.stop(true, 2250);
-        assertEquals("the force-loads go when the arena stops", List.of("forceload remove 984 984 1016 1016"), a.releaseCommands());
+        assertEquals("the force-loads go when the arena stops", List.of("forceload remove 983 983 1017 1017"), a.releaseCommands());
         assertTrue(a.releaseCommands().isEmpty());
     }
 
@@ -244,5 +249,160 @@ public class HeadlessArenaTest {
         assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("2v3"));
         assertEquals(4, HeadlessArena.Format.parse("ffa4").teams());
         assertEquals(8, HeadlessArena.Format.parse("4v4").players());
+    }
+
+    /** Ostinato: K teams of S, written either way, and uneven sides only by name. */
+    @Test
+    public void formatsCoverTeamCountsTeamSizesAndUnevenSides() {
+        HeadlessArena.Format three = HeadlessArena.Format.parse("2v2v2");
+        assertEquals("2v2v2", three.name());
+        assertEquals(3, three.teams());
+        assertEquals(6, three.players());
+        assertTrue(three.teamPlay());
+        assertFalse(three.duel());
+        assertEquals("3x4 is three teams of four", "4v4v4", HeadlessArena.Format.parse("3x4").name());
+        assertEquals(12, HeadlessArena.Format.parse("3x4").players());
+        assertEquals("5x1 is a free-for-all of five", "ffa5", HeadlessArena.Format.parse("5x1").name());
+        assertEquals("1v1", HeadlessArena.Format.parse("2x1").name());
+        assertTrue(HeadlessArena.Format.parse("1v1").duel());
+        HeadlessArena.Format odds = HeadlessArena.Format.parse("uneven:1v2");
+        assertEquals("uneven:1v2", odds.name());
+        assertEquals(List.of(1, 2), odds.sides());
+        assertFalse(odds.even());
+        assertEquals("an even uneven: is just even", "2v2", HeadlessArena.Format.parse("uneven:2v2").name());
+        assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("1v2"));
+        assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("9v9"));
+        assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("5x8"));
+        assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("1"));
+        assertThrows(IllegalArgumentException.class, () -> HeadlessArena.Format.parse("axb"));
+        // the sides stand far enough apart however many there are: 3 blocks between neighbouring sides' nearest fighters
+        for (String f : List.of("1v1", "2v2", "4v4", "2v2v2", "4x4", "8x2", "ffa16")) {
+            HeadlessArena.Format x = HeadlessArena.Format.parse(f);
+            double r = x.spawnRadius(3.0), chord = 2 * r * Math.sin(Math.PI / x.teams());
+            assertTrue(f + " gap " + chord, chord - (x.size() - 1) * 1.5 >= 3 - 1e-9);
+        }
+        assertEquals("the duel keeps its 3-block radius", 3.0, HeadlessArena.Format.parse("1v1").spawnRadius(3.0), 0);
+    }
+
+    /** Ostinato: three teams of two: a team each, all fight everyone, and the last team standing wins. */
+    @Test
+    public void threeTeamsFightUntilOneTeamIsLeft() throws Exception {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(6);
+        Path results = tmp.getRoot().toPath().resolve("r.jsonl");
+        HeadlessArena a = arena("2v2v2", 1, 120_000, results, admin, s);
+        a.step(0);
+        assertTrue(admin.ran.contains("team join a1t0 B1"));
+        assertTrue(admin.ran.contains("team join a1t1 B3"));
+        assertTrue(admin.ran.contains("team join a1t2 B6"));
+        a.step(1500);
+        for (FakeSeat x : s) assertEquals("pvp", x.last());
+        s.get(0).deaths++;
+        s.get(1).deaths++; // team 0 out
+        a.step(1750);
+        assertEquals("two teams still stand", 0, a.statusJson().get("finished").getAsInt());
+        s.get(4).deaths++;
+        s.get(5).deaths++; // team 2 out
+        a.step(2000);
+        JsonObject r = JsonParser.parseString(Files.readAllLines(results).get(0)).getAsJsonObject();
+        assertEquals("2v2v2", r.get("format").getAsString());
+        assertEquals(1, r.get("winner").getAsInt());
+        assertEquals(3, r.getAsJsonArray("sides").size());
+        assertEquals(1, a.statusJson().getAsJsonObject("record").getAsJsonObject("B4").get("wins").getAsInt());
+        assertTrue(admin.ran.contains("team remove a1t2"));
+    }
+
+    /** Ostinato: one against two: the lone fighter gets a team too, and the sides are cut by their own sizes. */
+    @Test
+    public void unevenSidesAreSeatedBySize() {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(3);
+        HeadlessArena a = arena("uneven:1v2", 1, 120_000, null, admin, s);
+        a.step(0);
+        assertTrue(admin.ran.contains("team join a1t0 B1"));
+        assertTrue(admin.ran.contains("team join a1t1 B2"));
+        assertTrue(admin.ran.contains("team join a1t1 B3"));
+        a.step(1500);
+        assertEquals("not a duel: everyone fights everyone", "pvp", s.get(0).last());
+    }
+
+    /** Ostinato: a matchup: each side its own kit, rotating one side per match, named in the results. */
+    @Test
+    public void sideKitsRotateAndAreNamedInTheResults() throws Exception {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(2);
+        Path results = tmp.getRoot().toPath().resolve("r.jsonl");
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 1, 1000, -60, 1000, 128, 3.0,
+                1500, 120_000, List.of(), results, 0, 0, List.of(
+                new HeadlessArena.SideKit("axe", List.of("give {p} diamond_axe")),
+                new HeadlessArena.SideKit("sword", List.of("give {p} diamond_sword"))));
+        HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+        a.step(0);
+        assertTrue("match 1: side 0 gets kit (0+1)%2", admin.ran.contains("give B1 diamond_sword"));
+        assertTrue(admin.ran.contains("give B2 diamond_axe"));
+        a.step(1500);
+        s.get(1).deaths++;
+        a.step(1750); // match 2 starts: B1 and B2 again
+        assertTrue(admin.ran.contains("give B1 diamond_axe"));
+        JsonObject r = JsonParser.parseString(Files.readAllLines(results).get(0)).getAsJsonObject();
+        assertEquals("sword", r.getAsJsonArray("kits").get(0).getAsString());
+        assertEquals("axe", r.getAsJsonArray("kits").get(1).getAsString());
+        assertEquals(0, r.get("winner").getAsInt());
+    }
+
+    /** Ostinato: model evaluation in team play: the whole of one side gets the model, the rest none; fair share 1/3. */
+    @Test
+    public void modelEvalGivesOneWholeSideTheModelAndJudgesItAgainstItsFairShare() throws Exception {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(6);
+        Path results = tmp.getRoot().toPath().resolve("r.jsonl");
+        HeadlessArena a = arena("2v2v2", 1, 120_000, results, admin, s);
+        Object model = new Object();
+        a.setEvalModel(model);
+        a.step(0);
+        a.step(1500);
+        int withModel = -1;
+        for (int t = 0; t < 3; t++) {
+            boolean b0 = s.get(2 * t).model == model, b1 = s.get(2 * t + 1).model == model;
+            assertEquals("a side is all model or all heuristic", b0, b1);
+            if (b0) {
+                assertEquals("only one side", -1, withModel);
+                withModel = t;
+            }
+        }
+        assertTrue(withModel >= 0);
+        // the model side wins: the other two sides die
+        for (int t = 0; t < 3; t++) if (t != withModel) { s.get(2 * t).deaths++; s.get(2 * t + 1).deaths++; }
+        a.step(1750);
+        JsonObject e = a.statusJson().getAsJsonObject("modelEval");
+        assertEquals(1, e.get("modelWins").getAsInt());
+        assertEquals(1.0 / 3, e.get("fairShare").getAsDouble(), 1e-9);
+        assertEquals(3.0, e.get("lift").getAsDouble(), 1e-9);
+        assertFalse("no head-to-head test for three sides", e.has("llr"));
+        assertEquals(withModel, JsonParser.parseString(Files.readAllLines(results).get(0)).getAsJsonObject().get("modelSide").getAsInt());
+        for (FakeSeat x : s) assertEquals("the model is taken back when the match ends", null, x.model);
+    }
+
+    /** Ostinato: the sides of a big format must fit inside the walls. */
+    @Test
+    public void aFormatTooWideForTheWallsIsRefused() {
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("8x4"), 1, 0, -60, 0, 128, 3.0,
+                1500, 120_000, HeadlessArena.Config.defaultKit(), null, 0, 8);
+        assertThrows(IllegalArgumentException.class, () -> new HeadlessArena(c, new FakeAdmin(), List::of));
+    }
+
+    /** Ostinato: the kit check's reading of server replies, on Paper 26.3's own words (academy live run, negative control). */
+    @Test
+    public void adminRepliesThatMeanAFailedCommandAreErrors() {
+        for (String bad : List.of("Unknown item 'minecraft:elytra_sword'\n...ar.8 with elytra_sword<--[HERE]",
+                "minecraft:ender_pearl can only stack up to 16",
+                "Can't find element 'minecraft:hotbar.9' in registry 'minecraft:slot_source'",
+                "No entity was found")) {
+            assertTrue(bad, HeadlessArena.adminError(bad));
+        }
+        for (String ok : List.of("Replaced 1 slot(s) on G1 with [Splash Potion of Healing]", "Teleported G1 to 1000.5, -60.0, 997.5",
+                "Added 1 entity to team a1t0", "Successfully filled 124 block(s)", "No blocks were filled", "ok")) {
+            assertFalse(ok, HeadlessArena.adminError(ok));
+        }
     }
 }

@@ -72,7 +72,15 @@ public class HeadlessPvpTest {
         final UUID foeUuid = UUID.randomUUID();
 
         Fight(double foeZ) {
-            bot = new HeadlessBot(transport, "127.0.0.1", 25570, "Me", UUID.randomUUID(), access);
+            this(foeZ, null);
+        }
+
+        /** {@code settings}: this bot's own settings, as every fleet bot has (null: the shared ones, as before). */
+        Fight(double foeZ, baritone.api.Settings settings) {
+            bot = settings == null ? new HeadlessBot(transport, "127.0.0.1", 25570, "Me", UUID.randomUUID(), access)
+                    : new HeadlessBot(transport, "127.0.0.1", 25570, "Me", UUID.randomUUID(), access,
+                    new baritone.api.context.BotContext("Me", java.nio.file.Path.of("headless-bots", "Me"), true, settings,
+                            new baritone.altoclef.AltoClefSettings()));
             HeadlessChunkStore store = bot.chunks();
             store.setDimension(-64, 384);
             for (int cx = -3; cx <= 3; cx++) {
@@ -147,6 +155,25 @@ public class HeadlessPvpTest {
         assertNotNull("a look went out after the teleport", first);
         assertTrue("the first look after the teleport is within one mouse step of 120: " + first,
                 Math.abs(net.minecraft.util.Mth.wrapDegrees(first - 120f)) <= 32.0001f);
+    }
+
+    /**
+     * A fighter with no sword, axe, spear or mace (fists, a bow, a thrown trident) still fights with what it holds. The
+     * academy's curriculum-1 saw bare, bow, crossbow and trident 1v1s time out 0 of 4: every tick decided "swap" to a
+     * weapon slot that did not exist, and the bots stood 6 blocks apart for 90 s.
+     */
+    @Test
+    public void aFighterWithNoMeleeWeaponStillFights() {
+        for (net.minecraft.world.item.Item held : new net.minecraft.world.item.Item[]{Items.AIR, Items.BOW}) {
+            Fight f = new Fight(2.2);
+            f.me.getInventory().setItem(0, new ItemStack(held));
+            f.pvp("Foe");
+            f.tick(100);
+            assertNull(f.driver.pvpError(), f.driver.pvpError());
+            int hits = 0;
+            for (Packet<?> p : f.transport.sent) if (p instanceof ServerboundAttackPacket a && a.entityId() == 7) hits++;
+            assertTrue("holding " + held + ": it hit the foe (" + hits + " attacks)", hits > 0);
+        }
     }
 
     /**
@@ -412,6 +439,56 @@ public class HeadlessPvpTest {
             try (var s = java.nio.file.Files.walk(dir)) {
                 assertEquals(1, s.filter(p -> p.toString().endsWith(".manifest.json")).count());
             }
+        } finally {
+            if (before == null) System.clearProperty("ostinato.pvp.logdir");
+            else System.setProperty("ostinato.pvp.logdir", before);
+        }
+    }
+
+    /**
+     * Ostinato: the academy's dataset tag is per bot: two bots fight at once, one tagged with an academy cell and one not;
+     * the tagged fight is written under its tag with the tag in its manifest, the other exactly as before.
+     */
+    @Test
+    public void theDatasetTagIsPerBotAndPutsTaggedFightsUnderTheirCell() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("pvpdata");
+        String before = System.getProperty("ostinato.pvp.logdir");
+        System.setProperty("ostinato.pvp.logdir", dir.toString());
+        try {
+            // each bot with its own settings, as in the fleet (HeadlessFleetController.spawnBot)
+            Fight tagged = new Fight(2.2, new baritone.api.Settings()), plain = new Fight(2.2, new baritone.api.Settings());
+            tagged.bot.botContext().settings().pvpDataset.value = true;
+            tagged.bot.botContext().settings().pvpDatasetTag.value = "run1/c000-dataset-1v1-sword";
+            plain.bot.botContext().settings().pvpDataset.value = true;
+            assertEquals("the other bot's tag is untouched", "", plain.bot.botContext().settings().pvpDatasetTag.value);
+            tagged.pvp("Foe");
+            plain.pvp("Foe");
+            for (int i = 0; i < 40; i++) {
+                tagged.tick(1);
+                plain.tick(1);
+            }
+            BotContextScope.runWith(tagged.bot.botContext(), () -> tagged.driver.pvp("@stop"));
+            BotContextScope.runWith(plain.bot.botContext(), () -> plain.driver.pvp("@stop"));
+            List<java.nio.file.Path> files;
+            try (var s = java.nio.file.Files.walk(dir)) {
+                files = s.filter(p -> p.toString().endsWith(".jsonl.gz")).sorted().toList();
+            }
+            assertEquals(files.toString(), 2, files.size());
+            java.nio.file.Path cell = null, untagged = null;
+            for (java.nio.file.Path f : files) {
+                if (f.getParent().endsWith(java.nio.file.Path.of("dataset", "run1", "c000-dataset-1v1-sword"))) cell = f;
+                else if (f.getParent().getFileName().toString().equals("dataset")) untagged = f;
+            }
+            assertNotNull(files.toString(), cell);
+            assertNotNull(files.toString(), untagged);
+            try (var r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(cell))))) {
+                assertTrue(r.readLine().contains("\"tag\":\"run1/c000-dataset-1v1-sword\""));
+            }
+            try (var r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(untagged))))) {
+                assertFalse("an untagged manifest is as before", r.readLine().contains("\"tag\""));
+            }
+            java.nio.file.Path side = cell.resolveSibling(cell.getFileName().toString().replace(".jsonl.gz", ".manifest.json"));
+            assertTrue("the side manifest is beside its fight", java.nio.file.Files.isRegularFile(side));
         } finally {
             if (before == null) System.clearProperty("ostinato.pvp.logdir");
             else System.setProperty("ostinato.pvp.logdir", before);

@@ -67,6 +67,7 @@ final class CombatExplosives {
         crystalTgHp = tgHp;
         if (crystalIdle > 40 && crystalIdle < 100) {
             crystalFight = true;
+            mark("@idle");
             return false;
         }
         if (crystalIdle >= 100) crystalIdle = 30;
@@ -76,20 +77,61 @@ final class CombatExplosives {
     private int crystalIdle;
     private float crystalTgHp;
 
+    /**
+     * Which branch the crystal and anchor play took this tick, for the fight log's decision column only (not the
+     * dataset): "crystal" was half the ticks of the crystal mirrors and the logs could not say what it was doing.
+     */
+    private String note = "";
+
+    /** Adds to the note; a tick whose note nobody read (no fight log row) starts it over rather than let it grow. */
+    private void mark(String s) {
+        note = note.length() > 40 ? s : note + s;
+    }
+
+    /** This tick's branch note, cleared as it is read. */
+    String note() {
+        String n = note;
+        note = "";
+        return n;
+    }
+
+    /**
+     * Room to work: a crystal goes on a block beside the target, and with the two of us inside 1.8 of each other that
+     * block is under one of us or behind its body (ranked-kits-2: under 1 block on 25% of the crystal ticks). Step back,
+     * facing what we are setting up; true if a key went down, else the process steers as it always does.
+     */
+    boolean space(Player me, LivingEntity target) {
+        if (horizontalBoxDist(me, target) >= 1.8 || !me.onGround()) return false;
+        mark("@back");
+        hands.key(Input.MOVE_BACK);
+        return true;
+    }
+
     private boolean crystalWork(Player me) {
         crystalFight = inv.slotOf(me, Items.END_CRYSTAL) >= 0 || inv.slotOf(me, Items.RESPAWN_ANCHOR) >= 0 || !ctx.world().getEntitiesOfClass(EndCrystal.class, me.getBoundingBox().inflate(8)).isEmpty();
-        if (anchor(me)) return true;
+        // An anchor already down is one click from going off (or one to charge, or one to get clear of); after that the
+        // crystals, two clicks a blast once the obsidian is down; a new anchor (three clicks, used up) only when no
+        // crystal play is open. ranked-kits-2's crystal fights held an anchor on 60% of their crystal ticks.
+        if (anchorUse(me)) return true;
+        if (crystals(me)) return true;
+        return anchorBuild(me);
+    }
+
+    private boolean crystals(Player me) {
         if (inv.slotOf(me, Items.END_CRYSTAL) < 0 || me.distanceTo(target) > 7) return false;
         float myHp = me.getHealth() + me.getAbsorptionAmount();
         EndCrystal hitIt = null;
         float best = 0;
+        Vec3 hitAt = null;
         for (EndCrystal c : ctx.world().getEntitiesOfClass(EndCrystal.class, me.getBoundingBox().inflate(6))) {
             if (exactReach(me, c) > REACH) continue;
             float score = worth(me, c.position(), myHp);
-            if (score > best) {
-                best = score;
-                hitIt = c;
-            }
+            if (score <= best) continue;
+            Vec3 at = breakPoint(ctx.world(), me, c);
+            if (at == null) continue; // a body or a block covers it: the click would land on that, not on the crystal
+            best = score;
+            hitIt = c;
+            hitAt = at;
         }
         if (hitIt == null && inv.slotOf(me, Items.OBSIDIAN) >= 0) {
             // a crystal that would hurt us and that we won't pop: wall it off at leg height
@@ -99,11 +141,19 @@ final class CombatExplosives {
                 float d = blast(me, c.position(), 12);
                 if (d >= worst) { worst = d; danger = c; }
             }
-            if (danger != null && shield(me, danger.blockPosition())) return true;
+            if (danger != null && shield(me, danger.blockPosition())) {
+                mark("@wallC");
+                return true;
+            }
         }
         if (hitIt != null) {
-            hands.look(hitIt.position());
-            if (aimer.aimedAt(me, hitIt.getBoundingBox().getCenter(), 6f)) hands.hit(me, hitIt);
+            // The look and the aim check take the same point. The look went to the crystal's foot and the check to its
+            // box centre, a block higher: 15-20 degrees apart two or three blocks off, so the 6 degree check never
+            // passed and the crystal was never hit (crystal-break before: 11964 of 21610 ticks "hit~", no swing).
+            hands.look(hitAt);
+            boolean aimed = aimer.aimedAt(me, hitAt, 6f);
+            mark(aimed ? "@hit" : "@hit~");
+            if (aimed) hands.hit(me, hitIt);
             return true;
         }
         Level w = ctx.world();
@@ -115,13 +165,17 @@ final class CombatExplosives {
             if (!w.isEmptyBlock(p.above()) || !w.getEntities(null, new AABB(p.above())).isEmpty()) continue;
             Vec3 at = Vec3.atBottomCenterOf(p.above());
             if (me.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 4.5 || me.getEyePosition().distanceTo(at.add(0, 1, 0)) > REACH + 0.8) continue;
+            if (clickPoint(me, p) == null) continue; // the foe's body or a block is in front of its top face: the click never lands
             float score = worth(me, at, myHp);
             if (score > best) {
                 best = score;
                 base = p.immutable();
             }
         }
-        if (base != null) return place(me, Items.END_CRYSTAL, base);
+        if (base != null) {
+            mark("@put");
+            return place(me, Items.END_CRYSTAL, base);
+        }
         if (inv.slotOf(me, Items.OBSIDIAN) < 0) return false;
         BlockPos floor = null;
         best = 0;
@@ -129,6 +183,7 @@ final class CombatExplosives {
             for (BlockPos p : new BlockPos[]{t.relative(d), t.relative(d).below()}) {
                 if (!w.getBlockState(p).canBeReplaced() || w.getBlockState(p.below()).canBeReplaced()) continue;
                 if (!w.getEntities(null, new AABB(p)).isEmpty() || me.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 4.5) continue;
+                if (clickPoint(me, p.below()) == null) continue;
                 float score = worth(me, Vec3.atBottomCenterOf(p.above()), myHp);
                 if (score > best) {
                     best = score;
@@ -136,14 +191,17 @@ final class CombatExplosives {
                 }
             }
         }
-        return floor != null && place(me, Items.OBSIDIAN, floor);
+        if (floor == null) return false;
+        mark("@obs");
+        return place(me, Items.OBSIDIAN, floor);
     }
 
     /**
-     * Anchor PvP (overworld): blow a charged anchor that hurts the target, else charge an anchor near it with
-     * glowstone, else put an anchor down beside its feet.
+     * Anchor PvP (overworld), with anchors already down: blow a charged one that hurts the target, else charge one near
+     * it with glowstone, else wall off or step back from a charged one that would hurt us. Only anchors whose top face the
+     * crosshair reaches are clicked. {@link #anchorBuild} puts new ones down.
      */
-    private boolean anchor(Player me) {
+    private boolean anchorUse(Player me) {
         if (inv.slotOf(me, Items.RESPAWN_ANCHOR) < 0 && inv.slotOf(me, Items.GLOWSTONE) < 0 || me.distanceTo(target) > 7) return false;
         Level w = ctx.world();
         float myHp = me.getHealth() + me.getAbsorptionAmount();
@@ -152,12 +210,13 @@ final class CombatExplosives {
         for (BlockPos p : BlockPos.betweenClosed(t.offset(-3, -1, -3), t.offset(3, 2, 3))) {
             if (!w.getBlockState(p).is(Blocks.RESPAWN_ANCHOR) || me.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 4.5) continue;
             Vec3 at = Vec3.atCenterOf(p);
+            boolean reachable = clickPoint(me, p) != null;
             float score = worth(me, at, myHp, 10), dmg = blast(target, at, 10);
             boolean charged = w.getBlockState(p).getValue(RespawnAnchorBlock.CHARGE) > 0;
-            if (!charged && score > 0) {
+            if (!charged && score > 0 && reachable) {
                 // charging hurts nobody, so charge anything that would hurt the target
                 if (dmg > bestCharge) { bestCharge = dmg; charge = p.immutable(); }
-            } else if (charged && score > bestBoom) {
+            } else if (charged && score > bestBoom && reachable) {
                 bestBoom = score;
                 boom = p.immutable();
             } else if (score <= 0 && blast(me, at, 10) >= 8 && blast(me, at, 10) > bestBack) {
@@ -172,23 +231,37 @@ final class CombatExplosives {
                 if (it != Items.GLOWSTONE && it != Items.RESPAWN_ANCHOR) { slot = i; break; }
             }
             if (slot < 0) return false;
+            mark("@boom");
             if (!hands.select(me, slot)) return true;
             return click(me, boom);
         }
         if (charge != null && inv.slotOf(me, Items.GLOWSTONE) >= 0) {
+            mark("@charge");
             if (!hands.select(me, inv.slotOf(me, Items.GLOWSTONE))) return true;
             return me.getMainHandItem().getItem() == Items.GLOWSTONE && click(me, charge);
         }
         // a charged anchor that would hurt us: wall it off at leg height, which is where most of the blast lands
-        if (backOff != null && shield(me, backOff)) return true;
+        if (backOff != null && shield(me, backOff)) {
+            mark("@wallA");
+            return true;
+        }
         backingOff = backOff == null ? 0 : backingOff + 1;
         // a charged anchor that would hurt us too much from here: step away, then blow it (unless a wall keeps us pinned)
         if (backOff != null && backingOff < 40) {
+            mark("@away");
             hands.look(Vec3.atCenterOf(backOff));
             hands.key(Input.MOVE_BACK);
             return true;
         }
-        if (inv.slotOf(me, Items.RESPAWN_ANCHOR) < 0 || inv.slotOf(me, Items.GLOWSTONE) < 0) return false;
+        return false;
+    }
+
+    /** No crystal play is open: put a new anchor down where it would hurt the target, to charge and blow next. */
+    private boolean anchorBuild(Player me) {
+        if (inv.slotOf(me, Items.RESPAWN_ANCHOR) < 0 || inv.slotOf(me, Items.GLOWSTONE) < 0 || me.distanceTo(target) > 7) return false;
+        Level w = ctx.world();
+        float myHp = me.getHealth() + me.getAbsorptionAmount();
+        BlockPos t = target.blockPosition();
         BlockPos spot = null;
         float best = 0;
         // not just beside them: a target down a one-wide hole has no free side, only the rim
@@ -197,11 +270,14 @@ final class CombatExplosives {
                 BlockPos p = q.immutable();
                 if (!w.getBlockState(p).canBeReplaced() || w.getBlockState(p.below()).canBeReplaced()) continue;
                 if (!w.getEntities(null, new AABB(p)).isEmpty() || me.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 4.5) continue;
+                if (clickPoint(me, p.below()) == null) continue;
                 float score = worth(me, Vec3.atCenterOf(p), myHp, 10);
                 if (score > best) { best = score; spot = p; }
             }
         }
-        return spot != null && place(me, Items.RESPAWN_ANCHOR, spot.below());
+        if (spot == null) return false;
+        mark("@anchor");
+        return place(me, Items.RESPAWN_ANCHOR, spot.below());
     }
 
     /** A charged anchor or a crystal close enough to hurt: 27 ticks of chewing beside one is how a bite becomes a death. */
@@ -254,6 +330,7 @@ final class CombatExplosives {
         for (BlockPos c : new BlockPos[]{feet.offset(dx, 0, dz), feet.offset(dx, 0, 0), feet.offset(0, 0, dz)}) {
             if (c.equals(feet) || c.equals(threat) || !w.getBlockState(c).canBeReplaced() || w.getBlockState(c.below()).canBeReplaced()) continue;
             if (!w.getEntities(null, new AABB(c)).isEmpty() || me.getEyePosition().distanceTo(Vec3.atCenterOf(c)) > 4.5) continue;
+            if (clickPoint(me, c.below()) == null) continue;
             return place(me, block, c.below());
         }
         return false;
@@ -261,16 +338,92 @@ final class CombatExplosives {
 
     /** Right-click the top face of a block with whatever is in hand. */
     boolean click(Player me, BlockPos on) {
-        Vec3 face = Vec3.atCenterOf(on).add(0, 0.5, 0);
+        Vec3 face = clickPoint(me, on);
+        if (face == null) face = Vec3.atCenterOf(on).add(0, 0.5, 0);
         hands.look(face);
-        if (ctx.combatInput().crosshairOnBlock(on)) ctx.combatInput().pressUse();
+        if (ctx.combatInput().crosshairOnBlock(on)) {
+            mark("-use");
+            ctx.combatInput().pressUse();
+        } else mark("-aim");
         return true;
+    }
+
+    /**
+     * A point on {@code crystal} that the crosshair, aimed there, would pick (Minecraft.pick: the nearest pickable body
+     * on the ray, unless a block's outline is nearer), within the entity interaction range; null if there is none. The
+     * nearest point of the box first, then its centre, its foot and its top.
+     */
+    static Vec3 breakPoint(Level w, Player me, Entity crystal) {
+        Vec3 eye = me.getEyePosition();
+        AABB box = crystal.getBoundingBox().inflate(crystal.getPickRadius());
+        Vec3 c = box.getCenter();
+        double range = me.entityInteractionRange();
+        for (Vec3 at : new Vec3[]{aimPoint(eye, crystal.getBoundingBox()), c, new Vec3(c.x, box.minY + 0.3, c.z), new Vec3(c.x, box.maxY - 0.2, c.z)}) {
+            Vec3 end = eye.add(at.subtract(eye).normalize().scale(range + 1));
+            var entry = box.contains(eye) ? java.util.Optional.of(eye) : box.clip(eye, end);
+            if (entry.isEmpty() || eye.distanceTo(entry.get()) > range) continue;
+            double crystalSq = eye.distanceToSqr(entry.get());
+            BlockHitResult b = w.clip(new net.minecraft.world.level.ClipContext(eye, entry.get(),
+                    net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, me));
+            if (b.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && eye.distanceToSqr(b.getLocation()) < crystalSq) continue;
+            boolean body = false;
+            for (Entity e : w.getEntities(me, new AABB(eye, entry.get()).inflate(1), Entity::isPickable)) {
+                if (e == crystal) continue;
+                AABB other = e.getBoundingBox().inflate(e.getPickRadius());
+                if (other.contains(eye)) { body = true; break; }
+                var hit = other.clip(eye, entry.get());
+                if (hit.isPresent() && eye.distanceToSqr(hit.get()) < crystalSq) { body = true; break; }
+            }
+            if (!body) return at;
+        }
+        return null;
+    }
+
+    /** Where on a top face to aim: its centre first, then four points 0.3 in from its corners. */
+    private static final double[][] FACE = {{0, 0}, {0.3, 0.3}, {-0.3, 0.3}, {0.3, -0.3}, {-0.3, -0.3}};
+
+    /**
+     * A point on the top face of {@code on} that the crosshair, aimed there, would hit first (Minecraft.pick: the block
+     * ray with the outline shape, and no pickable body nearer on the way), within the block interaction range; null if
+     * there is none. A body we stand inside is in front of everything, as vanilla's entity pick has it.
+     */
+    Vec3 clickPoint(Player me, BlockPos on) {
+        return clickPoint(ctx.world(), me, on);
+    }
+
+    static Vec3 clickPoint(Level w, Player me, BlockPos on) {
+        Vec3 eye = me.getEyePosition();
+        double range = me.blockInteractionRange();
+        for (double[] o : FACE) {
+            Vec3 at = new Vec3(on.getX() + 0.5 + o[0], on.getY() + 1.0, on.getZ() + 0.5 + o[1]);
+            if (eye.distanceTo(at) > range || at.y >= eye.y) continue; // a top face at or above the eye is not seen from above
+            Vec3 end = at.add(at.subtract(eye).normalize().scale(0.05));
+            BlockHitResult b = w.clip(new net.minecraft.world.level.ClipContext(eye, end,
+                    net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, me));
+            if (b.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK || !b.getBlockPos().equals(on) || b.getDirection() != Direction.UP) continue;
+            double blockSq = eye.distanceToSqr(b.getLocation());
+            boolean body = false;
+            for (Entity e : w.getEntities(me, new AABB(eye, end).inflate(1), Entity::isPickable)) {
+                AABB box = e.getBoundingBox().inflate(e.getPickRadius());
+                if (box.contains(eye)) { body = true; break; }
+                var hit = box.clip(eye, end);
+                if (hit.isPresent() && eye.distanceToSqr(hit.get()) < blockSq) { body = true; break; }
+            }
+            if (!body) return at;
+        }
+        return null;
     }
 
     /** Right-click the top of {@code on} with {@code item}. */
     boolean place(Player me, Item item, BlockPos on) {
-        if (!hands.select(me, inv.slotOf(me, item))) return true;
-        if (me.getMainHandItem().getItem() != item) return false;
+        if (!hands.select(me, inv.slotOf(me, item))) {
+            mark("-sel");
+            return true;
+        }
+        if (me.getMainHandItem().getItem() != item) {
+            mark("-held");
+            return false;
+        }
         return click(me, on);
     }
 

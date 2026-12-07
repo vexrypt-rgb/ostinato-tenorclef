@@ -1,0 +1,6 @@
+{"match":2,"format":"1v1","pad":1,"sides":[["G34"],["G35"]],"result":"decided","winner":0,"eliminated":["G35"],"kits":["ranked:mace","ranked:mace"],"fightMs":150523,"endMs":1796633618449}
+{"match":1,"format":"1v1","pad":0,"sides":[["G32"],["G33"]],"result":"decided","winner":0,"eliminated":["G33"],"kits":["ranked:mace","ranked:mace"],"fightMs":371523,"endMs":1796633839449}
+{"match":3,"format":"1v1","pad":1,"sides":[["G34"],["G35"]],"result":"decided","winner":0,"eliminated":["G35"],"kits":["ranked:mace","ranked:mace"],"fightMs":374250,"endMs":1796633995449}
+{"match":4,"format":"1v1","pad":0,"sides":[["G32"],["G33"]],"result":"decided","winner":0,"eliminated":["G33"],"kits":["ranked:mace","ranked:mace"],"fightMs":402500,"endMs":1796634244699}
+{"match":5,"format":"1v1","pad":1,"sides":[["G34"],["G35"]],"result":"decided","winner":0,"eliminated":["G35"],"kits":["ranked:mace","ranked:mace"],"fightMs":356500,"endMs":1796634354699}
+{"match":6,"format":"1v1","pad":0,"sides":[["G32"],["G33"]],"result":"aborted","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"fightMs":131196,"endMs":1796634378645}

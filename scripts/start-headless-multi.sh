@@ -5,12 +5,23 @@ set -euo pipefail
 # Defaults to G1GC with string deduplication, 2 GiB max heap for multi-bot runs, bounded Netty direct memory, chunk radius cap 6, and 150ms login stagger.
 # Pass --zgc to switch to Generational ZGC, --accounts-file <path> for offline/online accounts, --control-port <port> for 127.0.0.1 HTTP/WS fleet control, or --stagger-ms <ms> to customize login stagger.
 # Override heap sizing with HEAP_MAX / HEAP_INIT environment variables (defaults: HEAP_MAX=2g, HEAP_INIT=256m).
+# Ostinato: OSTINATO_JVM_PROPS adds fleet settings, space-separated -Dostinato.* entries (for training:
+# -Dostinato.rcon.host=... -Dostinato.rcon.port=... -Dostinato.pvp.logdir=... -Dostinato.academy.concurrent=...).
+# The RCON password goes in the OSTINATO_RCON_PASSWORD environment variable, which the fleet reads itself.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HEAP_MAX="${HEAP_MAX:-2g}"
 HEAP_INIT="${HEAP_INIT:-256m}"
 USE_ZGC=0
 EXTRA_ARGS=()
+PROPS=()
+for p in ${OSTINATO_JVM_PROPS:-}; do
+  if [[ "$p" == -Dostinato.* ]]; then
+    PROPS+=("$p")
+  else
+    echo "[start-headless-multi] ignoring OSTINATO_JVM_PROPS entry (only -Dostinato.* is passed): $p" >&2
+  fi
+done
 
 for arg in "$@"; do
   if [[ "$arg" == "--zgc" ]]; then
@@ -38,6 +49,7 @@ JVM_OPTS=(
   "-Dostinato.runMode=headless"
   "-Dostinato.headless.chunkRadius=6"
   "--enable-native-access=ALL-UNNAMED"
+  ${PROPS[@]+"${PROPS[@]}"}
 )
 
 if [[ -n "${HEADLESS_CP:-}" ]]; then
@@ -50,4 +62,5 @@ exec ./gradlew --no-daemon runHeadlessMulti \
   "-PmultiXmx=${HEAP_MAX}" \
   "-PmultiArgs=${MULTI_ARGS_STR}" \
   "-Dostinato.runMode=headless" \
-  "-Dostinato.headless.chunkRadius=6"
+  "-Dostinato.headless.chunkRadius=6" \
+  ${PROPS[@]+"${PROPS[@]}"}

@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G44"],["G45"]],"result":"decided","winner":0,"eliminated":["G45"],"kits":["ranked:crystal.lt","axe.diamond@iron"],"fightMs":500,"endMs":1796629885361}
+{"match":2,"format":"1v1","pad":0,"sides":[["G44"],["G45"]],"result":"decided","winner":1,"eliminated":["G44"],"kits":["axe.diamond@iron","ranked:crystal.lt"],"fightMs":1750,"endMs":1796629889861}
+{"match":3,"format":"1v1","pad":0,"sides":[["G45"],["G44"]],"result":"decided","winner":0,"eliminated":["G44"],"kits":["ranked:crystal.lt","axe.diamond@iron"],"fightMs":1500,"endMs":1796629894611}
+{"match":4,"format":"1v1","pad":0,"sides":[["G45"],["G44"]],"result":"decided","winner":1,"eliminated":["G45"],"kits":["axe.diamond@iron","ranked:crystal.lt"],"fightMs":500,"endMs":1796629898111}

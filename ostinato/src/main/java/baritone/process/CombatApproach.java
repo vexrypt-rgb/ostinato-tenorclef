@@ -43,6 +43,15 @@ final class CombatApproach {
         this.hands = hands;
     }
 
+    /**
+     * A wall worth digging through by hand: under 10 hardness (obsidian's 50 takes minutes), and breakable at all. Barrier
+     * and bedrock report -1, which passed the old {@code < 10} test: crystal-mace-fix-1 G8-2-G9 held the attack key on a
+     * pad's barrier wall for 5000 ticks while the foe stood behind it.
+     */
+    static boolean diggable(float destroySpeed) {
+        return destroySpeed >= 0 && destroySpeed < 10;
+    }
+
     /** One tick of closing in; {@code spearUseCool} is the spear's charge cooldown, which decides whether a spear runs up on foot. */
     PathingCommand close(Player me, LivingEntity target, double dist, boolean los, int spearUseCool) {
         if (!los && dist <= 3 && baritone.Baritone.settings().allowBreak.value) { // right there but walled off (a crawl gap under our feet, a hole): dig through
@@ -50,7 +59,7 @@ final class CombatApproach {
                     net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, me));
             // obsidian and anchors take minutes by hand: the bench sat 1800 ticks left-clicking one
             if (wall.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
-                    && ctx.world().getBlockState(wall.getBlockPos()).getDestroySpeed(ctx.world(), wall.getBlockPos()) < 10) {
+                    && diggable(ctx.world().getBlockState(wall.getBlockPos()).getDestroySpeed(ctx.world(), wall.getBlockPos()))) {
                 hands.look(wall.getLocation());
                 hands.key(Input.CLICK_LEFT); // hold the attack key on the wall
                 return hands.decide("dig");

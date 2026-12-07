@@ -1,0 +1,1 @@
+{"runId":"diag-crystal-2","dir":"/tmp/claude-0/-home-user/78ccebbe-a5e8-5e7e-a209-df015ae5016d/scratchpad/diagruns","origin":[6000,-60,6000],"maxPads":1,"budgetMs":1200000,"concurrent":1,"stages":[{"mode":"fight","formats":["1v1"],"kits":"ranked:crystal.lt","matches":3,"timeoutMs":180000}]}

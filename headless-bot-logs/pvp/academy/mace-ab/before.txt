@@ -1,0 +1,28 @@
+# window 1796615562 1796617250
+## macehits.py fights 1796615562 1796617250
+ground-netherite_sword   drops= 2403 total=   3697 per-fight= 57.8 median=  1.7 p90=  2.1 max=  4.2
+dive-mace                drops=  463 total=   2818 per-fight= 44.0 median=  5.9 p90=  8.5 max= 22.5
+air-netherite_sword      drops=  926 total=   2527 per-fight= 39.5 median=  3.4 p90=  3.4 max=  5.2
+other                    drops=  945 total=   2048 per-fight= 32.0 median=  1.8 p90=  4.7 max=  8.0
+dive-netherite_sword     drops=  205 total=    477 per-fight=  7.5 median=  2.1 p90=  3.4 max=  4.2
+air-mace                 drops=    3 total=      4 per-fight=  0.1 median=  1.2 p90=  2.2 max=  2.2
+dive-netherite_axe       drops=    1 total=      2 per-fight=  0.0 median=  1.8 p90=  1.8 max=  1.8
+fights 64 minutes/fight 5.680572916666667
+attacks per fight {('ground', 'netherite_sword'): 41.5, ('dive', 'mace'): 16.2, ('air', 'netherite_sword'): 15.0, ('dive', 'netherite_axe'): 8.2, ('dive', 'netherite_sword'): 3.3, ('ground', 'netherite_axe'): 1.4, ('air', 'netherite_axe'): 0.7, ('air', 'mace'): 0.1}
+charge at dive mace attacks: n 1040 median 0.69 >0.9: 0.0875
+## macecharge.py fights 1796615562 1796617250
+cd 0.5-0.7 fall<5      n=  180 landed=0.82 mean-landed=  4.3
+cd 0.5-0.7 fall>=5     n=  273 landed=0.35 mean-landed=  6.9
+cd 0.7-0.9 fall>=5     n=  413 landed=0.42 mean-landed=  6.2
+cd<0.5 fall<5          n=   37 landed=0.16 mean-landed=  2.5
+cd<0.5 fall>=5         n=   42 landed=0.10 mean-landed=  9.4
+cd>=0.9 fall>=5        n=   95 landed=0.37 mean-landed= 11.2
+fall at swing: median 6.1 p90 9.2
+air ticks at swing: median 26 p10 23 p90 46
+## diveray.py fights 1796615562 1796617250
+('ray-now-MISSES', 'no-damage', '') 524
+('ray-now-hits', 'landed', '') 441
+('ray-now-hits', 'no-damage', '') 43
+('ray-now-MISSES', 'landed', '') 22
+('ray-now-hits', 'no-damage', 'tgBlocking') 5
+('ray-now-MISSES', 'no-damage', 'tgBlocking') 5

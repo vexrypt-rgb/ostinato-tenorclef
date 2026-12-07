@@ -1,0 +1,4 @@
+{"match":2,"format":"1v1","pad":1,"sides":[["G6"],["G7"]],"result":"decided","winner":1,"eliminated":["G6"],"kits":["uhc@iron","ranked:pot"],"fightMs":2500,"endMs":1796623068470}
+{"match":3,"format":"1v1","pad":2,"sides":[["G8"],["G9"]],"result":"decided","winner":0,"eliminated":["G9"],"kits":["ranked:pot","uhc@iron"],"fightMs":5250,"endMs":1796623071220}
+{"match":1,"format":"1v1","pad":0,"sides":[["G15"],["G16"]],"result":"decided","winner":0,"eliminated":["G16"],"kits":["ranked:pot","uhc@iron"],"fightMs":11750,"endMs":1796623077720}
+{"match":4,"format":"1v1","pad":1,"sides":[["G7"],["G6"]],"result":"decided","winner":1,"eliminated":["G7"],"kits":["uhc@iron","ranked:pot"],"fightMs":10750,"endMs":1796623081970}

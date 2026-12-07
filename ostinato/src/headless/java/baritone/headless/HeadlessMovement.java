@@ -456,6 +456,48 @@ public final class HeadlessMovement {
         return base + Mth.wrapDegrees(wrapped - baseWrapped);
     }
 
+    /**
+     * Ostinato: 26.3 LocalPlayer.aiStep's moveTowardsClosestSpace, at the box's four corners 0.35 of the width out,
+     * before travel: a corner inside a suffocating block sets the horizontal speed on one axis to 0.1 toward the
+     * nearest side whose neighbouring cell is free. Suffocating is 26.3's #causes_suffocation (#blocks_motion, barrier
+     * included) with a full collision box. Missing, a pearl that left the box in the pad's barrier wall let the bot walk
+     * on out the far side (collision ignores a block the box already overlaps): crystal-mace-fix-1 G8-2-G9 ended up
+     * outside its pad, and its foe held the attack key on the wall to the timeout. A vanilla client is eased back in.
+     */
+    static void pushOutOfBlocks(PlayerSim sim, net.minecraft.world.level.Level level, net.minecraft.world.entity.Entity source) {
+        double w = PlayerSim.HALF_WIDTH * 2 * 0.35;
+        closestSpace(sim, level, source, sim.x - w, sim.z + w);
+        closestSpace(sim, level, source, sim.x - w, sim.z - w);
+        closestSpace(sim, level, source, sim.x + w, sim.z - w);
+        closestSpace(sim, level, source, sim.x + w, sim.z + w);
+    }
+
+    private static void closestSpace(PlayerSim sim, net.minecraft.world.level.Level level, net.minecraft.world.entity.Entity source, double x, double z) {
+        net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(x, sim.y, z);
+        if (!suffocatesAt(sim, level, source, pos)) return;
+        double xd = x - pos.getX(), zd = z - pos.getZ(), closest = Double.MAX_VALUE;
+        net.minecraft.core.Direction dir = null;
+        for (net.minecraft.core.Direction d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.WEST,
+                net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH}) {
+            double axis = d.getAxis().choose(xd, 0.0, zd);
+            double edge = d.getAxisDirection() == net.minecraft.core.Direction.AxisDirection.POSITIVE ? 1.0 - axis : axis;
+            if (edge < closest && !suffocatesAt(sim, level, source, pos.relative(d))) {
+                closest = edge;
+                dir = d;
+            }
+        }
+        if (dir == null) return;
+        if (dir.getAxis() == net.minecraft.core.Direction.Axis.X) sim.vx = 0.1 * dir.getStepX();
+        else sim.vz = 0.1 * dir.getStepZ();
+    }
+
+    private static boolean suffocatesAt(PlayerSim sim, net.minecraft.world.level.Level level, net.minecraft.world.entity.Entity source,
+                                        net.minecraft.core.BlockPos pos) {
+        net.minecraft.world.phys.AABB area = new net.minecraft.world.phys.AABB(pos.getX(), sim.y, pos.getZ(), pos.getX() + 1.0,
+                sim.y + PlayerSim.HEIGHT, pos.getZ() + 1.0).deflate(1.0E-7);
+        return level.collidesWithSuffocatingBlock(source, area);
+    }
+
     public void tick(HeadlessBot bot) {
         if (!started) {
             // Ostinato: seed the look the spawn packet confirmed before a live driver reads the body.
@@ -499,6 +541,7 @@ public final class HeadlessMovement {
         float useScale = using ? body.itemUseSpeedMultiplier() : 1.0f;
         sim.sprintStartBlocked = body != null && body.isSlowDueToUsingItem() && !body.isPassenger();
         boolean inFluid = sim.inWater() || sim.swimming;
+        if (body != null && !body.noPhysics && !body.isPassenger()) pushOutOfBlocks(sim, body.level(), body);
         // LivingEntity.aiStep: an immobile (dead or dying) body drops its impulse and jump after LocalPlayer.aiStep has
         // read the keys, so the input packet and the sprint state still follow the keys. The body keeps moving under
         // its own velocity: a killing blow's knockback plays out on the client until the respawn.

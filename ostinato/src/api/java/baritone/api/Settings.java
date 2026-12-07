@@ -2658,6 +2658,13 @@ public final class Settings {
     public final Setting<Boolean> pvpDataset = new Setting<>(false);
 
     /**
+     * Ostinato: a label for the fights {@link #pvpDataset} writes (the combat academy sets one per training cell): the
+     * files go to a subdirectory of that name under the dataset directory and the manifest carries it as {@code tag}.
+     * Empty: no label, the files and manifests as before. Only letters, digits, {@code - _ .} and {@code /} are kept.
+     */
+    public final Setting<String> pvpDatasetTag = new Setting<>("");
+
+    /**
      * Ostinato: let a trained combat model ({@link #pvpModelFile}) veto optional stages of the PvP decision chain. It can only
      * make the process skip a stage it would have taken, never add one. Off: the process is exactly the heuristic.
      */

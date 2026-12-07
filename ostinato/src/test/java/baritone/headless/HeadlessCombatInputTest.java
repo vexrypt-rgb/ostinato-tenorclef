@@ -310,6 +310,35 @@ public class HeadlessCombatInputTest {
         assertEquals(r.me.inventoryMenu.containerId, closes.get(0).getContainerId());
     }
 
+    // Minecraft.setScreen releases every key and handleKeybinds runs only with no screen: a press on the tick the inventory
+    // opens never becomes a click. clickPending is what the fight checks before opening one.
+    @Test
+    public void aScreenOpenedOnTheTickOfAClickSwallowsIt() {
+        Rig r = new Rig(2.0);
+        r.me.getInventory().setItem(0, new ItemStack(Items.DIAMOND_SWORD));
+        r.tick();
+        List<Packet<?>> lost = r.tick(() -> {
+            r.input.pressAttack();
+            assertTrue("pressed, not yet handled", r.input.clickPending());
+            r.input.openInventory(r.me);
+        });
+        assertTrue(of(lost, ServerboundAttackPacket.class).isEmpty());
+        assertFalse("the press is gone with the tick", r.input.clickPending());
+        r.input.closeScreen();
+        List<Packet<?>> sent = r.tick(() -> {
+            r.input.pressAttack();
+            assertTrue(r.input.clickPending());
+        });
+        assertEquals(1, of(sent, ServerboundAttackPacket.class).size());
+        assertFalse(r.input.clickPending());
+        r.tick(() -> r.input.pressUse());
+        assertFalse("a use press is handled at the keybinds too", r.input.clickPending());
+        r.tick(() -> {
+            r.input.pressUse();
+            assertTrue(r.input.clickPending());
+        });
+    }
+
     // Player.attack -> causeExtraKnockback: a full-charge sprint hit scales the attacker's own velocity by (0.6, 1, 0.6) and
     // stops its sprint, on the client as well (it is the prediction). RemotePlayer.hurtClient is true, so a hit "lands".
     @Test
@@ -382,5 +411,48 @@ public class HeadlessCombatInputTest {
         assertFalse("the server's flag ends it", r.me.isUsingItem());
         serverSetsUsing(r.me, true);
         assertTrue("and the server's flag starts one the client missed", r.me.isUsingItem());
+    }
+
+    // Minecraft.continueAttack: a held attack key is a click the tick it goes down (START), then MultiPlayerGameMode
+    // .continueDestroyBlock every tick after (a Punch each), and STOP once the block's progress reaches 1; letting go
+    // mid-dig is stopDestroyBlock (ABORT). Before this the held key did nothing after its first tick, and a bot walled
+    // into a pit held it on the wall for 4329 ticks (ranked-kits-2, mace).
+    @Test
+    public void aHeldAttackKeyKeepsDiggingTheBlockUnderTheCrosshair() {
+        Rig r = new Rig(null);
+        BlockPos wall = new BlockPos(0, -59, 1);
+        r.bot.chunks().setBlockState(wall, Blocks.DIRT.defaultBlockState());
+        Runnable hold = () -> r.keys.setInputForceState(baritone.api.utils.input.Input.CLICK_LEFT, true);
+        List<ServerboundPlayerActionPacket> first = of(r.tick(hold), ServerboundPlayerActionPacket.class);
+        assertEquals(1, first.size());
+        assertEquals(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, first.get(0).getAction());
+        assertEquals(wall, first.get(0).getPos());
+        int ticks = 1, punches = 0;
+        ServerboundPlayerActionPacket stop = null;
+        while (stop == null && ticks < 40) {
+            List<Packet<?>> out = r.tick(hold);
+            ticks++;
+            punches += of(out, ServerboundPunchPacket.class).size();
+            for (ServerboundPlayerActionPacket a : of(out, ServerboundPlayerActionPacket.class)) {
+                assertEquals("no second START while the dig goes on", ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, a.getAction());
+                stop = a;
+            }
+        }
+        // startDestroyBlock leaves the progress at 0 and handleKeybinds continues the same tick (instantAttack is only a
+        // block broken outright), so 15 ticks of 1/15 (hardness 0.5, bare hands) reach 1 on the 15th tick
+        assertTrue("STOP on the 15th tick the key was down, came at " + ticks, stop != null && ticks == 15);
+        assertEquals(wall, stop.getPos());
+        assertEquals("a Punch every tick it mined", ticks - 1, punches);
+
+        Rig g = new Rig(null);
+        g.bot.chunks().setBlockState(wall, Blocks.DIRT.defaultBlockState());
+        Runnable gHold = () -> g.keys.setInputForceState(baritone.api.utils.input.Input.CLICK_LEFT, true);
+        g.tick(gHold);
+        g.tick(gHold);
+        List<ServerboundPlayerActionPacket> let = of(g.tick(() -> g.keys.setInputForceState(baritone.api.utils.input.Input.CLICK_LEFT, false)),
+                ServerboundPlayerActionPacket.class);
+        assertEquals(1, let.size());
+        assertEquals(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, let.get(0).getAction());
+        assertTrue("and nothing after", of(g.tick(), ServerboundPlayerActionPacket.class).isEmpty());
     }
 }

@@ -63,9 +63,9 @@ final class CombatMace {
         // 002307 t1527: it stood at 6 health eating 3.6 away and the next 40 ticks went to a hop; two sword hits end it.
         boolean finish = baritone.health.Hp.upper(target) <= 7 && dist < 5; // Ostinato: estimated health, only when sure
         if (!spearKit && phase.macePhase == 0 && canJump && phase.maceCool == 0 && !overhead && !finish && dist > 1.0 && dist < 24 && los && wind >= 0) {
-            if (!hands.select(me, wind)) return hands.decide("swap");
-            aimer.aim(new Rotation(me.getYRot(), 90f), true);
+            if (!hands.select(me, mace)) return hands.decide("swap");
             phase.hopThrown = -1;
+            phase.hopReady = -1;
             phase.flickLeft = 0;
             phase.flickAge = 100;
             phase.macePhase = 1;
@@ -111,8 +111,33 @@ final class CombatMace {
                 }
                 return hands.decide("mace");
             }
+            // The mace stays in the hand from here to the smash, and the wind charge goes from the offhand (the use key
+            // falls through a mace to the offhand). Taken from the hotbar it changed the held item twice, and each change
+            // starts the charge over: in train-1v1-4 the dive swung at a median charge of 0.69, 8% of them at the 0.9 a
+            // critical hit needs, and a dive that landed did 11.1 at 0.9 or more against 6.3 to 6.9 below it.
+            if (!hands.select(me, mace)) return hands.decide("swap");
+            if (phase.hopThrown < 0 && me.getOffhandItem().getItem() != Items.WIND_CHARGE) {
+                inv.toOffhand(me, Items.WIND_CHARGE);
+                if (phase.maceTicks > 20) {
+                    phase.macePhase = 0;
+                    phase.maceCool = 20;
+                    if (me.getOffhandItem().getItem() != Items.SHIELD) inv.toOffhand(me, Items.SHIELD);
+                }
+                return hands.decide("mace");
+            }
+            // The charge goes on through the flight (23 to 46 ticks from the throw to the swing there): start it far
+            // enough on that the swing finds it full.
+            if (phase.hopThrown < 0 && me.getAttackStrengthScale(0f) < p.hopCharge) {
+                hands.look(aimPoint(me, target));
+                if (phase.maceTicks > 40) {
+                    phase.macePhase = 0;
+                    phase.maceCool = 20;
+                    if (me.getOffhandItem().getItem() != Items.SHIELD) inv.toOffhand(me, Items.SHIELD);
+                }
+                return hands.decide("mace");
+            }
+            if (phase.hopReady < 0) phase.hopReady = phase.maceTicks;
             // Do not look at the target or walk in. A 2.5 deg/tick look throws into the ground ahead.
-            if (!hands.select(me, wind)) return hands.decide("swap");
             // 1740 fight ticks 249-262: jumped, threw two ticks later, and the burst met the feet a block
             // up for +0.84 and a 7 block hop. The burst is strongest at the feet: tip down on the ground,
             // throw, and jump as it lands so the jump adds to it.
@@ -121,9 +146,10 @@ final class CombatMace {
                 if (me.getXRot() >= 78f && me.onGround()) {
                     ctx.combatInput().pressUse();
                     phase.hopThrown = phase.maceTicks;
-                } else if (phase.maceTicks > 10) {
+                } else if (phase.maceTicks - phase.hopReady > 10) {
                     phase.macePhase = 0;
                     phase.maceCool = 20;
+                    if (me.getOffhandItem().getItem() != Items.SHIELD) inv.toOffhand(me, Items.SHIELD);
                 }
             } else if (phase.maceTicks - phase.hopThrown >= HOP_JUMP_DELAY) {
                 hands.key(Input.JUMP);
@@ -154,10 +180,13 @@ final class CombatMace {
                 phase.flickLeft--;
                 return hands.decide("flick");
             }
-            if (!hands.select(me, mace)) return hands.decide("swap");
-            // The fall is 0.9 a tick, 15 degrees of pitch at this range, and a look set now is read
-            // from the next tick's eye. Aim from there, or hands.hit() finds the aim 10 degrees off and does not click.
-            Vec3 lead = spearKit ? aimPoint(me, target) : aimPoint(me, target).subtract(me.getDeltaMovement());
+            int sp = inv.spearSlot(me), axe = inv.best(me, AXES);
+            boolean shielded = target.isBlocking() || target.isUsingItem() && target.getUseItem().getItem() == Items.SHIELD;
+            boolean breach = breachSlam(shielded, axe >= 0, me.fallDistance, me.tickCount - hands.lastAxe(), exactReach(me, target));
+            // A breach slam holds the axe. Re-picking the mace here every tick undid the axe pick, which lands a tick
+            // later: train-1v1-1 G9-12-G8 ticks 151-156 and 629-632 swapped mace and axe above a raised shield and swung neither.
+            if (!breach && !hands.select(me, mace)) return hands.decide("swap");
+            Vec3 lead = diveLook(aimPoint(me, target), me.getDeltaMovement(), spearKit, ctx.combatInput().clicksBeforeMove());
             hands.look(lead);
             // VexBot's SwordPvpController.isIncomingFallAttack raises its shield when a mace is 3 above it,
             // inside 3.5 and falling at 0.3, and the shield blocks 5 ticks later. A dive that drops in
@@ -200,7 +229,8 @@ final class CombatMace {
             } else if (!me.isSprinting() && (horizontalBoxDist(me, target) > 2.2 || me.getDeltaMovement().horizontalDistance() < 0.08)) {
                 hands.key(Input.MOVE_FORWARD);
             }
-            if (!spearKit && wind >= 0 && !me.onGround() && phase.flickAge > 40) {
+            // The flick changes the held item, which starts the charge over: not on a hop thrown from the offhand.
+            if (!spearKit && wind >= 0 && !me.onGround() && phase.flickAge > 40 && me.getOffhandItem().getItem() != Items.WIND_CHARGE) {
                 // The cooldown restarts when the held item changes: flick off the mace so the fall ends near 0.8.
                 int n = 0;
                 double v = me.getDeltaMovement().y, dy = me.getY() - target.getY() - 1.5;
@@ -216,9 +246,7 @@ final class CombatMace {
                     return hands.decide("flick");
                 }
             }
-            int sp = inv.spearSlot(me), axe = inv.best(me, AXES);
-            boolean shielded = target.isBlocking() || target.isUsingItem() && target.getUseItem().getItem() == Items.SHIELD;
-            if (shielded && axe >= 0 && me.fallDistance > 1.5 && me.tickCount - hands.lastAxe() > 20 && exactReach(me, target) <= REACH - 0.05) {
+            if (breach) {
                 if (!hands.select(me, axe)) return hands.decide("swap"); // breach slam: the axe drops the shield, the mace lands on the next tick
                 hands.hit(me);
                 hands.axeHit(me.tickCount);
@@ -272,12 +300,39 @@ final class CombatMace {
             }
             return hands.decide("mace");
         }
-        if (wind < 0 || phase.maceCool > 0 || dist <= 3) {
+        if ((wind < 0 || phase.maceCool > 0 || dist <= 3) && !meleeInHand(me.getMainHandItem().getItem())) {
+            // Put the mace or the wind charge away; which melee weapon comes out is melee's call. It takes the axe to a
+            // raised shield, and taking the sword here undid that on the next tick: 5 to 12 sword/axe swap loops in every
+            // ranked-kits-2 mace fight, a run of ticks each with no swing, right after a landing.
             int alt = inv.weapon(me);
             if (alt < 0) alt = mace;
             if (!hands.select(me, alt)) return hands.decide("swap");
         }
         return null;
+    }
+
+    /**
+     * Where the dive looks. The fall is 0.9 a tick, 15 degrees of pitch at this range, and the look is read from the eye
+     * the click is handled at. A client handles it next tick, after this tick's move: aim from there, or hands.hit()
+     * finds the aim 10 degrees off and does not click. The headless input handles it this tick, before the move, and
+     * the same lead put the look a block over the head: in train-1v1-4's mace fights the ray from this tick's eye missed
+     * the target's box on 1586 of 3240 dive swings, and 1488 of those did no damage (fight 013409-G11-163-G19 tick 343).
+     */
+    static Vec3 diveLook(Vec3 aim, Vec3 motion, boolean spearKit, boolean clicksBeforeMove) {
+        return spearKit || clicksBeforeMove ? aim : aim.subtract(motion);
+    }
+
+    /**
+     * A dive onto a raised shield swings the axe first (it disables the shield; the mace lands on a later tick): falling
+     * more than 1.5, an axe at hand, none swung in the last 20 ticks, and in reach.
+     */
+    static boolean breachSlam(boolean shielded, boolean haveAxe, double fallDistance, int ticksSinceAxe, double reach) {
+        return shielded && haveAxe && fallDistance > 1.5 && ticksSinceAxe > 20 && reach <= REACH - 0.05;
+    }
+
+    /** A sword or an axe: what melee fights with, and picks between itself. */
+    static boolean meleeInHand(net.minecraft.world.item.Item held) {
+        return java.util.Arrays.asList(SWORDS).contains(held) || java.util.Arrays.asList(AXES).contains(held);
     }
 
     /** They are far below with no path down: step off over them, or dig down through the floor, and fall on them. */

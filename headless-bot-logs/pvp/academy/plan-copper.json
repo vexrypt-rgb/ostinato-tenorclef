@@ -1,0 +1,5 @@
+{"runId":"copper-fix-1","dir":"/tmp/claude-0/-home-user/78ccebbe-a5e8-5e7e-a209-df015ae5016d/scratchpad/acad/runs","origin":[1000,-60,1000],"maxPads":8,"timeoutMs":90000,"budgetMs":360000,
+ "stages":[
+  {"mode":"kitcheck","kits":"sword.copper@*,axe.copper@*"},
+  {"mode":"fight","formats":["1v1","2v2"],"kits":"sword.copper,axe.copper,sword.stone,axe.stone","matches":8},
+  {"mode":"fight","formats":["1v1"],"matches":8,"matchups":[["sword.copper","sword.stone"],["axe.copper","sword.copper"]]}]}

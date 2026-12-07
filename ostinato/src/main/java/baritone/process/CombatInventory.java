@@ -9,8 +9,9 @@ import net.minecraft.world.item.Items;
 
 /** Hotbar and inventory queries and swaps for combat. Holds only the inventory-screen swap and break-count state. */
 final class CombatInventory {
-    static final Item[] SWORDS = {Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD, Items.STONE_SWORD, Items.GOLDEN_SWORD, Items.WOODEN_SWORD};
-    static final Item[] AXES = {Items.NETHERITE_AXE, Items.DIAMOND_AXE, Items.IRON_AXE, Items.STONE_AXE, Items.GOLDEN_AXE, Items.WOODEN_AXE};
+    /** Every sword, best first for best(). Copper sits with spears' order (after iron); a missing tier is never held. */
+    static final Item[] SWORDS = {Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD, Items.COPPER_SWORD, Items.STONE_SWORD, Items.GOLDEN_SWORD, Items.WOODEN_SWORD};
+    static final Item[] AXES = {Items.NETHERITE_AXE, Items.DIAMOND_AXE, Items.IRON_AXE, Items.COPPER_AXE, Items.STONE_AXE, Items.GOLDEN_AXE, Items.WOODEN_AXE};
     /** Plain spears (no enchant required). Order is best-first for best(). */
     static final Item[] SPEARS = {Items.NETHERITE_SPEAR, Items.DIAMOND_SPEAR, Items.IRON_SPEAR, Items.COPPER_SPEAR, Items.GOLDEN_SPEAR, Items.STONE_SPEAR, Items.WOODEN_SPEAR};
 
@@ -551,7 +552,10 @@ final class CombatInventory {
     private boolean invClicks(Player me, int button, ContainerInput type, int... menuSlots) {
         baritone.api.combat.ICombatInput input = ctx.combatInput();
         if (!input.inventoryScreenOpen()) {
-            if (!input.screenOpen()) {
+            // A screen releases every key, so one opened on the tick of a click swallows it: the swap waits a tick.
+            // train-1v1-2 mace: a dive's hit asked for the shield back on the same tick, and 1077 of 1079 such
+            // dive hits never went out.
+            if (!input.screenOpen() && !input.clickPending()) {
                 opened = input.openInventory(me);
                 invTick = me.tickCount;
             }

@@ -21,6 +21,22 @@ public interface ArenaSeat {
     default void model(Object model) {
     }
 
+    /**
+     * Ostinato: the item ids the fighter holds now (hotbar, inventory, armour, offhand), as its client sees them: the
+     * academy's kit check compares them with the kit it gave. Null when this seat cannot tell.
+     */
+    default java.util.Set<String> items() {
+        return null;
+    }
+
+    /** Ostinato: record this fighter's fights as training data under {@code tag} (null: stop recording). */
+    default void dataset(String tag) {
+    }
+
+    /** Ostinato: the fleet's shared learner this fighter tunes with (a {@code FleetSpsa}; null: none). */
+    default void tuning(Object learner) {
+    }
+
     /** A fleet bot as a seat. */
     static ArenaSeat of(HeadlessFleetController fleet, HeadlessFleetController.ManagedBot bot) {
         return new ArenaSeat() {
@@ -46,8 +62,33 @@ public interface ArenaSeat {
             }
 
             @Override
+            public java.util.Set<String> items() {
+                HeadlessPlayer p = bot.bot().inventory().player();
+                java.util.Set<String> out = new java.util.TreeSet<>();
+                if (p == null) return out;
+                net.minecraft.world.entity.player.Inventory inv = p.getInventory();
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    net.minecraft.world.item.ItemStack st = inv.getItem(i);
+                    if (!st.isEmpty()) out.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath());
+                }
+                return out;
+            }
+
+            @Override
             public void model(Object model) {
                 bot.bot().setCombatModel(model);
+            }
+
+            @Override
+            public void dataset(String tag) {
+                baritone.api.Settings st = bot.context().settings();
+                st.pvpDataset.value = tag != null;
+                st.pvpDatasetTag.value = tag == null ? "" : tag;
+            }
+
+            @Override
+            public void tuning(Object learner) {
+                bot.bot().setFleetTuning((baritone.process.FleetSpsa) learner);
             }
         };
     }

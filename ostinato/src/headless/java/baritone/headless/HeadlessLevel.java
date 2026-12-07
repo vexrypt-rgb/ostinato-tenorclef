@@ -192,6 +192,13 @@ public final class HeadlessLevel extends Level {
         }
     }
 
+    /** ClientPacketListener.handleChangeDifficulty: the server's difficulty, which scales the damage the fight forecasts. */
+    public void setDifficulty(Difficulty difficulty, boolean locked) {
+        HeadlessLevelData data = (HeadlessLevelData) this.levelData;
+        data.difficulty = difficulty;
+        data.difficultyLocked = locked;
+    }
+
     public void bindEntityTracker(HeadlessEntityTracker tracker) {
         this.entityTracker = tracker;
         if (tracker != null) {
@@ -588,6 +595,9 @@ public final class HeadlessLevel extends Level {
     private static final class HeadlessLevelData implements WritableLevelData {
         private LevelData.RespawnData spawn = LevelData.RespawnData.DEFAULT;
         private long gameTime;
+        /** ClientLevel.ClientLevelData's difficulty: what the server last sent (ClientboundChangeDifficultyPacket). */
+        private volatile Difficulty difficulty = Difficulty.NORMAL;
+        private volatile boolean difficultyLocked;
 
         @Override
         public LevelData.RespawnData getRespawnData() {
@@ -606,12 +616,12 @@ public final class HeadlessLevel extends Level {
 
         @Override
         public Difficulty getDifficulty() {
-            return Difficulty.NORMAL;
+            return difficulty;
         }
 
         @Override
         public boolean isDifficultyLocked() {
-            return false;
+            return difficultyLocked;
         }
 
         @Override

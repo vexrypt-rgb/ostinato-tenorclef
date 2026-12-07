@@ -67,6 +67,8 @@ public final class ControlInput {
     public static void holdAttack(boolean down) { attack |= down; }
     public static void holdUse(boolean down) { use |= down; }
     public static void releaseAttack() { attack = attackPulse = false; }
+    // Ostinato: a press that flush has not turned into a click yet (flush skips it while a screen is open)
+    public static boolean clickPending() { return attackPulse || usePulse; }
     public static void releaseUsingItem(Player player) { use = usePulse = false; Minecraft.getInstance().options.keyUse.setDown(false); }
     public static void dropItem(LocalPlayer player, boolean all) { drop = true; }
 

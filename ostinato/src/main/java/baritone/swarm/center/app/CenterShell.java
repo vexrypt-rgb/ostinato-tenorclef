@@ -64,6 +64,7 @@ public final class CenterShell {
     private EditorView editor;
     private FightWatchView fights;
     private CityView city;
+    private AcademyView academy;
     private java.util.function.IntConsumer cityScaleHandler;
     private CommandPalette palette;
     private ThemeEditorPanel themeEditor;
@@ -151,8 +152,10 @@ public final class CenterShell {
                 BorderFactory.createEmptyBorder(6, 12, 6, 12)));
 
         JPanel topRow = style.panel(new BorderLayout(12, 0), null);
-        JPanel left = style.panel(new FlowLayout(FlowLayout.LEFT, 12, 0), null);
-        left.add(style.label("Ostinato command center", style.text(), Font.BOLD, 15f));
+        // Ostinato: gaps of 6 and 1 (were 12 and 4) and a 14 pt title (was 15) keep the header on one row at the default
+        // 1280 px now that it has the Academy toggle
+        JPanel left = style.panel(new FlowLayout(FlowLayout.LEFT, 6, 0), null);
+        left.add(style.label("Ostinato command center", style.text(), Font.BOLD, 14f));
         server = named(style.label(" ", style.muted(), Font.PLAIN, 12f), "header.server");
         host = named(style.label(" ", style.muted(), Font.PLAIN, 12f), "header.host");
         alerts = named(style.label(" ", style.muted(), Font.BOLD, 12f), "header.alerts");
@@ -167,7 +170,7 @@ public final class CenterShell {
         left.add(stopAll);
         topRow.add(left, BorderLayout.WEST);
 
-        JPanel right = style.panel(new FlowLayout(FlowLayout.RIGHT, 4, 0), null);
+        JPanel right = style.panel(new FlowLayout(FlowLayout.RIGHT, 1, 0), null);
         ButtonGroup themes = new ButtonGroup();
         for (String name : THEMES) {
             JToggleButton t = style.toggle(CenterTheme.label(name));
@@ -291,6 +294,19 @@ public final class CenterShell {
         if (cityScaleHandler != null) {
             city.setOnScaleFleet(cityScaleHandler);
         }
+        academy = new AcademyView(style, commands);
+        academy.setOnFooterStatus(msg -> {
+            if (reply != null && msg != null && !msg.isBlank()) {
+                reply.setText(msg);
+                reply.setForeground(msg.toLowerCase(java.util.Locale.ROOT).contains("error") ? style.danger() : style.ok());
+            }
+        });
+        if (cityScaleHandler != null) {
+            academy.setOnScaleFleet(cityScaleHandler);
+        }
+        if (academyStart != null) academy.setOnStart(academyStart);
+        if (academyStop != null) academy.setOnStop(academyStop);
+        if (benchmarkStart != null) academy.setBenchmarkHandlers(benchmarkStart, benchmarkStop);
         palette = new CommandPalette(style, commands, this::activeSelection, () -> {
             if (paletteToggle != null) paletteToggle.setSelected(false);
             root.revalidate();
@@ -371,6 +387,7 @@ public final class CenterShell {
         add(editor);
         add(fights);
         add(city);
+        add(academy);
         shopPanel = new ShopPanel(style, commands, shoppingCart, this::activeSelection, () -> setShopVisible(false));
         body.add(shopPanel, "shop");
         wall.onOpenOnMap(name -> {
@@ -560,6 +577,45 @@ public final class CenterShell {
         this.cityScaleHandler = handler;
         if (city != null) {
             city.setOnScaleFleet(handler);
+        }
+        if (academy != null) {
+            academy.setOnScaleFleet(handler);
+        }
+    }
+
+    private java.util.function.Consumer<String> academyStart;
+    private java.util.function.Consumer<Boolean> academyStop;
+    private java.util.function.Consumer<String> benchmarkStart;
+    private Runnable benchmarkStop;
+
+    public AcademyView academyView() {
+        return academy;
+    }
+
+    /** Ostinato: where the academy view's Start and Stop go (the live headless source's /academy endpoints). */
+    public void setAcademyHandlers(java.util.function.Consumer<String> start, java.util.function.Consumer<Boolean> stop) {
+        this.academyStart = start;
+        this.academyStop = stop;
+        if (academy != null) {
+            academy.setOnStart(start);
+            academy.setOnStop(stop);
+        }
+    }
+
+    /** Ostinato: where the academy view's Benchmark and its Stop go (the live headless source's /benchmark endpoints). */
+    public void setBenchmarkHandlers(java.util.function.Consumer<String> start, Runnable stop) {
+        this.benchmarkStart = start;
+        this.benchmarkStop = stop;
+        if (academy != null) academy.setBenchmarkHandlers(start, stop);
+    }
+
+    public void updateBenchmark(baritone.swarm.center.feed.BenchmarkFeed feed) {
+        if (academy != null) academy.updateBenchmark(feed);
+    }
+
+    public void updateAcademy(baritone.swarm.center.feed.AcademyTelemetryFeed telemetry, SwarmView view) {
+        if (academy != null) {
+            academy.updateAcademy(telemetry, view);
         }
     }
 

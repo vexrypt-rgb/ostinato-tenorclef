@@ -1,0 +1,6 @@
+{"match":1,"format":"2v2","pad":0,"sides":[["G11","G12"],["G13","G14"]],"result":"decided","winner":1,"eliminated":["G12","G14","G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"fightMs":6250,"endMs":1796572296702}
+{"match":2,"format":"2v2","pad":0,"sides":[["G12","G13"],["G14","G11"]],"result":"decided","winner":0,"eliminated":["G14","G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"fightMs":2750,"endMs":1796572302202}
+{"match":3,"format":"2v2","pad":0,"sides":[["G12","G13"],["G14","G11"]],"result":"decided","winner":0,"eliminated":["G14","G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"fightMs":2750,"endMs":1796572307702}
+{"match":4,"format":"2v2","pad":0,"sides":[["G12","G13"],["G14","G11"]],"result":"decided","winner":0,"eliminated":["G14","G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"fightMs":2750,"endMs":1796572313202}
+{"match":5,"format":"2v2","pad":0,"sides":[["G12","G13"],["G14","G11"]],"result":"decided","winner":0,"eliminated":["G14","G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"fightMs":2750,"endMs":1796572318952}
+{"match":6,"format":"2v2","pad":0,"sides":[["G12","G13"],["G14","G11"]],"result":"decided","winner":0,"eliminated":["G13","G11","G14"],"kits":["sword.diamond@iron","sword.diamond@iron"],"fightMs":3500,"endMs":1796572325202}

@@ -1,0 +1,10 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G1"],["G10"]],"result":"decided","winner":0,"eliminated":["G10"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":0,"fightMs":2634,"endMs":1796633606699}
+{"match":2,"format":"1v1","pad":1,"sides":[["G11"],["G12"]],"result":"decided","winner":0,"eliminated":["G12"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":1,"fightMs":2634,"endMs":1796633606699}
+{"match":4,"format":"1v1","pad":1,"sides":[["G12"],["G10"]],"result":"decided","winner":0,"eliminated":["G10"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":0,"fightMs":2750,"endMs":1796633612199}
+{"match":3,"format":"1v1","pad":0,"sides":[["G1"],["G11"]],"result":"decided","winner":0,"eliminated":["G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":1,"fightMs":7316,"endMs":1796633615699}
+{"match":5,"format":"1v1","pad":1,"sides":[["G12"],["G10"]],"result":"decided","winner":1,"eliminated":["G12"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":0,"fightMs":3500,"endMs":1796633618449}
+{"match":6,"format":"1v1","pad":0,"sides":[["G1"],["G11"]],"result":"decided","winner":1,"eliminated":["G1"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":1,"fightMs":5500,"endMs":1796633624199}
+{"match":7,"format":"1v1","pad":1,"sides":[["G10"],["G12"]],"result":"decided","winner":1,"eliminated":["G10"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":0,"fightMs":5405,"endMs":1796633626604}
+{"match":8,"format":"1v1","pad":0,"sides":[["G11"],["G1"]],"result":"decided","winner":1,"eliminated":["G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":1,"fightMs":2500,"endMs":1796633629449}
+{"match":9,"format":"1v1","pad":1,"sides":[["G12"],["G10"]],"result":"decided","winner":1,"eliminated":["G12"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":0,"fightMs":4000,"endMs":1796633633699}
+{"match":10,"format":"1v1","pad":0,"sides":[["G1"],["G11"]],"result":"decided","winner":0,"eliminated":["G11"],"kits":["sword.diamond@iron","sword.diamond@iron"],"modelSide":0,"fightMs":2499,"endMs":1796633634699}

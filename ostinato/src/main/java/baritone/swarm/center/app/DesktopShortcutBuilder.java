@@ -311,7 +311,7 @@ public final class DesktopShortcutBuilder {
         return sb.toString();
     }
 
-    private static void createWindowsLnk(Path lnkPath, Path targetBat, Path iconIco, Path workDir, String description)
+    static void createWindowsLnk(Path lnkPath, Path targetBat, Path iconIco, Path workDir, String description)
             throws IOException {
         // Parameterized PowerShell via environment variables (zero shell interpolation of user paths/names)
         String ps = "$ws = New-Object -ComObject WScript.Shell; "
@@ -344,7 +344,7 @@ public final class DesktopShortcutBuilder {
         }
     }
 
-    private static void makeExecutable(Path p) {
+    static void makeExecutable(Path p) {
         try {
             Set<PosixFilePermission> perms = EnumSet.of(
                     PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE,

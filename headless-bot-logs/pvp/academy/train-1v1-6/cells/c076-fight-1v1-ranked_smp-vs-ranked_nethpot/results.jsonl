@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G10"],["G15"]],"result":"decided","winner":0,"eliminated":["G15"],"kits":["ranked:nethpot","ranked:smp"],"fightMs":14999,"endMs":1796627095470}
+{"match":2,"format":"1v1","pad":0,"sides":[["G10"],["G15"]],"result":"decided","winner":1,"eliminated":["G10"],"kits":["ranked:smp","ranked:nethpot"],"fightMs":9250,"endMs":1796627107470}
+{"match":3,"format":"1v1","pad":0,"sides":[["G15"],["G10"]],"result":"decided","winner":0,"eliminated":["G10"],"kits":["ranked:nethpot","ranked:smp"],"fightMs":73750,"endMs":1796627183970}
+{"match":4,"format":"1v1","pad":0,"sides":[["G15"],["G10"]],"result":"decided","winner":1,"eliminated":["G15"],"kits":["ranked:smp","ranked:nethpot"],"fightMs":131750,"endMs":1796627318470}

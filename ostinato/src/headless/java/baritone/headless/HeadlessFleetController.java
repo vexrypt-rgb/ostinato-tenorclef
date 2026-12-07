@@ -554,6 +554,8 @@ public final class HeadlessFleetController {
         sched.addProperty("lastTickWorkMs", scheduler.lastTickDurationNanos() / 1_000_000.0);
         sched.addProperty("maxDriftMs", scheduler.maxDriftNanos() / 1_000_000.0);
         sched.addProperty("errors", scheduler.errorCount());
+        sched.addProperty("tickThreads", scheduler.workerThreads());
+        sched.addProperty("tickWorkTotalMs", scheduler.totalTickDurationNanos() / 1_000_000.0);
         return sched;
     }
 

@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G40"],["G41"]],"result":"decided","winner":0,"eliminated":["G41"],"kits":["ranked:nethpot","sword.diamond@iron"],"fightMs":4194,"endMs":1796629850868}
+{"match":2,"format":"1v1","pad":0,"sides":[["G40"],["G41"]],"result":"decided","winner":1,"eliminated":["G40"],"kits":["sword.diamond@iron","ranked:nethpot"],"fightMs":2130,"endMs":1796629856861}
+{"match":3,"format":"1v1","pad":0,"sides":[["G41"],["G40"]],"result":"decided","winner":0,"eliminated":["G40"],"kits":["ranked:nethpot","sword.diamond@iron"],"fightMs":4250,"endMs":1796629864111}
+{"match":4,"format":"1v1","pad":0,"sides":[["G41"],["G40"]],"result":"decided","winner":1,"eliminated":["G41"],"kits":["sword.diamond@iron","ranked:nethpot"],"fightMs":5000,"endMs":1796629871861}

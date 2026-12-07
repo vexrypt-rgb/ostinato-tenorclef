@@ -876,3 +876,91 @@ Phase 5 closed (the bot's behaviour is judged close enough to vanilla). Deferred
 
 Known client-side difference, not changed (the client #pvp path must stay as it is): the client bot's ControlInput
 may have the same UseItem/look ordering that fix 1 corrected on headless. It needs a client run to confirm.
+
+## 18. Combat academy (training simulator)
+
+The academy does for PvP training what the Living City does for building. A plan of cells runs on the fleet's
+headless bots, one arena at a time. Each cell is a combination of:
+
+- a fight format: any team count and size, including uneven sides;
+- a kit from `KitCatalogue`: 18 families × 7 weapon tiers × 8 armour tiers, 624 kits in all;
+- a mode: kit check, fight, dataset, train, eval or tune.
+
+The results go to `matrix.jsonl` and `report.md`, and the Command Center shows them with `--layout academy`. Usage is in
+`ostinato/docs/combat-academy.md`; the evidence, with exact commands and numbers, is in
+`headless-bot-logs/pvp/academy/README.md`.
+
+Live results on Paper 26.3 with 16 bots:
+
+- **Kit check.** 624 of 624 kits passed (1246 item checks, 0 failures, 0 admin errors). Negative controls (a bad item, a
+  bad slot, an absent player, an over-stacked pearl) are each caught.
+- **curriculum-1 (55 cells, 0 failed).** Every format, from 1v1 to ffa8 and uneven:1v2, decided every match.
+  - The model trained on that run's own tagged dataset (96 fights) showed no lift: rate 0.2-0.4 against a fair share
+    of 0.33-0.5, with every 95% interval containing the fair share.
+- **Bugs found and fixed.** Both are in the shared combat code, so they also change the client #pvp path, but only in
+  the states that were broken:
+  1. The copper sword and axe were missing from `CombatInventory.SWORDS`/`AXES`, so copper kits fought barehanded
+     (0/4 decided). After the fix: 8/8 in 1v1 and 2v2. `CombatWeaponTiersTest` now checks the lists against the item
+     registry.
+  2. With no sword, axe, spear or mace (fists, a bow, a crossbow, a thrown trident), `CombatMelee.prepare` selected
+     slot -1 and decided "swap" every tick. Before the fix, bare, bow, crossbow and trident each decided 0/4; after it,
+     8/8 each, and trident beat axe 6/8. `HeadlessPvpTest.aFighterWithNoMeleeWeaponStillFights` failed before the fix
+     and passes after it.
+- **Still open.**
+  - Crystal mirrors run past 90 s; their fighters are active (3 totems each).
+  - Spear mirrors are slow.
+  - Bow and crossbow lose to melee (bow vs sword 1/8).
+  - A thrown trident is never picked up again.
+  - 2v2 bare fights time out half the time.
+
+Added afterwards:
+
+- **Ranked kits.** `ranked:pot`, `ranked:nethpot`, `ranked:smp`, `ranked:mace`, `ranked:crystal.lt` and
+  `ranked:crystal.ht` copy PvPTiers' published testing kits (fetched 2026-12-06).
+  - The kit check passed 6 of 6.
+  - With a 300 s timeout, 1v1 decided pot 4/4 (194.7 s), nethpot 4/4 (242.2 s), smp 4/4 (42.9 s), mace 1/4, and
+    crystal 0/4 (both fighters drop to 1-2 health, but 8-14 totems outlast 300 s).
+  - The tier list's Axe, Sword and UHC kits could not be fetched; our own versions stay.
+- **Several cells at once (`"concurrent"`, default 8 from `/academy/start`).** Each running cell has its own row of
+  pads and its own bots. The largest formats are seated first; a cell that does not fit holds its place; a train cell
+  waits for every earlier cell, and an `@trained` eval waits for training.
+  - The same 30-match mixed plan (1v1 to 4v4v5) took 270.0 s one at a time, 199.5 s side by side in plan order, and
+    142.5 s side by side with the largest formats first.
+
+- **Crystal and mace fixes (crystal-mace-fix-1 and -2, 1v1, 6 matches per kit, 300 s timeout, Easy).**
+  - Headless mirror, which brings the bots closer to the 26.3 client:
+    - A held attack key keeps digging the block under the crosshair (`continueAttack`, with the 5-tick delay after a
+      break).
+    - The server's difficulty packet reaches the bot's level.
+    - `LocalPlayer.moveTowardsClosestSpace` now runs before travel. In fix-1 one fighter (G8-2-G9) pearled into the
+      pad's barrier wall and walked out the far side; its foe held the attack key on the barrier until the timeout.
+      Barrier suffocates in 26.3 (`#causes_suffocation` is `#blocks_motion`).
+  - Shared combat code, which also changes the client #pvp path:
+    - The crystal and anchor forecast follows vanilla's order: difficulty, then armour, then Resistance, then
+      Protection and Blast Protection. It had read Normal and stopped after armour: 36.4 forecast where 2.5 lands.
+    - Crystal, anchor and obsidian placements need a clickable face (`clickPoint`).
+    - Crystal play backs off a foe closer than 1.8.
+    - Off the dive, the mace play leaves the sword-or-axe choice to melee (it had re-picked the sword over melee's
+      axe every tick), and a shield block keeps a mace, sword or axe in hand instead of swapping to the mace.
+    - A dive onto a raised shield holds the axe until it swings (`breachSlam`). The dive re-picked the mace every
+      tick, undoing the axe pick a tick before it took effect, so neither swung: train-1v1-1 G9-12-G8 ticks
+      151-156 and 629-632. The mace/axe swaps in crystal-mace-fix-1 G4-1-G5 (logged as the foe's item) are this
+      diver, not the blocking side, as first written.
+    - A walled-off fighter digs only blocks it can break: barrier and bedrock report a hardness of -1, which passed
+      the old `< 10` test.
+  - Arena: walls are 64 high and two thick, because a sprint away beats the push-out through a single block.
+  - Results:
+
+    | Run | Mace decided | Mace dealt per fighter | Mace `dig` ticks | Crystal dealt per fighter |
+    |---|---|---|---|---|
+    | crystal-mace-fix-1 | 0/6 | 103.9 | 18.6% | 190.2 |
+    | crystal-mace-fix-2 | 2/6 (242.3 s) | 124.6 | 0% | 195.3 |
+
+  - Crystal is still 0/12. On Easy a blast loses half its damage before armour (about 2.5 per blast through
+    Protection IV netherite), while a sword hit is not scaled by difficulty, and 8-14 totems with 64 golden apples
+    outlast 300 s. Crystal cells are judged on damage and on the tuner's margin, not on wins.
+- **Training flags.**
+  - A `tune` cell with `"dataset": true` records the fights it tunes on.
+  - `"shared": true` tunes the run's own learner, saved in `<run>/tune/autotune.txt` and resumed from there.
+  - `"validate": true` plays a copy of that learner's trusted values against the baselines. It waits for every
+    shared tune cell before it.

@@ -34,6 +34,19 @@ public interface ICombatInput {
     /** Whether the use key is held. */
     boolean useHeld();
 
+    /**
+     * Whether an attack or use press of this tick has not been handled yet. Vanilla handles keybinds only with no screen
+     * open, and opening one releases every key, so a screen opened now would swallow that click.
+     */
+    boolean clickPending();
+
+    /**
+     * Whether a click pressed this tick is handled before this tick's move, from the eye where the player stands now (a
+     * handleKeybinds run in the same tick), rather than at the start of the next tick, from the eye this tick's move
+     * reaches (a key press queued for the client). An aim for a click is taken from that eye.
+     */
+    boolean clicksBeforeMove();
+
     /** The entity under the crosshair this tick, or null. */
     Entity crosshairEntity();
 

@@ -1,0 +1,11 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"fightMs":600000,"endMs":1796621464720}
+{"match":2,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":1,"eliminated":["G20"],"kits":["ranked:mace","ranked:mace"],"fightMs":373750,"endMs":1796621839970}
+{"match":3,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":0,"eliminated":["G20"],"kits":["ranked:mace","ranked:mace"],"fightMs":403000,"endMs":1796622245720}
+{"match":4,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":0,"eliminated":["G20"],"kits":["ranked:mace","ranked:mace"],"fightMs":364250,"endMs":1796622612720}
+{"match":5,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":1,"eliminated":["G3"],"kits":["ranked:mace","ranked:mace"],"fightMs":148500,"endMs":1796622763970}
+{"match":6,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:mace","ranked:mace"],"fightMs":343750,"endMs":1796623110470}
+{"match":7,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":1,"eliminated":["G20"],"kits":["ranked:mace","ranked:mace"],"fightMs":460250,"endMs":1796623573470}
+{"match":8,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":1,"eliminated":["G3"],"kits":["ranked:mace","ranked:mace"],"fightMs":331250,"endMs":1796623907470}
+{"match":9,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:mace","ranked:mace"],"fightMs":307000,"endMs":1796624217220}
+{"match":10,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:mace","ranked:mace"],"fightMs":63500,"endMs":1796624283470}
+{"match":11,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:mace","ranked:mace"],"fightMs":270500,"endMs":1796624556720}

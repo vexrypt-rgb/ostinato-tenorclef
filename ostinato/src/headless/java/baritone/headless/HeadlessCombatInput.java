@@ -65,6 +65,10 @@ public final class HeadlessCombatInput implements ICombatInput {
     private boolean attackPulse, usePulse;
     private int hotbar = -1;
     private boolean useHeld;
+    /** The attack key as it was last tick, so the tick it goes down is a click. */
+    private boolean attackDown;
+    /** MultiPlayerGameMode.destroyDelay. */
+    private int destroyDelay;
 
     /** Minecraft.hitResult: picked once at the head of the tick. */
     private HitResult hit;
@@ -178,14 +182,20 @@ public final class HeadlessCombatInput implements ICombatInput {
             if (hotbar >= 0) {
                 player.getInventory().setSelectedSlot(hotbar); // the slot key; the packet follows with the next action or tick
             }
+            // a held attack key (Input.CLICK_LEFT) is down, and the tick it goes down is a click (KeyMapping.click), as
+            // the client's ControlInput.holdAttack sets keyAttack down and clicks it on the first tick it owns it
+            boolean held = keys.isInputForcedDown(baritone.api.utils.input.Input.CLICK_LEFT);
+            boolean pressed = held && !attackDown;
+            attackDown = held;
+            boolean startedAttack = false;
             if (player.isUsingItem()) {
                 if (!useHeld) {
                     releaseUsingItem();
                 }
                 // while an item is in use the attack and use clicks are swallowed
             } else {
-                if (attackPulse) {
-                    startAttack();
+                if (attackPulse || pressed) {
+                    startedAttack = startAttack();
                 }
                 if (usePulse) {
                     startUseItem();
@@ -194,12 +204,47 @@ public final class HeadlessCombatInput implements ICombatInput {
             if (useHeld && rightClickDelay == 0 && !player.isUsingItem()) {
                 startUseItem();
             }
+            continueAttack(!startedAttack && (held || attackPulse));
             if (missTime > 0) {
                 missTime--;
             }
         } finally {
             attackPulse = usePulse = false;
             hotbar = -1;
+        }
+    }
+
+    /**
+     * Minecraft.continueAttack: with the attack key held, keep digging the block under the crosshair
+     * (MultiPlayerGameMode.continueDestroyBlock, a Punch each tick it is still mining); with it up, the miss lockout ends
+     * and a dig in progress is aborted (stopDestroyBlock).
+     */
+    private void continueAttack(boolean down) {
+        if (!down) {
+            missTime = 0;
+        }
+        if (missTime > 0 || player.isUsingItem() || player.getMainHandItem().has(DataComponents.PIERCING_WEAPON)) {
+            return;
+        }
+        if (down && hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK) {
+            BlockPos pos = blockHit.getBlockPos();
+            if (!level.getBlockState(pos).isAir()) {
+                if (destroyDelay > 0) { // MultiPlayerGameMode.destroyDelay: 5 ticks after a block breaks, still "mining"
+                    destroyDelay--;
+                    controller.punch();
+                    swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+                    return;
+                }
+                boolean was = controller.destroying();
+                controller.onPlayerDamageBlock(pos, blockHit.getDirection());
+                if (was && !controller.destroying()) {
+                    destroyDelay = 5; // the STOP went out this tick
+                }
+                swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+                digs++;
+            }
+        } else {
+            controller.resetBlockRemoving();
         }
     }
 
@@ -471,6 +516,18 @@ public final class HeadlessCombatInput implements ICombatInput {
         attackPulse = true;
     }
 
+    /** A press not yet through {@link #flush}, which handles it (or, with the inventory open, drops it). */
+    @Override
+    public boolean clickPending() {
+        return attackPulse || usePulse;
+    }
+
+    /** {@link #flush} handles this tick's presses after the fight ran and before the movement packet. */
+    @Override
+    public boolean clicksBeforeMove() {
+        return true;
+    }
+
     @Override
     public void selectHotbar(int slot) {
         hotbar = slot;
@@ -546,7 +603,8 @@ public final class HeadlessCombatInput implements ICombatInput {
         if (inventoryOpen) {
             closeScreen();
         }
-        attackPulse = usePulse = useHeld = false;
+        attackPulse = usePulse = useHeld = attackDown = false;
+        destroyDelay = 0;
         hotbar = -1;
         hit = null;
         rightClickDelay = 0;

@@ -300,6 +300,8 @@ final class CombatPolicy {
          */
         final Tuned smashCrit = new Tuned("mace.smashCrit", "mace", "spear", 0, 0, 1, 1, 1);
         final int critLead = (int) param("mace.critLead", 6, 2, 20);
+        /** The charge the mace has before the hop's wind charge is thrown; the flight adds the rest (0.7 at the median). */
+        final float hopCharge = (float) param("mace.hopCharge", 0.25, 0.0, 1.0);
         /** Wind-charge flick: fall time (ticks) window and the combined charge that makes it worth it. */
         final int flickLo = (int) param("mace.flickLo", 14, 8, 20);
         final int flickHi = (int) param("mace.flickHi", 26, 20, 40);

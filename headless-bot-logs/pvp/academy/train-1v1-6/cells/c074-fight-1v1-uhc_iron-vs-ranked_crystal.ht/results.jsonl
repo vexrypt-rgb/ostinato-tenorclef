@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G12"],["G2"]],"result":"decided","winner":0,"eliminated":["G2"],"kits":["ranked:crystal.ht","uhc@iron"],"fightMs":12747,"endMs":1796627025220}
+{"match":2,"format":"1v1","pad":1,"sides":[["G5"],["G7"]],"result":"decided","winner":0,"eliminated":["G7"],"kits":["uhc@iron","ranked:crystal.ht"],"fightMs":131748,"endMs":1796627144221}
+{"match":3,"format":"1v1","pad":0,"sides":[["G12"],["G2"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:crystal.ht","uhc@iron"],"fightMs":240000,"endMs":1796627267970}
+{"match":4,"format":"1v1","pad":1,"sides":[["G5"],["G7"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["uhc@iron","ranked:crystal.ht"],"fightMs":240003,"endMs":1796627387224}

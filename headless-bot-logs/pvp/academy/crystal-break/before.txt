@@ -1,0 +1,23 @@
+fight logs 6, minutes 18.0, results {'lost': 6}
+explosion-like target drops 46 (2.6/min, 4.7 hp/min)
+  @hit~                         55.4% of ticks
+  @idle                         26.6% of ticks
+  (not crystal)                 13.0% of ticks
+  @back                         12.2% of ticks
+  @put-aim                       2.2% of ticks
+  @put-sel                       0.8% of ticks
+  @put-use                       0.5% of ticks
+  @anchor-aim                    0.3% of ticks
+  @obs-aim                       0.3% of ticks
+  @anchor-sel                    0.2% of ticks
+  @hit                           0.2% of ticks
+  @obs-sel                       0.1% of ticks
+  @obs-use                       0.1% of ticks
+  @charge                        0.1% of ticks
+fight-20261207-061113-D1-1-D2.log.gz ticks 3605 lowest  9.14 taken  124.2 gapples 8
+fight-20261207-061415-D1-2-D2.log.gz ticks 3600 lowest  8.75 taken  123.9 gapples 7
+fight-20261207-061717-D1-3-D2.log.gz ticks 3600 lowest  9.59 taken  134.2 gapples 8
+fight-20261207-061113-D2-1-D1.log.gz ticks 3605 lowest  9.97 taken  129.4 gapples 8
+fight-20261207-061415-D2-2-D1.log.gz ticks 3600 lowest  6.76 taken  122.7 gapples 7
+fight-20261207-061717-D2-3-D1.log.gz ticks 3600 lowest  8.84 taken  143.1 gapples 9
+crystal 60.4%, strafe 19.7%, eat 8.4%, hit 6.0%, jump 2.7%, dig 1.0%, swap 1.0%, chase 0.8%

@@ -32,8 +32,19 @@ import numpy as np
 MAGIC = b"OSTGATE1"
 
 
-def load(data_dir, winners_only=False):
-    """Fights as dicts: name, kit, result, X (ticks x features), stages (list of str or None)."""
+def tag_matches(tag, prefixes):
+    """A fight's manifest tag against --tag prefixes: no prefixes takes every fight; a prefix takes its tag and every
+    tag under it (academy cells are tagged run/cell, so the run's id takes the whole run)."""
+    if not prefixes:
+        return True
+    if not tag:
+        return False
+    return any(tag == p or tag.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+
+def load(data_dir, winners_only=False, tags=None):
+    """Fights as dicts: name, kit, result, X (ticks x features), stages (list of str or None). {tags}: only fights whose
+    manifest tag is one of these or under one (see tag_matches)."""
     fights, schema = [], None
     for path in sorted(glob.glob(os.path.join(data_dir, "**", "fight-*.jsonl.gz"), recursive=True)):
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -43,6 +54,8 @@ def load(data_dir, winners_only=False):
         man, res = json.loads(lines[0]), json.loads(lines[-1])
         if man.get("kind") != "manifest" or res.get("kind") != "result":
             continue
+        if not tag_matches(man.get("tag"), tags):
+            continue  # before the schema check: other runs' fights in the same tree do not count
         key = (man["schema"], man["hash"], tuple(man["features"]))
         if schema is None:
             schema = key
@@ -209,10 +222,12 @@ def main(argv=None):
     ap.add_argument("--all-ticks", action="store_true",
                     help="train on every tick a stage acted, not only where it started (the gate never sees the rest)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--tag", action="append", default=[],
+                    help="only fights whose manifest tag is this or under it (repeatable; the combat academy tags run/cell)")
     a = ap.parse_args(argv)
     t0 = time.time()
     rng = np.random.default_rng(a.seed)
-    fights, schema = load(a.data, a.winners_only)
+    fights, schema = load(a.data, a.winners_only, a.tag)
     tr, va, ho = split(fights, a.val, a.holdout_kit, a.seed)
     counts = {}
     onset_only = not a.all_ticks

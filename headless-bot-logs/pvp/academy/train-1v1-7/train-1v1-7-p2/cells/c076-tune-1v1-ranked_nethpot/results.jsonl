@@ -1,0 +1,10 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240087,"endMs":1796631424949}
+{"match":2,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796631666449}
+{"match":3,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"decided","winner":1,"eliminated":["G73"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":202250,"endMs":1796631870199}
+{"match":4,"format":"1v1","pad":0,"sides":[["G74"],["G73"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"kitMissing":{"G73":["netherite_leggings","totem_of_undying","netherite_chestplate","netherite_helmet","netherite_boots"]},"fightMs":240165,"endMs":1796632112949}
+{"match":5,"format":"1v1","pad":0,"sides":[["G74"],["G73"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240249,"endMs":1796632354699}
+{"match":6,"format":"1v1","pad":0,"sides":[["G74"],["G73"]],"result":"decided","winner":1,"eliminated":["G74"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":183750,"endMs":1796632539949}
+{"match":7,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796632782699}
+{"match":8,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796633024199}
+{"match":9,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796633265699}
+{"match":10,"format":"1v1","pad":0,"sides":[["G73"],["G74"]],"result":"decided","winner":1,"eliminated":["G73"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":234249,"endMs":1796633501449}

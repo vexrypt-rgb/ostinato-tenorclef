@@ -265,8 +265,12 @@ final class CombatShield {
             phase.maceCool = 20;
         }
         if (shield && ticksLeft <= 30 && away.length() < 6) { // a shield takes ~5 ticks to count as raised
-            int hand = inv.slotOf(me, Items.MACE);
-            if (hand >= 0 && !hands.select(me, hand)) return hands.decide("swap");
+            // The use key goes to the main hand first: put away what would take it (food, a pearl, a wind charge). A
+            // sword or axe already lets the shield rise, and a swap zeroes the attack charge for the swing after the block.
+            if (!keepsHandWhileBlocking(me.getMainHandItem().getItem())) {
+                int hand = inv.slotOf(me, Items.MACE);
+                if (hand >= 0 && !hands.select(me, hand)) return hands.decide("swap");
+            }
             // face where it is now: a landing point predicted onto our own spot has no bearing, and a shield
             // only covers the front half, so a diver that ends up behind us gets through
             Vec3 tp = defense.shieldBearing(me, target, targeting.velocity(target), lastShieldTick, ticksLeft);
@@ -286,6 +290,11 @@ final class CombatShield {
         hands.key(Input.MOVE_FORWARD);
         hands.key(Input.SPRINT);
         return hands.decide(shield ? "dodge" : me.getOffhandItem().getItem() == Items.SHIELD ? "dodge-cd" : "dodge-off");
+    }
+
+    /** A main-hand item with no use of its own, so the use key raises the offhand shield: a mace, a sword or an axe. */
+    static boolean keepsHandWhileBlocking(net.minecraft.world.item.Item held) {
+        return held == Items.MACE || CombatMace.meleeInHand(held);
     }
 
     boolean shieldDive(Player me, LivingEntity target, double dist) {

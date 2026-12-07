@@ -1,0 +1,5 @@
+sword                      drops= 2646 per-fight= 119.6 median= 2.50 p90= 2.50 max= 4.34 count>=6: 0
+no-swing (explosion etc.)  drops=  575 per-fight=  19.6 median= 1.68 p90= 3.03 max= 4.58 count>=6: 0
+fight logs 48 results {'lost': 48} minutes 3.42 golden apples/log 10.1
+lowest own health in the fight: median 9.65 p10 6.45
+dec: crystal 53.8%, strafe 17.9%, eat 8.5%, hit 5.6%, chase 5.3%, jump 2.2%, crystal+foot- 2.0%, crystal+foot 1.6%, swap 0.9%, dig 0.6%

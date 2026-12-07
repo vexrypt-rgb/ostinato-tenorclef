@@ -313,7 +313,8 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                     dataset = new CombatDataset(rec != null ? rec.resolve("dataset") : stateDir(baritone).resolve("pvpdataset"), world == null ? null : world.botId());
                 }
                 ICombatModel m = model();
-                dataset.begin(target.getName().getString(), tuneKit, tuneContext, policy.setting(), m == null ? null : m.name(), false);
+                dataset.begin(target.getName().getString(), tuneKit, tuneContext, policy.setting(), m == null ? null : m.name(), false,
+                        Baritone.settings().pvpDatasetTag.value);
             }
         }
         if (!bombardFightActive) {
@@ -422,7 +423,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
 
             // crystals and anchors reach further than a sword, and blowing them is also how we clear a wall of them
             if (stage("crystal") && explosives.crystal(me, target)) {
-                if (dist <= DRIVE) movement.steer(me, target, dist, chase, melee.critArmed);
+                if (dist <= DRIVE && !explosives.space(me, target)) movement.steer(me, target, dist, chase, melee.critArmed);
                 return taken("crystal", decide("crystal"));
             }
             Vec3 bomb = stage("clear") ? explosives.hazard(me) : null;
@@ -479,7 +480,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                             + (ctx.combatInput().screenOpen() ? " scr=" + ctx.combatInput().screenName() : "")
                             + (me.getCooldowns().isOnCooldown(me.getOffhandItem()) ? " offcd" : "")
                             + (ctx.combatInput().useHeld() ? " use" : "") + " k" + click.clickKind,
-                    tickDec + brokeNote, attacks);
+                    tickDec + brokeNote + explosives.note(), attacks);
             click.clickKind = '-';
             // after the tick's row, so a window's line is stamped with the tick that closed it
             if (!bombardLearningExcluded) {

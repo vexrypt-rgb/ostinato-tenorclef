@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G8"],["G9"]],"result":"decided","winner":0,"eliminated":["G9"],"kits":["ranked:crystal.lt","sword.diamond@iron"],"fightMs":21500,"endMs":1796621038470}
+{"match":2,"format":"1v1","pad":0,"sides":[["G8"],["G9"]],"result":"decided","winner":1,"eliminated":["G8"],"kits":["sword.diamond@iron","ranked:crystal.lt"],"fightMs":6250,"endMs":1796621047470}
+{"match":3,"format":"1v1","pad":0,"sides":[["G9"],["G8"]],"result":"decided","winner":0,"eliminated":["G8"],"kits":["ranked:crystal.lt","sword.diamond@iron"],"fightMs":7500,"endMs":1796621057470}
+{"match":4,"format":"1v1","pad":0,"sides":[["G9"],["G8"]],"result":"decided","winner":1,"eliminated":["G9"],"kits":["sword.diamond@iron","ranked:crystal.lt"],"fightMs":24500,"endMs":1796621084720}

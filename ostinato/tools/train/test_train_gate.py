@@ -16,14 +16,17 @@ import train_gate  # noqa: E402
 FEATS = ["a", "b", "c"]
 
 
-def write_fight(d, name, rng, kit="k1"):
+def write_fight(d, name, rng, kit="k1", tag=None):
     rows = []
     for t in range(200):
         f = rng.uniform(-1, 1, len(FEATS))
         stage = "eat" if f[0] < -0.3 else ("close" if f[1] > 0.2 else "melee")
         rows.append({"t": t, "stage": stage, "dec": "-", "f": [round(float(v), 4) for v in f]})
     with gzip.open(os.path.join(d, name), "wt") as out:
-        out.write(json.dumps({"kind": "manifest", "schema": 1, "hash": "abc", "features": FEATS, "kit": kit}) + "\n")
+        man = {"kind": "manifest", "schema": 1, "hash": "abc", "features": FEATS, "kit": kit}
+        if tag:
+            man["tag"] = tag
+        out.write(json.dumps(man) + "\n")
         for r in rows:
             out.write(json.dumps(r) + "\n")
         out.write(json.dumps({"kind": "result", "result": "win", "ticks": len(rows)}) + "\n")
@@ -51,6 +54,21 @@ def main():
                               "--holdout-kit", "k2"])
         assert on["rows_are"] == "onsets"
         assert 0 < on["rows"]["holdout"] < 200, on["rows"]
+        # --tag: the academy's run/cell tags; a run id takes all its cells, other runs and untagged fights stay out
+        assert train_gate.tag_matches("run1/dataset-1v1-sword", ["run1"])
+        assert not train_gate.tag_matches("run10/x", ["run1"])
+        assert not train_gate.tag_matches(None, ["run1"])
+        assert train_gate.tag_matches(None, [])
+        tagged = os.path.join(d, "tagged")
+        os.makedirs(os.path.join(tagged, "run1", "cell"))
+        os.makedirs(os.path.join(tagged, "old"))
+        for i in range(12):
+            write_fight(os.path.join(tagged, "run1", "cell"), "fight-t%02d.jsonl.gz" % i, rng, tag="run1/cell")
+        for i in range(5):
+            write_fight(os.path.join(tagged, "old"), "fight-o%02d.jsonl.gz" % i, rng)
+        tg = train_gate.main(["--data", tagged, "--out", os.path.join(d, "tag.bin"), "--epochs", "5", "--hidden", "8",
+                              "--all-ticks", "--tag", "run1"])
+        assert tg["fights"]["train"] + tg["fights"]["val"] == 12, tg["fights"]
         print("ok: val accuracy %.3f, on onsets %.3f" % (rep["val"]["accuracy"], on["val"]["accuracy"]))
 
 

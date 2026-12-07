@@ -1,0 +1,8 @@
+{"match":3,"format":"1v1","pad":2,"sides":[["G14"],["G15"]],"result":"decided","winner":1,"eliminated":["G14"],"kits":["axe.diamond@iron","trident@iron"],"fightMs":3000,"endMs":1796566769173}
+{"match":5,"format":"1v1","pad":4,"sides":[["G3"],["G4"]],"result":"decided","winner":1,"eliminated":["G3"],"kits":["axe.diamond@iron","trident@iron"],"fightMs":3000,"endMs":1796566769173}
+{"match":6,"format":"1v1","pad":5,"sides":[["G5"],["G6"]],"result":"decided","winner":0,"eliminated":["G6"],"kits":["trident@iron","axe.diamond@iron"],"fightMs":3000,"endMs":1796566769173}
+{"match":7,"format":"1v1","pad":6,"sides":[["G7"],["G8"]],"result":"decided","winner":1,"eliminated":["G7"],"kits":["axe.diamond@iron","trident@iron"],"fightMs":4000,"endMs":1796566770173}
+{"match":1,"format":"1v1","pad":0,"sides":[["G1"],["G10"]],"result":"decided","winner":1,"eliminated":["G1"],"kits":["axe.diamond@iron","trident@iron"],"fightMs":5750,"endMs":1796566771923}
+{"match":4,"format":"1v1","pad":3,"sides":[["G16"],["G2"]],"result":"decided","winner":1,"eliminated":["G16"],"kits":["trident@iron","axe.diamond@iron"],"fightMs":6000,"endMs":1796566772173}
+{"match":2,"format":"1v1","pad":1,"sides":[["G11"],["G12"]],"result":"decided","winner":1,"eliminated":["G11"],"kits":["trident@iron","axe.diamond@iron"],"fightMs":6500,"endMs":1796566772673}
+{"match":8,"format":"1v1","pad":2,"sides":[["G9"],["G13"]],"result":"decided","winner":0,"eliminated":["G13"],"kits":["trident@iron","axe.diamond@iron"],"fightMs":3000,"endMs":1796566773673}

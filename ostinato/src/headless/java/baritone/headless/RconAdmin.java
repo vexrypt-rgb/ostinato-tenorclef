@@ -32,6 +32,27 @@ public final class RconAdmin implements ArenaAdmin {
         this.password = password;
     }
 
+    /** Ostinato: the environment variable a launcher sets the RCON password in, so it is on no command line or script. */
+    public static final String PASSWORD_ENV = "OSTINATO_RCON_PASSWORD";
+
+    /**
+     * Ostinato: RCON from a request's {@code "rcon": {"host","port","password"}}, each defaulting to the fleet's launch
+     * settings: {@code -Dostinato.rcon.host} (127.0.0.1), {@code .port} (25575), {@code .password}, and for the password
+     * then the {@value #PASSWORD_ENV} environment variable.
+     */
+    static RconAdmin fromRequest(com.google.gson.JsonObject rcon) {
+        com.google.gson.JsonObject r = rcon == null ? new com.google.gson.JsonObject() : rcon;
+        return new RconAdmin(CombatAcademy.str(r, "host", System.getProperty("ostinato.rcon.host", "127.0.0.1")),
+                CombatAcademy.num(r, "port", Integer.getInteger("ostinato.rcon.port", 25575)),
+                CombatAcademy.str(r, "password", defaultPassword(System.getProperty("ostinato.rcon.password"), System.getenv(PASSWORD_ENV))));
+    }
+
+    /** The launch-time password: the system property, else the environment variable, else none. */
+    static String defaultPassword(String property, String env) {
+        if (property != null && !property.isEmpty()) return property;
+        return env == null ? "" : env;
+    }
+
     @Override
     public synchronized List<String> run(List<String> commands) {
         List<String> out = new ArrayList<>(commands.size());

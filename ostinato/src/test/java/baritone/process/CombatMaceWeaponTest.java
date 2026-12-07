@@ -1,0 +1,62 @@
+package baritone.process;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.Items;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Ostinato: off the dive, the mace play puts the mace or a wind charge away and leaves the sword-or-axe choice to melee,
+ * which takes the axe to a raised shield. Re-picking the sword whenever an axe was in hand made a sword/axe swap loop,
+ * a run of ticks without a swing, 5 to 12 times in every ranked-kits-2 mace fight.
+ */
+public class CombatMaceWeaponTest {
+
+    @BeforeClass
+    public static void boot() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test
+    public void swordsAndAxesAreLeftToMelee() {
+        assertTrue(CombatMace.meleeInHand(Items.NETHERITE_SWORD));
+        assertTrue("the axe melee drew for a shield stays out", CombatMace.meleeInHand(Items.NETHERITE_AXE));
+        assertTrue(CombatMace.meleeInHand(Items.COPPER_AXE));
+    }
+
+    @Test
+    public void theMaceAndWhatItFliesWithArePutAway() {
+        assertFalse(CombatMace.meleeInHand(Items.MACE));
+        assertFalse(CombatMace.meleeInHand(Items.WIND_CHARGE));
+        assertFalse(CombatMace.meleeInHand(Items.GOLDEN_APPLE));
+    }
+
+    @Test
+    public void aBlockKeepsAWeaponThatLeavesTheUseKeyToTheShield() {
+        // a weapon already in hand lets the shield rise: no swap, so no lost charge
+        assertTrue(CombatShield.keepsHandWhileBlocking(Items.NETHERITE_AXE));
+        assertTrue(CombatShield.keepsHandWhileBlocking(Items.NETHERITE_SWORD));
+        assertTrue(CombatShield.keepsHandWhileBlocking(Items.MACE));
+        // these have a use of their own, which the use key would start instead of the shield
+        assertFalse(CombatShield.keepsHandWhileBlocking(Items.GOLDEN_APPLE));
+        assertFalse(CombatShield.keepsHandWhileBlocking(Items.WIND_CHARGE));
+        assertFalse(CombatShield.keepsHandWhileBlocking(Items.ENDER_PEARL));
+    }
+
+    @Test
+    public void aDiveOntoARaisedShieldKeepsTheAxeUntilItSwings() {
+        // train-1v1-1 G9-12-G8 t151-156: falling 2.7 above a raised shield, in reach, no axe swung yet
+        assertTrue(CombatMace.breachSlam(true, true, 2.7, 1000, 2.79));
+        // then the mace: no shield, no axe, a fresh axe swing, a short fall, or out of reach
+        assertFalse(CombatMace.breachSlam(false, true, 2.7, 1000, 2.79));
+        assertFalse(CombatMace.breachSlam(true, false, 2.7, 1000, 2.79));
+        assertFalse("the axe swung this tick: the mace lands next", CombatMace.breachSlam(true, true, 2.7, 0, 2.79));
+        assertFalse(CombatMace.breachSlam(true, true, 1.0, 1000, 2.79));
+        assertFalse(CombatMace.breachSlam(true, true, 2.7, 1000, 3.2));
+    }
+}

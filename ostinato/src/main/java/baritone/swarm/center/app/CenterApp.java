@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <pre>
  *   java -cp &lt;jar&gt; baritone.swarm.center.app.CenterApp --dir &lt;swarmCenterDir&gt;
- *        [--theme dark|light|high-contrast|colorblind] [--layout wall|map|editor|fights] [--pos x,y] [--log file]
+ *        [--theme dark|light|high-contrast|colorblind] [--layout wall|map|editor|fights|city|academy] [--pos x,y] [--log file]
  *        [--fight-dir path]                       live combat-matrix directory for the Fights tab
  *        [--fake N]                               moving demo swarm of N bots (DemoSwarm), no files, no host
  *        [--auto "secs|bot|formId|arg=value,..."] press a tile button programmatically (live checks; no mouse)
@@ -136,8 +136,17 @@ public final class CenterApp {
             if (shell.cityView() != null) {
                 shell.cityView().configureShortcutPaths(resolveRepoRoot(), prefs, null, liveControlPort);
             }
+            if (shell.academyView() != null) {
+                shell.academyView().configureShortcutPaths(resolveRepoRoot(), prefs, null, liveControlPort);
+            }
             if (liveHeadless != null) {
                 shell.setOnScaleFleet(liveHeadless::scaleFleet);
+                shell.setAcademyHandlers(
+                        planJson -> liveHeadless.startAcademy(planJson, body -> SwingUtilities.invokeLater(() -> shell.academyView().reply(body))),
+                        abort -> liveHeadless.stopAcademy(abort, body -> SwingUtilities.invokeLater(() -> shell.academyView().reply(body))));
+                shell.setBenchmarkHandlers(
+                        json -> liveHeadless.startBenchmark(json, body -> SwingUtilities.invokeLater(() -> shell.academyView().benchmarkReply(body))),
+                        () -> liveHeadless.stopBenchmark(body -> SwingUtilities.invokeLater(() -> shell.academyView().benchmarkReply(body))));
             }
             JFrame frame = frame(shell, pos);
             Probe probe = new Probe(logger, first(a, "shots") == null ? null : Path.of(first(a, "shots")));
@@ -148,6 +157,8 @@ public final class CenterApp {
                     shell.update(view, read);
                     if (liveHeadless != null) {
                         shell.updateCity(liveHeadless.cityWorld(), liveHeadless.cityTelemetry(), view);
+                        shell.updateAcademy(liveHeadless.academyTelemetry(), view);
+                        shell.updateBenchmark(liveHeadless.benchmark());
                     }
                     probe.after(shell, view);
                 });

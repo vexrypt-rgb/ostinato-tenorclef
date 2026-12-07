@@ -21,11 +21,34 @@ TenorClef repo, and use pinned jars in `tenorclef/libs/`.
 ## Install (players)
 
 Download the 26.3 jars from this repository's [releases](https://github.com/vexrypt-rgb/ostinato-tenorclef/releases).
-Current pair: **Ostinato v1.31.0** (tag `ostinato-v1.31.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`,
-unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.31.0.jar` and
+Current pair: **Ostinato v1.32.0** (tag `ostinato-v1.32.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`,
+unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.32.0.jar` and
 `tenorclef-mc26.3-v0.30.0.jar` in `mods/`. Older Minecraft lines are still in the
 [Ostinato](https://github.com/vexrypt-rgb/Ostinato/releases) and
 [TenorClef](https://github.com/vexrypt-rgb/TenorClef/releases) repositories.
+
+## Combat academy: training loop (headless, in progress)
+
+- A training round tunes and records in the same fights: a `tune` stage with `"dataset": true, "shared": true`
+  tunes the run's own learner and records the fights for the AI.
+- A `train` cell trains the model on everything recorded so far.
+- The round's check has two parts:
+  - a `tune` stage with `"validate": true` plays the tuned values against the baseline;
+  - an `eval` stage with `"model": "@trained"` plays the model against the heuristic bot, one cell per kit.
+- Arena walls are now 64 high and two thick.
+- Headless bots now ease out of blocks the way the 26.3 client does.
+- The crystal and mace fixes are listed in `HEADLESS_PVP_PLAN.md` section 18. Some of them change shared combat code,
+  so they also apply to the client's `#pvp`.
+- Details: `ostinato/docs/combat-academy.md` ("Cell flags").
+
+## What's new in Ostinato v1.32.0
+
+- **Headless PvP training**: a fleet of headless bots fights on a Paper server with the same combat code as `#pvp`,
+  using only vanilla client packets. It can tune the bots, record fights, train the combat model and test the model
+  against the bots, kit by kit.
+- Run it from the Command Center (`--layout academy`), with a **machine benchmark** that sizes the fleet and a
+  **training Desktop shortcut**. Guide: `ostinato/docs/combat-academy.md` ("Training from the Command Center").
+- Crystal, mace and inventory-click fixes, shared with the client's `#pvp`. TenorClef stays at v0.30.0.
 
 ## What's new in Ostinato v1.31.0
 

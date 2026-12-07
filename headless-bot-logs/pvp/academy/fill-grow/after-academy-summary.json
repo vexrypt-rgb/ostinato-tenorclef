@@ -1,0 +1,278 @@
+{
+ "runId": "train-1v1-7-p3",
+ "cellsDone": 43,
+ "cellsTotal": 48,
+ "cellsFailed": 0,
+ "fillCells": 1291,
+ "fillMatches": 2635,
+ "bots": 90,
+ "ready": 88,
+ "concurrent": 36,
+ "states": {
+  "done": 43,
+  "running": 5,
+  "filler done": 1291,
+  "filler running": 28
+ },
+ "active": [
+  {
+   "cell": "c043-eval-1v1-ranked_pot",
+   "state": "running",
+   "pads": 6,
+   "bots": 6,
+   "target": 6
+  },
+  {
+   "cell": "c044-eval-1v1-ranked_nethpot",
+   "state": "running",
+   "pads": 6,
+   "bots": 6,
+   "target": 6
+  },
+  {
+   "cell": "c045-eval-1v1-ranked_mace",
+   "state": "running",
+   "pads": 6,
+   "bots": 4,
+   "target": 6
+  },
+  {
+   "cell": "c046-eval-1v1-ranked_crystal.lt",
+   "state": "running",
+   "pads": 4,
+   "bots": 8,
+   "target": 4
+  },
+  {
+   "cell": "c047-eval-1v1-ranked_crystal.ht",
+   "state": "running",
+   "pads": 4,
+   "bots": 4,
+   "target": 4
+  },
+  {
+   "cell": "f1196-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1268-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1277-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1280-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1283-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1286-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1289-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1292-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1295-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1298-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1300-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1301-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1303-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1304-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1305-dataset-1v1-sword.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1306-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1307-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 2,
+   "bots": 4,
+   "target": 4,
+   "filler": true
+  },
+  {
+   "cell": "f1308-dataset-1v1-sword.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1309-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1310-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1311-dataset-1v1-sword.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1312-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1313-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1314-dataset-1v1-sword.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1315-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1316-dataset-1v1-uhc_iron",
+   "state": "running",
+   "pads": 2,
+   "bots": 4,
+   "target": 4,
+   "filler": true
+  },
+  {
+   "cell": "f1317-dataset-1v1-sword.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  },
+  {
+   "cell": "f1318-dataset-1v1-axe.diamond_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 2,
+   "filler": true
+  }
+ ]
+}
