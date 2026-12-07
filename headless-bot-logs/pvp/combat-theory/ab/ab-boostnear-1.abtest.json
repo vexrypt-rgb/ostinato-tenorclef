@@ -1,0 +1,40 @@
+{
+ "c000-fight-1v1-ranked_nethpot": {
+  "- vs boostnear": {
+   "wins": 47,
+   "decided": 140,
+   "timeouts": 20
+  },
+  "logs -": {
+   "logs": 160,
+   "ticks": 652954,
+   "swings": 26098,
+   "crits": 10635,
+   "landed": 25944,
+   "apples": 4697,
+   "strength_ticks": 390680,
+   "dealt": 55083.570000000036,
+   "eat_ticks": 127634,
+   "eff_ticks": 652954
+  },
+  "logs boostnear": {
+   "logs": 160,
+   "ticks": 652979,
+   "swings": 27826,
+   "crits": 10429,
+   "landed": 27665,
+   "apples": 5646,
+   "strength_ticks": 495069,
+   "dealt": 63489.090000000026,
+   "eat_ticks": 106462,
+   "eff_ticks": 652979
+  }
+ },
+ "ALL": {
+  "- vs boostnear": {
+   "wins": 47,
+   "decided": 140,
+   "timeouts": 20
+  }
+ }
+}

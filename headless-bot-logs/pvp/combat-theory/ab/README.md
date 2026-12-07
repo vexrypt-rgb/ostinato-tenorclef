@@ -90,3 +90,21 @@ keeps them eating. Crystal bots eat on the general health lines (`heal.eatNear`,
 fight eating, 70 to 89 apples a fight. On Easy a crystal deals about a third of its Normal damage (theory A7), so the
 mirror rarely ends: 82 of 150 `.lt` fights reached the 240 s limit. A crystal fight on Easy mostly measures the eating,
 not the crystals.
+
+## N2: `boostnear`, throw Strength from 2 blocks when none is on (run `ab-boostnear-1`, build `343965e`)
+
+The default bot renews a boost potion only with the foe more than 5.5 blocks away (`pots.boostDist`); run 8's nethpot
+fighters stood 3.3 apart on average and a landed hit dealt 2.3. With the trait, Strength (and only Strength) is thrown
+from outside 2 blocks once none is on. `ranked:nethpot` mirror, 160 matches, 300 s limit.
+
+| cell | trait wins of decided | rate | 95% interval | p | timeouts |
+|---|---:|---:|---|---:|---:|
+| nethpot mirror | 93 of 140 | 0.664 | 0.583 to 0.737 | 0.0001 | 20 of 160 |
+
+| side (160 logs each) | Strength, share of ticks | dealt per 100 ticks | swings per 100 ticks | eating, share of ticks | apples a fight |
+|---|---:|---:|---:|---:|---:|
+| default | 0.598 | 8.44 | 4.00 | 0.195 | 29.4 |
+| boostnear | 0.758 | 9.72 | 4.26 | 0.163 | 35.3 |
+
+Strength uptime is read from the fight logs' `eff` notes (commit `93161a6`). **Significant**, and the logs show the
+reason given for the change: more Strength, more damage. A replication (`ab-boostnear-2`) decides the default.
