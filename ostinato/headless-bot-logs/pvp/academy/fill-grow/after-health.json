@@ -1,0 +1,1 @@
+{"status":"ok","shutdownRequested":false,"managedBots":90,"connectedBots":90,"scheduler":{"activeBots":90,"ticks":33897,"overruns":400,"avgTickWorkMs":17.048697,"lastTickWorkMs":16.74731,"maxDriftMs":249.096511,"errors":0,"tickThreads":4,"tickWorkTotalMs":577899.686107}}

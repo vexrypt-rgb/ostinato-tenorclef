@@ -1,0 +1,8 @@
+12-07 07:45 plan  16.1  fill   0.0  total  16.1
+12-07 08:00 plan  20.2  fill   0.0  total  20.2
+12-07 08:15 plan  32.5  fill   0.0  total  32.5
+12-07 08:30 plan  15.1  fill   0.0  total  15.1
+12-07 08:45 plan  19.3  fill   0.0  total  19.3
+12-07 09:00 plan  19.7  fill   3.7  total  23.4
+12-07 09:15 plan  20.3  fill  19.1  total  39.5
+12-07 09:30 plan   3.1  fill   9.5  total  12.6

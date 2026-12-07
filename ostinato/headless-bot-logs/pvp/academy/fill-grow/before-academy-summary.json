@@ -1,0 +1,52 @@
+{
+ "runId": "train-1v1-7-p2",
+ "cellsDone": 55,
+ "cellsTotal": 103,
+ "cellsFailed": 0,
+ "fillCells": null,
+ "fillMatches": null,
+ "bots": 90,
+ "ready": 90,
+ "concurrent": 36,
+ "states": {
+  "done": 55,
+  "training": 1,
+  "running": 4,
+  "pending": 43
+ },
+ "active": [
+  {
+   "cell": "c026-train-gate",
+   "state": "training",
+   "target": 0
+  },
+  {
+   "cell": "c033-tune-1v1-validate-ranked_mace",
+   "state": "running",
+   "pads": 2,
+   "bots": 4,
+   "target": 6
+  },
+  {
+   "cell": "c047-tune-1v1-ranked_mace",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 16
+  },
+  {
+   "cell": "c072-tune-1v1-uhc_iron",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 80
+  },
+  {
+   "cell": "c074-tune-1v1-ranked_mace",
+   "state": "running",
+   "pads": 1,
+   "bots": 2,
+   "target": 16
+  }
+ ]
+}
