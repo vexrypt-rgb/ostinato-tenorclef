@@ -37,6 +37,8 @@ public final class PvpRecorder {
     private float dealt, taken, lastTargetHp, lastMyHp;
     private int attacks, lastAttacks, hits, lastTargetHurt, lastOffDmg;
     private net.minecraft.world.item.Item lastOff;
+    /** Ostinato: our own effects as last noted (see {@link #effects}), "" for none. */
+    private String lastEffects = "";
     private String targetName;
     private boolean targetDied;
     private boolean diedMarked; // Ostinato: see markDeath
@@ -100,6 +102,7 @@ public final class PvpRecorder {
             dealt = taken = 0;
             targetDied = false;
             diedMarked = false;
+            lastEffects = "";
             lastTargetHp = target.getHealth() + target.getAbsorptionAmount();
             lastMyHp = me.getHealth() + me.getAbsorptionAmount();
             opp = new PvpOpponent(this::quiet);
@@ -145,6 +148,11 @@ public final class PvpRecorder {
             lastOff = off.getItem();
             if (off.isDamageableItem() && off.getDamageValue() != lastOffDmg) ev.append("dur").append(off.getMaxDamage() - off.getDamageValue());
             lastOffDmg = off.getDamageValue();
+            String eff = effects(me);
+            if (!eff.equals(lastEffects)) {
+                quiet("@" + ticks + " eff " + (eff.isEmpty() ? "-" : eff)); // Ostinato: Strength, Regeneration... uptime
+                lastEffects = eff;
+            }
             if (opp != null) opp.observe(ticks, me, target, myHp < lastMyHp - 0.01f);
             lastMyHp = myHp;
             lastTargetHp = tHp;
@@ -158,6 +166,20 @@ public final class PvpRecorder {
     }
 
     private String lastResult;
+
+    /**
+     * Ostinato: our active effects as {@code name:amplifier} sorted by name, space-separated ("" for none), e.g.
+     * {@code regeneration:1 strength:1}. Written as an {@code @tick eff ...} note whenever it changes.
+     */
+    static String effects(LivingEntity e) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (net.minecraft.world.effect.MobEffectInstance i : e.getActiveEffects()) {
+            var key = i.getEffect().unwrapKey();
+            out.add((key.isPresent() ? key.get().identifier().getPath() : "?") + ":" + i.getAmplifier());
+        }
+        java.util.Collections.sort(out);
+        return String.join(" ", out);
+    }
 
     /** Ostinato: how the last fight this recorder closed ended ("win", "death", or the stop reason), null before one. */
     public String lastResult() {
