@@ -1,0 +1,24 @@
+easy: crystal ticks 112976, ticks with any base worth>0: 100319 (88.8%)
+  player distance on crystal ticks: median 2.43, p90 3.35
+  rejected, best spot dmg 3-4 self 2-3: 7.5%
+  rejected, best spot dmg 3-4 self 3-4: 2.3%
+  rejected, best spot dmg 2-3 self 2-3: 1.0%
+  rejected, best spot dmg 0-1 self 99-100: 0.2%
+  rejected, best spot dmg 4-5 self 3-4: 0.2%
+  rejected, best spot dmg 1-2 self 1-2: 0.0%
+normal: crystal ticks 112976, ticks with any base worth>0: 3531 (3.1%)
+  player distance on crystal ticks: median 2.43, p90 3.35
+  rejected, best spot dmg 11-12 self 6-7: 24.0%
+  rejected, best spot dmg 10-11 self 6-7: 15.2%
+  rejected, best spot dmg 10-11 self 5-6: 11.3%
+  rejected, best spot dmg 11-12 self 5-6: 9.1%
+  rejected, best spot dmg 11-12 self 7-8: 7.6%
+  rejected, best spot dmg 12-13 self 6-7: 5.6%
+hard: crystal ticks 112976, ticks with any base worth>0: 38786 (34.3%)
+  player distance on crystal ticks: median 2.43, p90 3.35
+  rejected, best spot dmg 17-18 self 11-12: 7.6%
+  rejected, best spot dmg 18-19 self 13-14: 7.4%
+  rejected, best spot dmg 17-18 self 12-13: 7.1%
+  rejected, best spot dmg 16-17 self 11-12: 5.9%
+  rejected, best spot dmg 17-18 self 13-14: 4.7%
+  rejected, best spot dmg 18-19 self 12-13: 4.6%
