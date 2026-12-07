@@ -59,6 +59,7 @@ public class CombatInventorySwapTest {
         @Override public void holdUse(boolean down) {}
         @Override public boolean useHeld() { return false; }
         @Override public boolean clickPending() { return attack || use; }
+        @Override public boolean clicksBeforeMove() { return true; }
         @Override public Entity crosshairEntity() { return null; }
         @Override public boolean crosshairOnBlock(BlockPos pos) { return false; }
         @Override public boolean screenOpen() { return open; }

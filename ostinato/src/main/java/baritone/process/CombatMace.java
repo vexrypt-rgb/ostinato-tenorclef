@@ -160,9 +160,7 @@ final class CombatMace {
             // A breach slam holds the axe. Re-picking the mace here every tick undid the axe pick, which lands a tick
             // later: train-1v1-1 G9-12-G8 ticks 151-156 and 629-632 swapped mace and axe above a raised shield and swung neither.
             if (!breach && !hands.select(me, mace)) return hands.decide("swap");
-            // The fall is 0.9 a tick, 15 degrees of pitch at this range, and a look set now is read
-            // from the next tick's eye. Aim from there, or hands.hit() finds the aim 10 degrees off and does not click.
-            Vec3 lead = spearKit ? aimPoint(me, target) : aimPoint(me, target).subtract(me.getDeltaMovement());
+            Vec3 lead = diveLook(aimPoint(me, target), me.getDeltaMovement(), spearKit, ctx.combatInput().clicksBeforeMove());
             hands.look(lead);
             // VexBot's SwordPvpController.isIncomingFallAttack raises its shield when a mace is 3 above it,
             // inside 3.5 and falling at 0.3, and the shield blocks 5 ticks later. A dive that drops in
@@ -284,6 +282,17 @@ final class CombatMace {
             if (!hands.select(me, alt)) return hands.decide("swap");
         }
         return null;
+    }
+
+    /**
+     * Where the dive looks. The fall is 0.9 a tick, 15 degrees of pitch at this range, and the look is read from the eye
+     * the click is handled at. A client handles it next tick, after this tick's move: aim from there, or hands.hit()
+     * finds the aim 10 degrees off and does not click. The headless input handles it this tick, before the move, and
+     * the same lead put the look a block over the head: in train-1v1-4's mace fights the ray from this tick's eye missed
+     * the target's box on 1586 of 3240 dive swings, and 1488 of those did no damage (fight 013409-G11-163-G19 tick 343).
+     */
+    static Vec3 diveLook(Vec3 aim, Vec3 motion, boolean spearKit, boolean clicksBeforeMove) {
+        return spearKit || clicksBeforeMove ? aim : aim.subtract(motion);
     }
 
     /**

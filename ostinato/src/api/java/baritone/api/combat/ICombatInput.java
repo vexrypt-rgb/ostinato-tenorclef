@@ -40,6 +40,13 @@ public interface ICombatInput {
      */
     boolean clickPending();
 
+    /**
+     * Whether a click pressed this tick is handled before this tick's move, from the eye where the player stands now (a
+     * handleKeybinds run in the same tick), rather than at the start of the next tick, from the eye this tick's move
+     * reaches (a key press queued for the client). An aim for a click is taken from that eye.
+     */
+    boolean clicksBeforeMove();
+
     /** The entity under the crosshair this tick, or null. */
     Entity crosshairEntity();
 

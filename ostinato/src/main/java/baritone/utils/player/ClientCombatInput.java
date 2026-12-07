@@ -56,6 +56,12 @@ public final class ClientCombatInput implements ICombatInput {
         return ControlInput.clickPending();
     }
 
+    /** A press is queued and handled at the start of the next client tick, after this tick's move. */
+    @Override
+    public boolean clicksBeforeMove() {
+        return false;
+    }
+
     @Override
     public Entity crosshairEntity() {
         return mc.hitResult instanceof EntityHitResult er ? er.getEntity() : null;

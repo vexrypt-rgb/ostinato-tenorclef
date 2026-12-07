@@ -522,6 +522,12 @@ public final class HeadlessCombatInput implements ICombatInput {
         return attackPulse || usePulse;
     }
 
+    /** {@link #flush} handles this tick's presses after the fight ran and before the movement packet. */
+    @Override
+    public boolean clicksBeforeMove() {
+        return true;
+    }
+
     @Override
     public void selectHotbar(int slot) {
         hotbar = slot;
