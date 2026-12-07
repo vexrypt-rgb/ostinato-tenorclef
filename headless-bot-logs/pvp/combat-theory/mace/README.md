@@ -61,5 +61,5 @@ the mace was in hand and in reach without a swing in 95. Falling about 0.9 a tic
 and the bot spends a tick on each swap (`PvpProcess.select` reports the slot only once the game has applied it):
 swap, axe, swap, mace needs 4. Next to try: hold the axe one tick before reach on a dive onto a raised shield.
 
-Replication `ab-breach-2`: 69 of 116 (0.595, p = 0.051), not significant on its own; a third run is queued (see
-`../ab/README.md`). The axe-early trait `breacharm` showed no effect (62 of 125 on top of breachfollow).
+Replication `ab-breach-2`: 69 of 116 (0.595, p = 0.051), not significant on its own; third run `ab-breach-3`: 64 of
+121 (p = 0.59). 196 of 335 together (0.585); kept off (see `../ab/README.md`). The axe-early trait `breacharm` showed no effect (62 of 125 on top of breachfollow).
