@@ -260,10 +260,11 @@ public class CombatAcademyTest {
         };
         Object model = new Object();
         List<Path> loaded = new ArrayList<>();
+        // the trainer runs inside the step that starts the train cell: the fake clock below never waits for a thread
         CombatAcademy a = new CombatAcademy(settings(dir, false), cells, server, fleet, trainer, p -> {
             loaded.add(p);
             return model;
-        }, 0);
+        }, 0, Runnable::run);
         // during the dataset cell every bot records under run1/<cell>
         long now = 0;
         while (a.statusJson().get("cellIndex").getAsInt() == 0) {
@@ -555,13 +556,14 @@ public class CombatAcademyTest {
                            {"mode":"train"},
                            {"mode":"eval","format":"1v1","kits":"sword","matches":2,"model":"@trained"},
                            {"mode":"fight","format":"1v1","kits":"axe","matches":2}]}""").getAsJsonObject());
-        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         CombatAcademy.Trainer trainer = (tag, out, args, log) -> {
-            release.await(10, java.util.concurrent.TimeUnit.SECONDS);
             Files.writeString(out, "model");
             return out;
         };
-        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, trainer, p -> new Object(), 0);
+        // training is held in this queue until the test has seen the cell training, then run on the test's thread:
+        // no real thread to wait for while the fake clock runs
+        List<Runnable> heldTraining = new ArrayList<>();
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, trainer, p -> new Object(), 0, heldTraining::add);
         a.step(0);
         JsonArray cs = a.statusJson().getAsJsonArray("cells");
         assertEquals("running", cs.get(0).getAsJsonObject().get("state").getAsString());
@@ -582,7 +584,10 @@ public class CombatAcademyTest {
                 assertEquals("done", c.get(0).getAsJsonObject().get("state").getAsString());
                 assertEquals("done", c.get(1).getAsJsonObject().get("state").getAsString());
                 assertEquals("pending", c.get(3).getAsJsonObject().get("state").getAsString());
-                release.countDown();
+                List<Runnable> release = new ArrayList<>(heldTraining);
+                heldTraining.clear();
+                assertEquals("the train cell handed its trainer over once", 1, release.size());
+                release.forEach(Runnable::run);
             }
         }
         assertTrue(sawTraining);
