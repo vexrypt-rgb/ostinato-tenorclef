@@ -7,16 +7,38 @@ One set of jars per Minecraft version (`ostinato-mc<version>-*`). For a normal i
 `ostinato-mc<version>-unoptimized-fabric-*.jar` with Fabric Loader; `standalone` is obfuscated and
 `api` keeps the public API for other mods.
 
-v1.31.0 is a 26.3 release (Java 25). It adds a Fights tab to the command center, a read-only view of an ongoing
-combat matrix. Everything in "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and the two
-beta sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
-[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.31.0`). The
-older Minecraft lines have no changes since v1.27.0.
+v1.32.0 is a 26.3 release (Java 25). It adds headless PvP training: a fleet of headless bots that fight on a Paper
+server, tune themselves, record fights for the combat model, and train it, run from the Command Center or a Desktop
+icon. Everything in "New in v1.32.0", "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and
+the two beta sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
+[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.32.0`). The
+older Minecraft lines have no changes since v1.27.0. TenorClef stays at v0.30.0.
 
-## Next release (draft, not tagged yet)
+## New in v1.32.0
 
 26.3 only. Training PvP bots and the combat model with a headless fleet, from the Command Center or a Desktop icon.
-The full guide is `docs/combat-academy.md` ("Training from the Command Center").
+The full guide is `docs/combat-academy.md` ("Training from the Command Center"). The build log, with every phase's
+evidence, is `HEADLESS_PVP_PLAN.md` at the monorepo root.
+
+### Headless PvP fleet
+
+- Headless bots run the same combat code as the client's `#pvp`. They send only what the 26.3 client would send for
+  the same keys and mouse: no silent rotation, no extra reach, and inventory clicks only with a container open.
+- **Arena** (`POST /arena/start` on the fleet's control port): 1v1 to team and free-for-all fights on pads, with the
+  server operated over RCON (kit, heal, teleport, teams). Each match is one JSON line.
+- **Fleet autotune**: every bot shares one learner per kit. Head-to-head pairs and a GSPRT confirm step decide which
+  setting changes to keep. `autotune.txt` loads unchanged into a client.
+- **Combat model**: fights are recorded per bot (`pvpDatasetTag`), and `tools/train/train_gate.py` trains a gate that
+  can veto optional combat stages. With no model loaded, nothing changes.
+- **Anticheat runs** (50 bots, 10 minutes each):
+  - GrimAC 2.3.75: up to 7 GroundSpoof flags per run, on the arena's teleport of a bot that had just respawned.
+    Also a rare AntiKB/Simulation flag on a death tick, about 1 in 1300 fights.
+  - Spartan 4.0.9.0: 0 detections and 0 kicks in 1349 fights.
+  - NoCheatPlus needs ProtocolLib 5.5, which was not available, and LightAntiCheat does not load on Paper 26.3.
+- **Combat academy** (`POST /academy/start`, Command Center `--layout academy`):
+  - It runs a plan of cells: format × kit × mode, where the mode is kit check, fight, dataset, train, eval or tune.
+  - Kits cover every weapon family, tier and armour set, plus the ranked kits (smp, pot, nethpot, mace, crystal).
+  - It runs several cells at once, each on its own pads and bots.
 
 ### Train from the Command Center
 
