@@ -480,7 +480,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
                             + (ctx.combatInput().screenOpen() ? " scr=" + ctx.combatInput().screenName() : "")
                             + (me.getCooldowns().isOnCooldown(me.getOffhandItem()) ? " offcd" : "")
                             + (ctx.combatInput().useHeld() ? " use" : "") + " k" + click.clickKind,
-                    tickDec + brokeNote, attacks);
+                    tickDec + brokeNote + explosives.note(), attacks);
             click.clickKind = '-';
             // after the tick's row, so a window's line is stamped with the tick that closed it
             if (!bombardLearningExcluded) {
