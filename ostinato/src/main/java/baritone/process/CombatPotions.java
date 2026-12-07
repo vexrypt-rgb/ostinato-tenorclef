@@ -98,11 +98,12 @@ final class CombatPotions {
 
     /** Take a boost the kit carries; {@code free} is false while something else owns our movement (a dive, a pearl in flight). */
     /**
-     * Ostinato: the academy trait "boostnear" (combat theory N2): with no Strength on at all, throw it from outside 2
-     * blocks rather than waiting for 5.5 ({@code pots.boostDist}). Run 8's nethpot fighters stood 3.3 apart on average
-     * and a landed hit dealt 2.3; Strength II adds 6 to every hit for 90 s.
+     * Ostinato (combat theory N2, gap G8): with no Strength on at all, throw it from outside 2 blocks rather than waiting
+     * for 5.5 ({@code pots.boostDist}). Run 8's nethpot fighters stood 3.3 apart on average and a landed hit dealt 2.3;
+     * Strength II adds 6 to every hit for 90 s. Academy A/B (trait boostnear): the nethpot mirror 93 of 140 and, replicated,
+     * 85 of 142 (headless-bot-logs/pvp/combat-theory/ab). The default since; the academy trait "boostfar" turns it off.
      */
-    boolean boostNear;
+    boolean boostNear = true;
     static final double NEAR_STRENGTH = 2.0;
 
     PathingCommand boost(Player me, LivingEntity target, double dist, boolean free) {

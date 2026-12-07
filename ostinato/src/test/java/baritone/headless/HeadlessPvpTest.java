@@ -375,11 +375,14 @@ public class HeadlessPvpTest {
         assertTrue("it swung at the foe in reach, status " + f.driver.pvpGlue().status(), attacks >= 1);
     }
 
-    /** Ostinato (combat theory N2): "boostnear" throws Strength with the foe at 2.6; the default waits for 5.5. */
+    /**
+     * Ostinato (combat theory N2, G8): with no Strength on, the bot throws it with the foe at 2.6 (A/B: 93 of 140, then 85
+     * of 142); the academy trait "boostfar" keeps the old 5.5.
+     */
     @Test
-    public void boostNearThrowsStrengthInsideTheDefaultDistance() {
-        assertEquals("the default fight", 0, strengthThrows(java.util.Set.of()));
-        assertTrue("with the trait", strengthThrows(java.util.Set.of("boostnear")) >= 1);
+    public void strengthIsThrownWithTheFoeAt2Point6() {
+        assertTrue("the default fight", strengthThrows(java.util.Set.of()) >= 1);
+        assertEquals("boostfar: the old distance", 0, strengthThrows(java.util.Set.of("boostfar")));
     }
 
     private static int strengthThrows(java.util.Set<String> traits) {

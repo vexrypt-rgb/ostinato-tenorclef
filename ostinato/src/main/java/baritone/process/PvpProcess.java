@@ -220,7 +220,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         survival.lowBlastEat = traits.contains("cryeat");
         maces.breachFollow = traits.contains("breachfollow");
         maces.breachArm = traits.contains("breacharm");
-        potions.boostNear = traits.contains("boostnear");
+        potions.boostNear = !traits.contains("boostfar");
         // Ostinato: a host that keeps its player object across a respawn (a headless bot) counts the deaths instead; a
         // client answers -1 and is judged by the object above, as before. Missing, every lost fight of an arena bot
         // closed as a draw when the arena stopped it (the loser's 0 read as 0.5 by the tuner).
