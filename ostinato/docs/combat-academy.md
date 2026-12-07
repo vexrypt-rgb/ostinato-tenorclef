@@ -112,6 +112,20 @@ A training loop is then a repeated round: a `tune` stage with `"dataset": true, 
 check of a `tune` stage with `"validate": true` (tuned against the baseline) and an `eval` stage with `"model":
 "@trained"` (the model against the heuristic), one cell per kit.
 
+### Difficulty
+
+`"difficulty": "easy" | "normal" | "hard"` in the plan sets the server difficulty over RCON when the run starts (peaceful
+is refused: nothing fights back). A plan without it leaves the server as it is. In 26.3 the difficulty scales explosion
+damage (crystals, anchors) and nothing else between players (`docs/combat-theory.md`, A7), so it matters to the
+explosive kits only.
+
+With `"difficultyContexts": true` (needs `"difficulty"`), a kit that holds end crystals or respawn anchors tunes under a
+learner context named after the difficulty (with `"kitContexts": true`, `<kit>.<difficulty>`), so what a crystal fighter
+learns on Easy is not mixed with what it learns on Hard. Other kits keep their usual context.
+
+The difficulty is server-wide, so one run uses one. For a master plan run by `tools/academy/keepalive.py`, a stage
+may carry its own `"difficulty"`: each part takes the leading stages that share one, and starts with it.
+
 ### Several cells at once
 
 With `"concurrent": N` (default 8 from `/academy/start`; 1 runs one cell at a time on the whole fleet), up to N cells

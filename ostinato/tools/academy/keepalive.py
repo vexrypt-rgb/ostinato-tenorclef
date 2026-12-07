@@ -255,6 +255,7 @@ def next_part(run):
     left = [dict(s, _stage=i) for i, s in enumerate(stages) if i not in done]
     if not left:
         return None, 0, len(stages)
+    left, difficulty = difficulty_block(left, master.get("difficulty"))
     have = parts(run)
     n = len(have) + 1
     run_id = run["runId"] if n == 1 else "%s-p%d" % (run["runId"], n)
@@ -276,7 +277,21 @@ def next_part(run):
     plan["runId"] = run_id
     plan["dir"] = run["dir"]
     plan["stages"] = left
+    if difficulty is not None:
+        plan["difficulty"] = difficulty
     return plan, len(done), len(stages)
+
+
+def difficulty_block(left, default=None):
+    """The server difficulty is server-wide, so a part runs on one: the leading stages that share the first one's
+    difficulty (a stage's "difficulty", else the master plan's). Returns (stages without the key, difficulty or None)."""
+    first = left[0].get("difficulty", default)
+    block = []
+    for s in left:
+        if s.get("difficulty", default) != first:
+            break
+        block.append({k: v for k, v in s.items() if k != "difficulty"})
+    return block, first
 
 
 def ensure_academy(cfg, start=True):

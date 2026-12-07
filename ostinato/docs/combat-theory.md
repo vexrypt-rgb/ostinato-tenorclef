@@ -120,7 +120,7 @@ on (Part D).
 
 ### A7. Difficulty and explosions
 
-The academy runs on Easy (the plan's rule). In 26.3 the server scales damage by difficulty only for damage types whose
+The academy ran on Easy up to run 8; from run 9 the explosive kits also train on Normal and Hard, each under its own learner context (`docs/combat-academy.md`, Difficulty). In 26.3 the server scales damage by difficulty only for damage types whose
 `scaling` says so. Explosions (`explosion`, `player_explosion`, `bad_respawn_point`) scale **always**; melee
 (`player_attack`) and the mace smash only when a non-player mob causes them. **[jar]** `Player.hurtServer` and the
 datapack's `damage_type/*.json`. On Easy an explosion deals `min(D/2 + 1, D)` before armour, on Hard `1.5 D`.

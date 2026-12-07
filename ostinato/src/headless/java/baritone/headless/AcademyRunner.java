@@ -82,6 +82,7 @@ final class AcademyRunner {
 
     static AcademyRunner start(JsonObject req, HeadlessFleetController fleet) {
         List<CombatAcademy.Cell> cells = CombatAcademy.plan(req);
+        String difficulty = difficulty(req); // a bad difficulty is refused before anything runs
         if (req.has("fill") && !req.get("fill").isJsonNull()) CombatAcademy.fill(req.getAsJsonObject("fill")); // a bad fill is refused up front
         String runId = CombatAcademy.str(req, "runId", CombatAcademy.newRunId()).replaceAll("[^A-Za-z0-9_.-]", "_");
         Path runDir = Path.of(CombatAcademy.str(req, "dir", "headless-bot-logs/pvp/academy")).resolve(runId);
@@ -108,6 +109,13 @@ final class AcademyRunner {
             for (JsonElement e : req.getAsJsonArray("worldRules")) rules.add(e.getAsString());
         }
         if (!rules.isEmpty()) admin.run(rules);
+        if (difficulty != null) {
+            // server-wide: every arena of this run fights on it
+            List<String> reply = admin.run(List.of("difficulty " + difficulty));
+            if (!reply.isEmpty() && HeadlessArena.adminError(reply.get(0))) {
+                throw new IllegalStateException("difficulty " + difficulty + ": " + reply.get(0));
+            }
+        }
         try {
             Files.createDirectories(runDir);
             Files.writeString(runDir.resolve("plan.json"), req.toString() + "\n", StandardCharsets.UTF_8);
@@ -134,6 +142,7 @@ final class AcademyRunner {
                     }
                 }, System.currentTimeMillis());
         academy.setKitContexts(req.has("kitContexts") && req.get("kitContexts").getAsBoolean());
+        if (req.has("difficultyContexts") && req.get("difficultyContexts").getAsBoolean()) academy.setDifficultyTag(difficulty);
         if (req.has("sideTraits") && req.get("sideTraits").isJsonArray()) {
             List<java.util.Set<String>> traits = new ArrayList<>();
             for (var side : req.getAsJsonArray("sideTraits")) {
@@ -145,5 +154,21 @@ final class AcademyRunner {
         }
         if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
         return new AcademyRunner(academy, admin);
+    }
+
+    /**
+     * Ostinato: the plan's {@code "difficulty"} (easy, normal or hard; set on the server when the run starts), or null to
+     * leave the server as it is. Peaceful is refused: players there regenerate without food and the fights would teach
+     * nothing. {@code "difficultyContexts": true} needs one, since it tunes explosive kits under it.
+     */
+    static String difficulty(JsonObject req) {
+        String d = req.has("difficulty") && !req.get("difficulty").isJsonNull() ? req.get("difficulty").getAsString().trim().toLowerCase(java.util.Locale.ROOT) : null;
+        if (d != null && !List.of("easy", "normal", "hard").contains(d)) {
+            throw new IllegalArgumentException("difficulty must be easy, normal or hard, not " + req.get("difficulty"));
+        }
+        if (d == null && req.has("difficultyContexts") && req.get("difficultyContexts").getAsBoolean()) {
+            throw new IllegalArgumentException("difficultyContexts needs a difficulty");
+        }
+        return d;
     }
 }

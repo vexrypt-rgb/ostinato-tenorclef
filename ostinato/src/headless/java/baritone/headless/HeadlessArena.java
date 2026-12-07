@@ -560,6 +560,33 @@ public final class HeadlessArena {
     }
 
     /**
+     * Ostinato: the server difficulty, when explosive kits tune under it ({@code "difficultyContexts"} in the academy plan);
+     * null: as before. Explosion damage scales with difficulty (Easy about half, Hard 1.5 times), so a crystal or anchor
+     * kit's numbers learned on one difficulty do not carry to another. Melee does not scale between players.
+     */
+    private volatile String difficultyTag;
+
+    public void setDifficultyTag(String difficulty) {
+        difficultyTag = difficulty == null || difficulty.isEmpty() ? null : difficulty;
+    }
+
+    /** The kit label a fighter tunes under: its kit's name with kit contexts on, plus the difficulty for an explosive kit. */
+    static String contextLabel(boolean kitContexts, SideKit kit, String difficulty) {
+        String base = kitContexts ? kit.name() : null;
+        if (difficulty == null || !explosive(kit)) return base;
+        return base == null ? difficulty : base + "." + difficulty;
+    }
+
+    /** A kit that blows things up: end crystals or respawn anchors. */
+    static boolean explosive(SideKit kit) {
+        for (String id : kit.expect()) {
+            String plain = id.startsWith("minecraft:") ? id.substring(10) : id;
+            if (plain.equals("end_crystal") || plain.equals("respawn_anchor")) return true;
+        }
+        return false;
+    }
+
+    /**
      * Ostinato: an A/B. Each side of a match fights with one entry's traits (ICombatWorld.traits); the entries rotate with
      * the match number as kits do, so two bots that meet again swap them. Empty (the default): no traits.
      */
@@ -616,7 +643,7 @@ public final class HeadlessArena {
         for (List<ArenaSeat> side : m.sides) for (ArenaSeat s : side) m.deathsAtStart.put(s, s.deaths());
         boolean duel = config.format().duel();
         for (int t = 0; t < m.sides.size(); t++) {
-            String kit = kitContexts && !config.sideKits().isEmpty() ? config.sideKits().get(kitIndex(m, t)).name() : null;
+            String kit = config.sideKits().isEmpty() ? null : contextLabel(kitContexts, config.sideKits().get(kitIndex(m, t)), difficultyTag);
             for (ArenaSeat s : m.sides.get(t)) {
                 s.kit(kit);
                 s.traits(traitsOf(m, t));

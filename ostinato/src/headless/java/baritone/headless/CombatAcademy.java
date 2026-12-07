@@ -231,6 +231,13 @@ public final class CombatAcademy {
 
     private List<java.util.Set<String>> sideTraits = List.of();
 
+    /** Ostinato: tune explosive kits under the server difficulty ({@code "difficultyContexts": true}); see HeadlessArena. */
+    private String difficultyTag;
+
+    public void setDifficultyTag(String difficulty) {
+        difficultyTag = difficulty;
+    }
+
     /** An A/B: traits per side for every planned cell ({@code "sideTraits": [["x"], []]}); filler cells get none. */
     public synchronized void setSideTraits(List<java.util.Set<String>> traits) {
         sideTraits = traits == null ? List.of() : List.copyOf(traits);
@@ -795,6 +802,7 @@ public final class CombatAcademy {
             arena.setTuning(r.learner);
         }
         arena.setKitContexts(kitContexts);
+        arena.setDifficultyTag(difficultyTag);
         arena.setSideTraits(r.filler ? List.of() : sideTraits);
         r.arena = arena;
         r.lane = lane;
