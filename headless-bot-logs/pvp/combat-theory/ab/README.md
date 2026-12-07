@@ -152,7 +152,7 @@ a tick before reach.
 | mace mirror | 64 of 121 | 0.529 | 0.440 to 0.616 | 0.59 | 39 of 160 |
 
 **Not significant.** The three runs: 63 of 98 (p = 0.006), 69 of 116 (p = 0.051), 64 of 121 (p = 0.59); together 196 of
-335 (0.585, 95% 0.532 to 0.636). The first run overstated the effect. One run in three was significant on its own, so
+335 (0.585, 95% 0.532 to 0.637). The first run overstated the effect. One run in three was significant on its own, so
 by the rule the noflee default met (each run significant), breachfollow **stays off**. It is the strongest open
 candidate: the follow-up smash lands almost every time it is made, but it is made after few breaches (see
 `../mace/README.md`), so the gain per fight is small.
