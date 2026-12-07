@@ -17,7 +17,7 @@ unfinished cells; the learner and the recorded fights carry over.
 ## Model vs bot
 
 ```
-python3 rounds.py 8 train-1v1-8 train-1v1-8-p2 train-1v1-8-p3 train-1v1-8-p4
+python3 rounds.py 33 train-1v1-8 train-1v1-8-p2 train-1v1-8-p3 train-1v1-8-p4
 ```
 
 Model wins, losses, timeouts, eval cells only (66 matches a round), output in `rounds.txt`. Rate = wins of decided,
