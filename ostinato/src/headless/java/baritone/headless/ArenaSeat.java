@@ -37,6 +37,10 @@ public interface ArenaSeat {
     default void tuning(Object learner) {
     }
 
+    /** Ostinato: the kit this fighter is given for its next fights, as its tuning context names it (null: by weapons only). */
+    default void kit(String name) {
+    }
+
     /** A fleet bot as a seat. */
     static ArenaSeat of(HeadlessFleetController fleet, HeadlessFleetController.ManagedBot bot) {
         return new ArenaSeat() {
@@ -89,6 +93,11 @@ public interface ArenaSeat {
             @Override
             public void tuning(Object learner) {
                 bot.bot().setFleetTuning((baritone.process.FleetSpsa) learner);
+            }
+
+            @Override
+            public void kit(String name) {
+                bot.bot().setKitLabel(name);
             }
         };
     }

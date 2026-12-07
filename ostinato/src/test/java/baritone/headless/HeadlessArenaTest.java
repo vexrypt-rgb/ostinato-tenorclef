@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -39,6 +40,8 @@ public class HeadlessArenaTest {
         public void command(String line) { lines.add(line); }
         Object model;
         public void model(Object m) { model = m; }
+        String kit = "unset";
+        public void kit(String k) { kit = k; }
         String last() { return lines.isEmpty() ? null : lines.get(lines.size() - 1); }
     }
 
@@ -348,6 +351,31 @@ public class HeadlessArenaTest {
         assertEquals("sword", r.getAsJsonArray("kits").get(0).getAsString());
         assertEquals("axe", r.getAsJsonArray("kits").get(1).getAsString());
         assertEquals(0, r.get("winner").getAsInt());
+    }
+
+    /** Ostinato: with kit contexts on, each fighter is told its side's kit as the match starts; off, it is told none. */
+    @Test
+    public void kitContextsNameEachFightersKitAndOffNamesNone() throws Exception {
+        for (boolean on : new boolean[]{true, false}) {
+            FakeAdmin admin = new FakeAdmin();
+            List<FakeSeat> s = seats(2);
+            HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 1, 1000, -60, 1000, 128, 3.0,
+                    1500, 120_000, List.of(), tmp.getRoot().toPath().resolve("k" + on + ".jsonl"), 0, 0, List.of(
+                    new HeadlessArena.SideKit("ranked:pot", List.of("give {p} diamond_sword")),
+                    new HeadlessArena.SideKit("sword.diamond@iron", List.of("give {p} diamond_sword"))));
+            HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+            a.setKitContexts(on);
+            a.step(0);
+            a.step(1500);
+            assertEquals("pvp B2", s.get(0).lines.get(s.get(0).lines.size() - 1));
+            if (on) {
+                assertEquals("match 1: side 0 has kit (0+1)%2", "sword.diamond@iron", s.get(0).kit);
+                assertEquals("ranked:pot", s.get(1).kit);
+            } else {
+                assertNull(s.get(0).kit);
+                assertNull(s.get(1).kit);
+            }
+        }
     }
 
     /** Ostinato: model evaluation in team play: the whole of one side gets the model, the rest none; fair share 1/3. */

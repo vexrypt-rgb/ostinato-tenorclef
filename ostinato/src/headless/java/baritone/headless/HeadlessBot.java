@@ -1897,6 +1897,17 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         this.combatModel = combatModel;
     }
 
+    /** Ostinato: the kit name the arena gave this bot for its tuning context (ICombatWorld.kitLabel), or null. */
+    private volatile String kitLabel;
+
+    public String kitLabel() {
+        return kitLabel;
+    }
+
+    public void setKitLabel(String kitLabel) {
+        this.kitLabel = kitLabel;
+    }
+
     /** Ostinato: the fleet's shared learner (a FleetSpsa) this bot's fights tune, or null. */
     private volatile Object fleetTuning;
 

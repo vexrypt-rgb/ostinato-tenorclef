@@ -552,6 +552,13 @@ public final class HeadlessArena {
         return kits.get(kitIndex(m, t)).commands();
     }
 
+    /** Ostinato: tune each fighter under its kit's own context (see ICombatWorld.kitLabel); off, by weapons only, as before. */
+    private volatile boolean kitContexts;
+
+    public void setKitContexts(boolean on) {
+        kitContexts = on;
+    }
+
     private int kitIndex(Match m, int t) {
         int n = config.sideKits().size();
         return Math.floorMod(t + m.id, n);
@@ -594,7 +601,9 @@ public final class HeadlessArena {
         for (List<ArenaSeat> side : m.sides) for (ArenaSeat s : side) m.deathsAtStart.put(s, s.deaths());
         boolean duel = config.format().duel();
         for (int t = 0; t < m.sides.size(); t++) {
+            String kit = kitContexts && !config.sideKits().isEmpty() ? config.sideKits().get(kitIndex(m, t)).name() : null;
             for (ArenaSeat s : m.sides.get(t)) {
+                s.kit(kit);
                 s.command(duel ? "pvp " + m.sides.get(1 - t).get(0).name() : "pvp");
             }
         }

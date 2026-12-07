@@ -49,6 +49,15 @@ public interface ICombatWorld {
     }
 
     /** Ostinato: a combat model the host puts in force for this context (an arena's model evaluation), or null. */
+    /**
+     * Ostinato: the name of the kit an arena gave this fighter for its fights now, when the arena asks for tuning by kit
+     * ({@code "kitContexts"} in an academy plan); null on a client and otherwise. PvpProcess adds it to the tuning
+     * context, so kits that carry the same weapons are tuned apart.
+     */
+    default String kitLabel() {
+        return null;
+    }
+
     default Object combatModel() {
         return null;
     }

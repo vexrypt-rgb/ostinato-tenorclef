@@ -53,6 +53,11 @@ final class HeadlessCombatWorld implements ICombatWorld {
     }
 
     @Override
+    public String kitLabel() {
+        return bot.kitLabel();
+    }
+
+    @Override
     public Object fleetTuning() {
         return bot.fleetTuning();
     }

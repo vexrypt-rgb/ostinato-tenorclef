@@ -525,7 +525,16 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         if (inv.slotOf(me, Items.MACE) >= 0) sb.append("mace+");
         if (inv.spearSlot(me) >= 0) sb.append("spear+");
         if (me.getOffhandItem().getItem() == Items.SHIELD || inv.slotOf(me, Items.SHIELD) >= 0) sb.append("shield+");
-        return sb.length() == 0 ? "bare" : sb.substring(0, sb.length() - 1);
+        String kit = sb.length() == 0 ? "bare" : sb.substring(0, sb.length() - 1);
+        // Ostinato: a fleet bot whose arena names its kit tunes it apart from other kits with the same weapons (null on a client)
+        var world = ctx.combatWorld();
+        String label = world == null ? null : world.kitLabel();
+        return label == null || label.isEmpty() ? kit : kit + "#" + kitLabel(label);
+    }
+
+    /** A kit's name as a context part: '@' would read as the lag band (CombatOutcome.plain), '/' as the foe kind. */
+    static String kitLabel(String name) {
+        return name.replaceAll("[^A-Za-z0-9_.-]", "_");
     }
 
     /** Tells the observer what the tick's fight is fought for: whose health is how much, under which stance, and what we carry to stay alive with. */

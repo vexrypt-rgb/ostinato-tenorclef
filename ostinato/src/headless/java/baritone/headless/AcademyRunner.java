@@ -133,6 +133,7 @@ final class AcademyRunner {
                         throw new IllegalArgumentException(e.getMessage());
                     }
                 }, System.currentTimeMillis());
+        academy.setKitContexts(req.has("kitContexts") && req.get("kitContexts").getAsBoolean());
         if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
         return new AcademyRunner(academy, admin);
     }

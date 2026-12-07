@@ -222,6 +222,13 @@ public final class CombatAcademy {
     private int fillers;
 
     /** Sets (or with null clears) the fill. */
+    private boolean kitContexts;
+
+    /** Tune every fighter under its kit's own learner context ({@code "kitContexts": true} in the plan); off by default. */
+    public synchronized void setKitContexts(boolean on) {
+        kitContexts = on;
+    }
+
     public synchronized void setFill(Fill fill) {
         this.fill = fill;
     }
@@ -780,6 +787,7 @@ public final class CombatAcademy {
             for (ArenaSeat s : r.seats()) s.tuning(r.learner);
             arena.setTuning(r.learner);
         }
+        arena.setKitContexts(kitContexts);
         r.arena = arena;
         r.lane = lane;
         r.state = State.RUNNING;
