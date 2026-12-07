@@ -70,4 +70,17 @@ public class CombatMaceWeaponTest {
         assertFalse("too long after the axe", CombatMace.breachFollowUp(true, 7, 2.4));
         assertFalse("no smash without a fall", CombatMace.breachFollowUp(true, 2, 1.5));
     }
+
+    @Test
+    public void aDiveOntoARaisedShieldTakesTheAxeUpATickBeforeReach() {
+        // ab-breach-1 G10-4-G1 t3664: 3.01 out, falling 0.87 a tick, above a raised shield
+        assertTrue(CombatMace.breachArmNow(true, true, 2.0, 1000, 3.01, -0.87));
+        assertTrue(CombatMace.breachArmNow(true, true, 2.0, 1000, 4.2, -0.87));
+        assertFalse("in reach: the breach itself", CombatMace.breachArmNow(true, true, 2.0, 1000, 2.9, -0.87));
+        assertFalse("two ticks out", CombatMace.breachArmNow(true, true, 2.0, 1000, 4.5, -0.87));
+        assertFalse("no shield", CombatMace.breachArmNow(false, true, 2.0, 1000, 3.5, -0.87));
+        assertFalse("no axe", CombatMace.breachArmNow(true, false, 2.0, 1000, 3.5, -0.87));
+        assertFalse("not falling yet", CombatMace.breachArmNow(true, true, 1.0, 1000, 3.5, -0.87));
+        assertFalse("the axe swung lately", CombatMace.breachArmNow(true, true, 2.0, 5, 3.5, -0.87));
+    }
 }

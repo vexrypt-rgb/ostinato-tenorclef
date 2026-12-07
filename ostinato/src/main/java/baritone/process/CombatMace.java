@@ -183,9 +183,12 @@ final class CombatMace {
             int sp = inv.spearSlot(me), axe = inv.best(me, AXES);
             boolean shielded = target.isBlocking() || target.isUsingItem() && target.getUseItem().getItem() == Items.SHIELD;
             boolean breach = breachSlam(shielded, axe >= 0, me.fallDistance, me.tickCount - hands.lastAxe(), exactReach(me, target));
+            boolean arm = !breach && breachArm && breachArmNow(shielded, axe >= 0, me.fallDistance, me.tickCount - hands.lastAxe(),
+                    exactReach(me, target), me.getDeltaMovement().y);
+            if (arm) hands.select(me, axe); // Ostinato: in hand when the dive comes into reach (trait breacharm)
             // A breach slam holds the axe. Re-picking the mace here every tick undid the axe pick, which lands a tick
             // later: train-1v1-1 G9-12-G8 ticks 151-156 and 629-632 swapped mace and axe above a raised shield and swung neither.
-            if (!breach && !hands.select(me, mace)) return hands.decide("swap");
+            if (!breach && !arm && !hands.select(me, mace)) return hands.decide("swap");
             Vec3 lead = diveLook(aimPoint(me, target), me.getDeltaMovement(), spearKit, ctx.combatInput().clicksBeforeMove());
             hands.look(lead);
             // VexBot's SwordPvpController.isIncomingFallAttack raises its shield when a mace is 3 above it,
@@ -339,6 +342,20 @@ final class CombatMace {
      * our view of it drops. For six ticks after the axe, while still falling more than 1.5, swing the mace.
      */
     boolean breachFollow;
+
+    /**
+     * Ostinato: the academy trait "breacharm". A dive falls about 0.9 a tick and is in reach for 2 or 3 ticks; each swap
+     * costs one (PvpProcess.select is true once the game has applied the slot), so swap, axe, swap, mace did not fit:
+     * after 512 of the breaches in ab-breach-1 the mace was not back in hand before the ground. Onto a raised shield,
+     * take the axe up the tick before the fall comes into reach, so the axe swings on the first tick in reach.
+     */
+    boolean breachArm;
+
+    /** Falling onto a raised shield, an axe at hand and none swung lately, and one tick's fall short of reach. */
+    static boolean breachArmNow(boolean shielded, boolean haveAxe, double fallDistance, int ticksSinceAxe, double reach, double vy) {
+        return shielded && haveAxe && fallDistance > 1.5 && ticksSinceAxe > 20 && reach > REACH - 0.05
+                && reach <= REACH - 0.05 + Math.max(0.5, -vy * 1.5);
+    }
 
     static boolean breachFollowUp(boolean on, int ticksSinceAxe, double fallDistance) {
         return on && ticksSinceAxe >= 1 && ticksSinceAxe <= 6 && fallDistance > 1.5;
