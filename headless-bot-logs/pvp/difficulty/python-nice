@@ -1,0 +1,3 @@
+#!/bin/sh
+# Training at the lowest CPU priority, so Paper and the fleet keep their tick budget.
+exec nice -n 19 python3 "$@"

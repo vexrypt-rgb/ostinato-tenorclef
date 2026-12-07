@@ -2290,5 +2290,6 @@
    "model": "@trained",
    "difficulty": "hard"
   }
- ]
+ ],
+ "python": "/home/user/pvp-train/bin/python-nice"
 }

@@ -19,6 +19,6 @@ for r in rounds:
     stages += [dict(s, difficulty="easy") for s in r]
     stages += explosive_block("normal") + explosive_block("hard")
 plan = {k: v for k, v in m.items() if k != 'stages'}
-plan.update(runId='train-1v1-9', kitContexts=True, difficultyContexts=True, stages=stages)
+plan.update(runId='train-1v1-9', python='/home/user/pvp-train/bin/python-nice', kitContexts=True, difficultyContexts=True, stages=stages)
 json.dump(plan, open('plans/train-1v1-9.json', 'w'), indent=1)
 print(len(stages), 'stages')

@@ -10,3 +10,6 @@ kits: tune (dataset, shared learner), fights against sword, and evaluation of th
 - `"kitContexts": true, "difficultyContexts": true`: crystal kits tune under `<kit>.<difficulty>`, other kits under
   their kit name (`docs/combat-academy.md`, Difficulty).
 - Learner seeded from run 8's last part.
+- Training runs at the lowest CPU priority (`"python": ".../python-nice"`, a copy is here): in run 8 each train cell took
+  all 4 cores for a few minutes and the server tick P95 went over 40 ms (52.7 and 41.5 ms). From run 9's first part
+  (where a loop reniced the trainer) no train cell has raised a health alert.
