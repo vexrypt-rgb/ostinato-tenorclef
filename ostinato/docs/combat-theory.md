@@ -164,7 +164,8 @@ Ground hit 3.78, crit 6.41: six ground hits or four crits kill. **[calc]** A fig
   of all sword ticks are `flee`; the loser had more flee ticks than the winner in 385 of 412 pairs. That is expected
   (the losing side is the one low on health), so it says nothing about whether fleeing helps. A8 says fleeing gains at
   most about 3 HP, and only against a foe that does not follow. **Testable** by an A/B with flee off in kits without
-  heals (gap G3).
+  heals (gap G3). **Tested [run ab-noflee-1, -2]:** flee off won the axe mirror 419 of 700 (0.60, 95% 0.56 to 0.63) and
+  made no difference in the sword mirror (152 of 300, not significant). Fleeing is now off by default.
 
 ### B2. Axe (`axe.diamond@iron` mirror)
 
@@ -270,7 +271,7 @@ design. They are useful as checks (a ranked kit that loses to `sword.diamond@iro
 | Raise and hold the shield | `CombatShield` (`guard`, `dive`) | `shield.*` **T** | H2 |
 | Jump reset on a hit taken | `CombatMovement` | fixed | A5 |
 | Strafe direction and length | `CombatMovement` | fixed (random 10 to 30 ticks) | missing: no theory, no setting |
-| Run away when low | `PvpProcess` (`flee`) | fixed (≤ 6 HP) | S4, A8 |
+| Run away when low | `PvpProcess` (`flee`) | off by default since the G3 A/B; academy trait `flee` | S4, A8 |
 | Eat a golden apple | `CombatSurvival.tend` (`eat`) | `heal.eatNear`, `eatFar`, `eatSafe`, `keep` **T** (whole fight) | N1, C1 |
 | Splash healing | `CombatPotions.heal` (`heal`) | `pots.healAt` **T** (whole fight), `pots.gap` | P2 |
 | Drink or splash Strength, Speed | `CombatPotions.boost` (`boost`) | `pots.boostDist`, `renewTicks` | P1, N2 |
@@ -327,12 +328,12 @@ Ranked by how many fights each one wastes or corrupts in run 8, then by how chea
 |---|---|---|---|---|
 | G1 | UHC bots stopped fighting in lava | 234 crashes in 192 UHC matches, run 8 (fix 1) | every UHC fight | fixed; measure after |
 | G0 | Fight logs and dataset said "lost" for deaths | 683 of 885 decided fights (fix 2) | every dataset and log analysis | fixed |
-| G2 | Axe crits too rare: airborne swings go up or sprinting | crit share 9%; 1,380 of 1,522 swings airborne; crits decide the axe mirror (0.73) | axe mirror, the axe half of uhc and smp | A/B: hold the airborne swing to the fall |
+| G2 | Axe crits too rare: airborne swings go up or sprinting | crit share 9%; 1,380 of 1,522 swings airborne; crits decide the axe mirror (0.73) | axe mirror, the axe half of uhc and smp | A/B `aircrit`: crit share 5% to 16%, but sprint hits fell; won 269 of 509 (0.53, 95% 0.49 to 0.57): **not significant**, kept off |
 | G4 | Whole-fight numbers tuned in short fights | sword, pot, nethpot share one learner; smp and uhc share one | the slowest tests in the run | kit contexts (Part 3, candidate 1) |
 | G6 | Long kits: few verdicts | mace 256 pairs, 4 tests, no verdict (run 7) | mace, nethpot | graded fight score; shorter limits |
-| G3 | Flee in kits without heals | 15.5% of sword ticks; A8 says ≤ 3 HP | sword, axe | A/B flee off without heals |
-| G5 | Crystal eats instead of placing | 22 to 29% of ticks eating | crystal | A/B on the eat rule |
-| G-LOG-1 | No effects in the log | — | pot, nethpot | add an effects note |
+| G3 | Flee in kits without heals | 15.5% of sword ticks; A8 says ≤ 3 HP | sword, axe | A/B `noflee`: axe 184 of 300 and 235 of 400 (0.60 together, 95% 0.56 to 0.63), sword 152 of 300 (n.s.): **flee is now off by default** |
+| G5 | Crystal eats instead of placing | 22 to 29% of ticks eating | crystal | A/B `cryeat` (apple line 16 to 10): running |
+| G-LOG-1 | No effects in the log | — | pot, nethpot | done: `@tick eff` note lines |
 | G-LOG-2 | No fall height at a smash | — | mace | add to the smash note |
 
 
