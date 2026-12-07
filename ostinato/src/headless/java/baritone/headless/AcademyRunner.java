@@ -134,6 +134,15 @@ final class AcademyRunner {
                     }
                 }, System.currentTimeMillis());
         academy.setKitContexts(req.has("kitContexts") && req.get("kitContexts").getAsBoolean());
+        if (req.has("sideTraits") && req.get("sideTraits").isJsonArray()) {
+            List<java.util.Set<String>> traits = new ArrayList<>();
+            for (var side : req.getAsJsonArray("sideTraits")) {
+                java.util.Set<String> one = new java.util.TreeSet<>();
+                for (var t : side.getAsJsonArray()) one.add(t.getAsString());
+                traits.add(one);
+            }
+            academy.setSideTraits(traits);
+        }
         if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
         return new AcademyRunner(academy, admin);
     }

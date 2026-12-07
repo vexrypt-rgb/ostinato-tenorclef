@@ -41,6 +41,10 @@ public interface ArenaSeat {
     default void kit(String name) {
     }
 
+    /** Ostinato: the A/B traits this fighter fights its next fights with (ICombatWorld.traits; empty: the default fight). */
+    default void traits(java.util.Set<String> traits) {
+    }
+
     /** A fleet bot as a seat. */
     static ArenaSeat of(HeadlessFleetController fleet, HeadlessFleetController.ManagedBot bot) {
         return new ArenaSeat() {
@@ -98,6 +102,11 @@ public interface ArenaSeat {
             @Override
             public void kit(String name) {
                 bot.bot().setKitLabel(name);
+            }
+
+            @Override
+            public void traits(java.util.Set<String> traits) {
+                bot.bot().setTraits(traits);
             }
         };
     }

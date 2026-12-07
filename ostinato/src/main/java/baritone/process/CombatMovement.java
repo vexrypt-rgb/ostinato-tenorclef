@@ -21,6 +21,8 @@ final class CombatMovement {
 
     /** Ticks of forward to hold released so the sprint drops before a hit; the process's hit logic sets it. */
     int wtap;
+    /** Ostinato A/B trait "aircrit" (see CombatMelee.airCrit): a chase in the air with the crit armed drops the sprint. */
+    boolean airCrit;
 
     private int strafeDir = 1, strafeLeft, dodgeLeft, dodgeDir = 1;
     /** Ostinato: the strafe side that lines a hit up to knock the foe into a hazard, 0 for none (CombatFooting.pushSide). */
@@ -52,6 +54,12 @@ final class CombatMovement {
         if (--strafeLeft <= 0) {
             strafeDir = rng.nextBoolean() ? 1 : -1;
             strafeLeft = 10 + rng.nextInt(20);
+        }
+        if (chase && airCrit && critArmed && !me.onGround()) {
+            // out of the sprint for the falling crit: forward let go for the w-tap, then held without sprint
+            if (wtap > 0) wtap--;
+            else hands.key(Input.MOVE_FORWARD);
+            return;
         }
         if (chase) {
             wtap = 0;

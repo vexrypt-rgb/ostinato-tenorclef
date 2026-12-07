@@ -559,6 +559,21 @@ public final class HeadlessArena {
         kitContexts = on;
     }
 
+    /**
+     * Ostinato: an A/B. Each side of a match fights with one entry's traits (ICombatWorld.traits); the entries rotate with
+     * the match number as kits do, so two bots that meet again swap them. Empty (the default): no traits.
+     */
+    private volatile List<java.util.Set<String>> sideTraits = List.of();
+
+    public void setSideTraits(List<java.util.Set<String>> traits) {
+        sideTraits = traits == null ? List.of() : List.copyOf(traits);
+    }
+
+    private java.util.Set<String> traitsOf(Match m, int t) {
+        List<java.util.Set<String>> all = sideTraits;
+        return all.isEmpty() ? java.util.Set.of() : all.get(Math.floorMod(t + m.id, all.size()));
+    }
+
     private int kitIndex(Match m, int t) {
         int n = config.sideKits().size();
         return Math.floorMod(t + m.id, n);
@@ -604,6 +619,7 @@ public final class HeadlessArena {
             String kit = kitContexts && !config.sideKits().isEmpty() ? config.sideKits().get(kitIndex(m, t)).name() : null;
             for (ArenaSeat s : m.sides.get(t)) {
                 s.kit(kit);
+                s.traits(traitsOf(m, t));
                 s.command(duel ? "pvp " + m.sides.get(1 - t).get(0).name() : "pvp");
             }
         }
@@ -698,6 +714,11 @@ public final class HeadlessArena {
             line.add("kits", kits);
         }
         if (withModel != null) line.addProperty("modelSide", withModel);
+        if (!sideTraits.isEmpty()) {
+            JsonArray traits = new JsonArray();
+            for (int t = 0; t < m.sides.size(); t++) traits.add(String.join("+", new java.util.TreeSet<>(traitsOf(m, t))));
+            line.add("traits", traits);
+        }
         if (!m.kitMissing.isEmpty()) {
             JsonObject km = new JsonObject();
             m.kitMissing.forEach((name, ids) -> {

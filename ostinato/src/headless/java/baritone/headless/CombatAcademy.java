@@ -229,6 +229,13 @@ public final class CombatAcademy {
         kitContexts = on;
     }
 
+    private List<java.util.Set<String>> sideTraits = List.of();
+
+    /** An A/B: traits per side for every planned cell ({@code "sideTraits": [["x"], []]}); filler cells get none. */
+    public synchronized void setSideTraits(List<java.util.Set<String>> traits) {
+        sideTraits = traits == null ? List.of() : List.copyOf(traits);
+    }
+
     public synchronized void setFill(Fill fill) {
         this.fill = fill;
     }
@@ -788,6 +795,7 @@ public final class CombatAcademy {
             arena.setTuning(r.learner);
         }
         arena.setKitContexts(kitContexts);
+        arena.setSideTraits(r.filler ? List.of() : sideTraits);
         r.arena = arena;
         r.lane = lane;
         r.state = State.RUNNING;

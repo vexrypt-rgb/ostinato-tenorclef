@@ -341,6 +341,22 @@ public class HeadlessPvpTest {
         assertTrue("still fighting: " + status, !status.contains(" pvp=idle"));
     }
 
+    /**
+     * An academy A/B's traits reach the fight: a trait the arena gave the bot is the fight's from the next tick, and a
+     * bot without one fights with none (the default fight, as on a client).
+     */
+    @Test
+    public void theArenasTraitsReachTheFight() {
+        Fight f = new Fight(2.2);
+        f.pvp("Foe");
+        f.tick(2);
+        assertEquals(java.util.Set.of(), f.driver.pvpGlue().process().traits());
+        f.bot.setTraits(java.util.Set.of("aircrit", "noflee"));
+        f.tick(1);
+        assertEquals(java.util.Set.of("aircrit", "noflee"), f.driver.pvpGlue().process().traits());
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+    }
+
     private static List<String> fightPackets(Object model) {
         Fight f = new Fight(2.2);
         if (model != null) f.bot.setCombatModel(model);

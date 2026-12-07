@@ -213,6 +213,10 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         // a new player object in the level we were in is a respawn: when it is immediate the client never ticks at 0 health
         if (outcomeMe != null && me != outcomeMe && (me.level() == outcomeMe.level() || outcomeMe.getHealth() <= 0)) outcome.died();
         outcomeMe = me;
+        // Ostinato: an academy A/B's traits for this fighter (none on a client: the default fight)
+        var traitWorld = ctx.combatWorld();
+        traits = traitWorld == null ? java.util.Set.of() : traitWorld.traits();
+        melee.airCrit = movement.airCrit = traits.contains("aircrit");
         // Ostinato: a host that keeps its player object across a respawn (a headless bot) counts the deaths instead; a
         // client answers -1 and is judged by the object above, as before. Missing, every lost fight of an arena bot
         // closed as a draw when the arena stopped it (the loser's 0 read as 0.5 by the tuner).
@@ -382,7 +386,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             if (phase.pearlCool > 0) phase.pearlCool--;
             tools.coolFire();
             if (spears.spearCool > 0) spears.spearCool--;
-            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && stage("flee")) { // Ostinato: estimated health
+            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && !traits.contains("noflee") && stage("flee")) { // Ostinato: estimated health
                 return taken("flee", decide("flee", survival.flee(me, target, dist)));
             }
             boolean free = phase.macePhase == 0 && phase.pearlStage == 0 && !me.isFallFlying() && !charging;
@@ -754,6 +758,13 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     private Object lagServer; // the connection the measure was made on
     private int tuneLag, notedLag = -1; // this tick's lag band, and the last one the fight log was told of
     private Player outcomeMe;
+    /** Ostinato: this tick's A/B traits (ICombatWorld.traits), empty by default. */
+    private java.util.Set<String> traits = java.util.Set.of();
+
+    /** Ostinato: this tick's A/B traits, for tests and traces. */
+    public java.util.Set<String> traits() {
+        return traits;
+    }
     private int outcomeDeaths = -1; // Ostinato: the host's death count when last ticked (-1: a client)
     private int outcomeAttacks;
     private final CombatShield shield = new CombatShield(ctx, inv, aimer, targeting, defense, phase, policy.shield, new CombatShield.Hands() {

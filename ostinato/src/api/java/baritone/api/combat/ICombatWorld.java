@@ -58,6 +58,14 @@ public interface ICombatWorld {
         return null;
     }
 
+    /**
+     * Ostinato: behaviours switched on for this fighter only, for an A/B in the combat academy ({@code "sideTraits"} in a
+     * plan). Empty on a client and for every fleet bot outside such a plan: the fight is then the default one.
+     */
+    default java.util.Set<String> traits() {
+        return java.util.Set.of();
+    }
+
     default Object combatModel() {
         return null;
     }

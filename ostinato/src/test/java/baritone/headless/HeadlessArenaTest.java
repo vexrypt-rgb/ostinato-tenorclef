@@ -42,6 +42,8 @@ public class HeadlessArenaTest {
         public void model(Object m) { model = m; }
         String kit = "unset";
         public void kit(String k) { kit = k; }
+        java.util.Set<String> traits;
+        public void traits(java.util.Set<String> t) { traits = t; }
         String last() { return lines.isEmpty() ? null : lines.get(lines.size() - 1); }
     }
 
@@ -375,6 +377,34 @@ public class HeadlessArenaTest {
                 assertNull(s.get(0).kit);
                 assertNull(s.get(1).kit);
             }
+        }
+    }
+
+    /**
+     * Ostinato: an A/B's side traits. Each side gets one entry, rotating with the match number as kits do, and the match
+     * line says which side had which; without the plan key every fighter is given no traits.
+     */
+    @Test
+    public void sideTraitsRotateByMatchAndAreRecorded() throws Exception {
+        for (boolean on : new boolean[]{true, false}) {
+            FakeAdmin admin = new FakeAdmin();
+            List<FakeSeat> s = seats(2);
+            Path results = tmp.getRoot().toPath().resolve("t" + on + ".jsonl");
+            HeadlessArena a = arena("1v1", 1, 120_000, results, admin, s);
+            if (on) a.setSideTraits(List.of(java.util.Set.of("aircrit"), java.util.Set.of()));
+            a.step(0);
+            a.step(1500);
+            if (on) {
+                assertEquals("match 1: side 0 gets entry (0+1)%2", java.util.Set.of(), s.get(0).traits);
+                assertEquals(java.util.Set.of("aircrit"), s.get(1).traits);
+            } else {
+                assertEquals(java.util.Set.of(), s.get(0).traits);
+                assertEquals(java.util.Set.of(), s.get(1).traits);
+            }
+            a.step(1500 + 120_000); // the time limit ends it
+            String line = java.nio.file.Files.readAllLines(results).get(0);
+            assertEquals(line, on, line.contains("\"traits\":[\"\",\"aircrit\"]"));
+            assertEquals(line, on, line.contains("\"traits\""));
         }
     }
 
