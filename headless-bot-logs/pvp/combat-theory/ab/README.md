@@ -156,3 +156,27 @@ a tick before reach.
 by the rule the noflee default met (each run significant), breachfollow **stays off**. It is the strongest open
 candidate: the follow-up smash lands almost every time it is made, but it is made after few breaches (see
 `../mace/README.md`), so the gain per fight is small.
+
+## G5 on Hard: `cryeat` (run `ab-cryeat-hard-1`, build `4898683`, Paper on **Hard**)
+
+The Easy run (`ab-cryeat-1`) was mostly timeouts. Here the plan sets `"difficulty": "hard"` (with `kitContexts` and
+`difficultyContexts`), 150 mirror matches per kit, 600 s limit. Scored with `abtest.py runs/ab-cryeat-hard-1 --fights
+fights`.
+
+| cell | trait wins of decided | rate | 95% interval | p | timeouts |
+|---|---:|---:|---|---:|---:|
+| crystal.lt mirror | 67 of 146 | 0.459 | 0.380 to 0.540 | 0.36 | 3 of 150 |
+| crystal.ht mirror | 70 of 149 | 0.470 | 0.391 to 0.550 | 0.51 | 0 of 150 |
+| **all** | **137 of 295** | **0.464** | **0.408 to 0.521** | **0.24** | 3 |
+
+| side (150 logs each) | eating, share of ticks | apples a fight | dealt per 100 ticks |
+|---|---:|---:|---:|
+| lt, default | 0.516 | 62.8 | 13.11 |
+| lt, cryeat | 0.519 | 62.7 | 12.97 |
+| ht, default | 0.572 | 34.3 | 14.97 |
+| ht, cryeat | 0.581 | 33.6 | 15.03 |
+
+**Not significant; stays off.** On Hard the fights end (median 108 s `.lt`, 56 s `.ht`), but the trait changes nothing
+the logs can see: both sides eat for more than half of every fight. As on Easy, the blast line is not what keeps a
+crystal fighter eating; the general lines (`heal.eatNear`, `eatFar`) are, and run 9 tunes those per difficulty
+(`crystal.*.hard` contexts).
