@@ -1,0 +1,32 @@
+{
+ "dir": "/home/user/pvp-train/runs",
+ "origin": [
+  1000,
+  -60,
+  1000
+ ],
+ "maxPads": 30,
+ "budgetMs": 3600000,
+ "concurrent": 3,
+ "runId": "ab-breacharm-1",
+ "sideTraits": [
+  [
+   "breachfollow",
+   "breacharm"
+  ],
+  [
+   "breachfollow"
+  ]
+ ],
+ "stages": [
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 160,
+   "timeoutMs": 300000
+  }
+ ]
+}

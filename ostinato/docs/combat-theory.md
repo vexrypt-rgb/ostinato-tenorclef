@@ -342,7 +342,7 @@ Ranked by how many fights each one wastes or corrupts in run 8, then by how chea
 | G5 | Crystal eats instead of placing | 22 to 29% of ticks eating | crystal | A/B `cryeat` (apple line 16 to 10): 112 of 200 (0.56, 95% 0.49 to 0.63): **not significant**, kept off; eating hardly moved (36.6% to 34.0% of ticks): the general health lines drive it |
 | G8 | Strength lapses in nethpot: renewed only from 5.5 blocks | mean distance 3.3; 2.3 a landed hit (run 8) | nethpot, pot | A/B `boostnear`: 93 of 140 (0.66, 95% 0.58 to 0.74, p = 0.0001), Strength 60% to 76% of ticks; replication queued |
 | G-LOG-1 | No effects in the log | — | pot, nethpot | done: `@tick eff` note lines |
-| G7 | Breach slam not followed by the mace | 625 breach hits, 2 mace swings after (M4) | mace mirror, every shield the mace meets | A/B `breachfollow`: 63 of 98 (0.64, 95% 0.54 to 0.73, p = 0.006); replication running |
+| G7 | Breach slam not followed by the mace | 625 breach hits, 2 mace swings after (M4) | mace mirror, every shield the mace meets | A/B `breachfollow`: 63 of 98 (0.64, 95% 0.54 to 0.73, p = 0.006); replication 69 of 116 (0.60, p = 0.051, n.s.); third run queued; `breacharm` no effect |
 | G-LOG-2 | No fall height at a smash | — | mace | not needed: the height is read from the tick lines (`mace/breach.py`) |
 
 

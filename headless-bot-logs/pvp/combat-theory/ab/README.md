@@ -108,3 +108,24 @@ from outside 2 blocks once none is on. `ranked:nethpot` mirror, 160 matches, 300
 
 Strength uptime is read from the fight logs' `eff` notes (commit `93161a6`). **Significant**, and the logs show the
 reason given for the change: more Strength, more damage. A replication (`ab-boostnear-2`) decides the default.
+
+## G7: `breachfollow`, replication (run `ab-breach-2`, build `a6392fb`, fresh matches)
+
+| cell | trait wins of decided | rate | 95% interval | p | timeouts |
+|---|---:|---:|---|---:|---:|
+| mace mirror | 69 of 116 | 0.595 | 0.504 to 0.680 | 0.051 | 44 of 160 |
+
+Same direction, **not significant on its own** (p = 0.051). Both runs together: 132 of 214 (0.617, 95% 0.55 to 0.68).
+The noflee default needed each run to be significant by itself; the same rule holds here, so a third run
+(`ab-breach-3`) is queued before breachfollow can become a default.
+
+## G7b: `breacharm` on top of `breachfollow` (run `ab-breacharm-1`, build `a6392fb`)
+
+`"sideTraits": [["breachfollow", "breacharm"], ["breachfollow"]]`: both sides follow a breach; one also takes the axe up
+a tick before reach.
+
+| cell | trait wins of decided | rate | 95% interval | p | timeouts |
+|---|---:|---:|---|---:|---:|
+| mace mirror | 62 of 125 | 0.496 | 0.410 to 0.582 | 1.0 | 35 of 160 |
+
+**No effect; kept off.**
