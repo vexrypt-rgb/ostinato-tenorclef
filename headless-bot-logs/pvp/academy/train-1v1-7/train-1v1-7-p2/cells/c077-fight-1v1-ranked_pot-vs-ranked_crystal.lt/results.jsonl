@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G75"],["G76"]],"result":"decided","winner":0,"eliminated":["G76"],"kits":["ranked:crystal.lt","ranked:pot"],"fightMs":49337,"endMs":1796631234199}
+{"match":2,"format":"1v1","pad":0,"sides":[["G75"],["G76"]],"result":"decided","winner":1,"eliminated":["G75"],"kits":["ranked:pot","ranked:crystal.lt"],"fightMs":46862,"endMs":1796631283949}
+{"match":3,"format":"1v1","pad":0,"sides":[["G76"],["G75"]],"result":"decided","winner":0,"eliminated":["G75"],"kits":["ranked:crystal.lt","ranked:pot"],"fightMs":38000,"endMs":1796631324699}
+{"match":4,"format":"1v1","pad":0,"sides":[["G76"],["G75"]],"result":"decided","winner":1,"eliminated":["G76"],"kits":["ranked:pot","ranked:crystal.lt"],"fightMs":32999,"endMs":1796631360449}

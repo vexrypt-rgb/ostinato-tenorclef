@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G82"],["G83"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:crystal.ht","ranked:crystal.lt"],"fightMs":600087,"endMs":1796631784949}
+{"match":2,"format":"1v1","pad":0,"sides":[["G82"],["G83"]],"result":"decided","winner":0,"eliminated":["G83"],"kits":["ranked:crystal.lt","ranked:crystal.ht"],"fightMs":197997,"endMs":1796631984449}
+{"match":3,"format":"1v1","pad":0,"sides":[["G82"],["G83"]],"result":"decided","winner":0,"eliminated":["G83"],"kits":["ranked:crystal.ht","ranked:crystal.lt"],"fightMs":209750,"endMs":1796632196949}
+{"match":4,"format":"1v1","pad":0,"sides":[["G82"],["G83"]],"result":"decided","winner":0,"eliminated":["G83"],"kits":["ranked:crystal.lt","ranked:crystal.ht"],"fightMs":214250,"endMs":1796632413949}

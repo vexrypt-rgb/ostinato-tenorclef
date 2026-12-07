@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G42"],["G43"]],"result":"decided","winner":1,"eliminated":["G42"],"kits":["uhc@iron","axe.diamond@iron"],"fightMs":9437,"endMs":1796629856111}
+{"match":2,"format":"1v1","pad":0,"sides":[["G43"],["G42"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["axe.diamond@iron","uhc@iron"],"fightMs":240241,"endMs":1796630099361}
+{"match":3,"format":"1v1","pad":0,"sides":[["G43"],["G42"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["uhc@iron","axe.diamond@iron"],"fightMs":240000,"endMs":1796630340861}
+{"match":4,"format":"1v1","pad":0,"sides":[["G43"],["G42"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["axe.diamond@iron","uhc@iron"],"fightMs":240000,"endMs":1796630582361}

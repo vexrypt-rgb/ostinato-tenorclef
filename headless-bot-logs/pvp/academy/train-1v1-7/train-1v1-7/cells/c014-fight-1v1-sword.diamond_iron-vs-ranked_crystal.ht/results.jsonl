@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G46"],["G47"]],"result":"decided","winner":0,"eliminated":["G47"],"kits":["ranked:crystal.ht","sword.diamond@iron"],"fightMs":3937,"endMs":1796629850611}
+{"match":2,"format":"1v1","pad":0,"sides":[["G46"],["G47"]],"result":"decided","winner":1,"eliminated":["G46"],"kits":["sword.diamond@iron","ranked:crystal.ht"],"fightMs":880,"endMs":1796629855611}
+{"match":3,"format":"1v1","pad":0,"sides":[["G47"],["G46"]],"result":"decided","winner":0,"eliminated":["G46"],"kits":["ranked:crystal.ht","sword.diamond@iron"],"fightMs":759,"endMs":1796629859120}
+{"match":4,"format":"1v1","pad":0,"sides":[["G47"],["G46"]],"result":"decided","winner":1,"eliminated":["G47"],"kits":["sword.diamond@iron","ranked:crystal.ht"],"fightMs":1500,"endMs":1796629863611}

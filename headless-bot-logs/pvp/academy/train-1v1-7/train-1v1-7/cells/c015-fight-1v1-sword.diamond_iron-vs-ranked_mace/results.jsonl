@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G48"],["G49"]],"result":"decided","winner":0,"eliminated":["G49"],"kits":["ranked:mace","sword.diamond@iron"],"fightMs":4445,"endMs":1796629851119}
+{"match":2,"format":"1v1","pad":0,"sides":[["G48"],["G49"]],"result":"decided","winner":1,"eliminated":["G48"],"kits":["sword.diamond@iron","ranked:mace"],"fightMs":4389,"endMs":1796629859120}
+{"match":3,"format":"1v1","pad":0,"sides":[["G49"],["G48"]],"result":"decided","winner":0,"eliminated":["G48"],"kits":["ranked:mace","sword.diamond@iron"],"fightMs":3000,"endMs":1796629864861}
+{"match":4,"format":"1v1","pad":0,"sides":[["G49"],["G48"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["sword.diamond@iron","ranked:mace"],"fightMs":600000,"endMs":1796630467611}

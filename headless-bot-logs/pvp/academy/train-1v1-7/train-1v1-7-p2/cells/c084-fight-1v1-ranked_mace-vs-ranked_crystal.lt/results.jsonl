@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G88"],["G89"]],"result":"decided","winner":0,"eliminated":["G89"],"kits":["ranked:crystal.lt","ranked:mace"],"fightMs":120087,"endMs":1796631304949}
+{"match":2,"format":"1v1","pad":0,"sides":[["G88"],["G89"]],"result":"decided","winner":1,"eliminated":["G88"],"kits":["ranked:mace","ranked:crystal.lt"],"fightMs":36000,"endMs":1796631343949}
+{"match":3,"format":"1v1","pad":0,"sides":[["G89"],["G88"]],"result":"decided","winner":0,"eliminated":["G88"],"kits":["ranked:crystal.lt","ranked:mace"],"fightMs":130000,"endMs":1796631476949}
+{"match":4,"format":"1v1","pad":0,"sides":[["G89"],["G88"]],"result":"decided","winner":1,"eliminated":["G89"],"kits":["ranked:mace","ranked:crystal.lt"],"fightMs":81749,"endMs":1796631561449}

@@ -1,0 +1,6 @@
+{"match":2,"format":"1v1","pad":1,"sides":[["G55"],["G56"]],"result":"decided","winner":1,"eliminated":["G55"],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":61384,"endMs":1796633665449}
+{"match":1,"format":"1v1","pad":0,"sides":[["G53"],["G54"]],"result":"decided","winner":0,"eliminated":["G54"],"kits":["ranked:mace","ranked:mace"],"modelSide":0,"fightMs":88635,"endMs":1796633692700}
+{"match":3,"format":"1v1","pad":1,"sides":[["G56"],["G55"]],"result":"decided","winner":0,"eliminated":["G55"],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":206000,"endMs":1796633874199}
+{"match":4,"format":"1v1","pad":0,"sides":[["G53"],["G54"]],"result":"decided","winner":0,"eliminated":["G54"],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":286250,"endMs":1796633981699}
+{"match":6,"format":"1v1","pad":0,"sides":[["G53"],["G54"]],"result":"decided","winner":1,"eliminated":["G53"],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":179750,"endMs":1796634164199}
+{"match":5,"format":"1v1","pad":1,"sides":[["G56"],["G55"]],"result":"decided","winner":0,"eliminated":["G55"],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":395500,"endMs":1796634272449}

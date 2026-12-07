@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G5"],["G6"]],"result":"decided","winner":0,"eliminated":["G6"],"kits":["ranked:smp","axe.diamond@iron"],"fightMs":1750,"endMs":1796622822220}
+{"match":2,"format":"1v1","pad":0,"sides":[["G5"],["G6"]],"result":"decided","winner":1,"eliminated":["G5"],"kits":["axe.diamond@iron","ranked:smp"],"fightMs":7000,"endMs":1796622832220}
+{"match":3,"format":"1v1","pad":0,"sides":[["G6"],["G5"]],"result":"decided","winner":0,"eliminated":["G5"],"kits":["ranked:smp","axe.diamond@iron"],"fightMs":3250,"endMs":1796622838220}
+{"match":4,"format":"1v1","pad":0,"sides":[["G6"],["G5"]],"result":"decided","winner":1,"eliminated":["G6"],"kits":["axe.diamond@iron","ranked:smp"],"fightMs":2500,"endMs":1796622843470}
