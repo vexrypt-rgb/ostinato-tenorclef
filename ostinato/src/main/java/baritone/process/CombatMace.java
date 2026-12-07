@@ -63,9 +63,9 @@ final class CombatMace {
         // 002307 t1527: it stood at 6 health eating 3.6 away and the next 40 ticks went to a hop; two sword hits end it.
         boolean finish = baritone.health.Hp.upper(target) <= 7 && dist < 5; // Ostinato: estimated health, only when sure
         if (!spearKit && phase.macePhase == 0 && canJump && phase.maceCool == 0 && !overhead && !finish && dist > 1.0 && dist < 24 && los && wind >= 0) {
-            if (!hands.select(me, wind)) return hands.decide("swap");
-            aimer.aim(new Rotation(me.getYRot(), 90f), true);
+            if (!hands.select(me, mace)) return hands.decide("swap");
             phase.hopThrown = -1;
+            phase.hopReady = -1;
             phase.flickLeft = 0;
             phase.flickAge = 100;
             phase.macePhase = 1;
@@ -111,8 +111,33 @@ final class CombatMace {
                 }
                 return hands.decide("mace");
             }
+            // The mace stays in the hand from here to the smash, and the wind charge goes from the offhand (the use key
+            // falls through a mace to the offhand). Taken from the hotbar it changed the held item twice, and each change
+            // starts the charge over: in train-1v1-4 the dive swung at a median charge of 0.69, 8% of them at the 0.9 a
+            // critical hit needs, and a dive that landed did 11.1 at 0.9 or more against 6.3 to 6.9 below it.
+            if (!hands.select(me, mace)) return hands.decide("swap");
+            if (phase.hopThrown < 0 && me.getOffhandItem().getItem() != Items.WIND_CHARGE) {
+                inv.toOffhand(me, Items.WIND_CHARGE);
+                if (phase.maceTicks > 20) {
+                    phase.macePhase = 0;
+                    phase.maceCool = 20;
+                    if (me.getOffhandItem().getItem() != Items.SHIELD) inv.toOffhand(me, Items.SHIELD);
+                }
+                return hands.decide("mace");
+            }
+            // The charge goes on through the flight (23 to 46 ticks from the throw to the swing there): start it far
+            // enough on that the swing finds it full.
+            if (phase.hopThrown < 0 && me.getAttackStrengthScale(0f) < p.hopCharge) {
+                hands.look(aimPoint(me, target));
+                if (phase.maceTicks > 40) {
+                    phase.macePhase = 0;
+                    phase.maceCool = 20;
+                    if (me.getOffhandItem().getItem() != Items.SHIELD) inv.toOffhand(me, Items.SHIELD);
+                }
+                return hands.decide("mace");
+            }
+            if (phase.hopReady < 0) phase.hopReady = phase.maceTicks;
             // Do not look at the target or walk in. A 2.5 deg/tick look throws into the ground ahead.
-            if (!hands.select(me, wind)) return hands.decide("swap");
             // 1740 fight ticks 249-262: jumped, threw two ticks later, and the burst met the feet a block
             // up for +0.84 and a 7 block hop. The burst is strongest at the feet: tip down on the ground,
             // throw, and jump as it lands so the jump adds to it.
@@ -121,9 +146,10 @@ final class CombatMace {
                 if (me.getXRot() >= 78f && me.onGround()) {
                     ctx.combatInput().pressUse();
                     phase.hopThrown = phase.maceTicks;
-                } else if (phase.maceTicks > 10) {
+                } else if (phase.maceTicks - phase.hopReady > 10) {
                     phase.macePhase = 0;
                     phase.maceCool = 20;
+                    if (me.getOffhandItem().getItem() != Items.SHIELD) inv.toOffhand(me, Items.SHIELD);
                 }
             } else if (phase.maceTicks - phase.hopThrown >= HOP_JUMP_DELAY) {
                 hands.key(Input.JUMP);
@@ -203,7 +229,8 @@ final class CombatMace {
             } else if (!me.isSprinting() && (horizontalBoxDist(me, target) > 2.2 || me.getDeltaMovement().horizontalDistance() < 0.08)) {
                 hands.key(Input.MOVE_FORWARD);
             }
-            if (!spearKit && wind >= 0 && !me.onGround() && phase.flickAge > 40) {
+            // The flick changes the held item, which starts the charge over: not on a hop thrown from the offhand.
+            if (!spearKit && wind >= 0 && !me.onGround() && phase.flickAge > 40 && me.getOffhandItem().getItem() != Items.WIND_CHARGE) {
                 // The cooldown restarts when the held item changes: flick off the mace so the fall ends near 0.8.
                 int n = 0;
                 double v = me.getDeltaMovement().y, dy = me.getY() - target.getY() - 1.5;
