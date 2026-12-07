@@ -273,16 +273,17 @@ final class CombatMace {
             // same last tick as the ground.
             // 235231 ticks 606/952: passing it just under the apex smashed for 5 with nothing fallen yet.
             boolean passing = !spearKit && !target.onGround() && me.fallDistance >= 4 && me.getY() + me.getDeltaMovement().y * 2 < target.getY() + 0.5;
+            boolean followUp = !spearKit && breachFollowUp(breachFollow, me.tickCount - hands.lastAxe(), me.fallDistance);
             if (me.fallDistance > 1.5 && me.getDeltaMovement().y < -0.05
-                    && (spearKit ? sc >= 0.99f : Smash.swing(sc, Smash.charge((float) p.smashCharge.real(), crit), (float) p.landingCharge.real(),
+                    && (spearKit ? sc >= 0.99f : followUp || Smash.swing(sc, Smash.charge((float) p.smashCharge.real(), crit), (float) p.landingCharge.real(),
                     landing || passing, crit && me.isSprinting())) && target.hurtTime <= 0
                     && exactReach(me, target) <= REACH - 0.05
                     // 1745 fight tick 91: the aim was off on the landing tick, hands.hit() did not click, and the
                     // hop was written off as spent.
                     && (spearKit || aimer.aimedAt(me, aimPoint(me, target), 10f)
                     || ctx.combatInput().crosshairEntity() != null && ctx.combatInput().crosshairEntity() == target)
-                    && (!around || behind || landing || !shielded)
-                    && (me.fallDistance >= 3 || landing || passing)) {
+                    && (!around || behind || landing || !shielded || followUp)
+                    && (me.fallDistance >= 3 || landing || passing || followUp)) {
                 // 235231 ticks 238 and 297: hands.hit() refused the click (crosshair off its own swing point) and
                 // the dive was closed anyway, three ticks above a target it then fell onto unarmed.
                 boolean clicked = hands.hit(me);
@@ -328,6 +329,19 @@ final class CombatMace {
      */
     static boolean breachSlam(boolean shielded, boolean haveAxe, double fallDistance, int ticksSinceAxe, double reach) {
         return shielded && haveAxe && fallDistance > 1.5 && ticksSinceAxe > 20 && reach <= REACH - 0.05;
+    }
+
+    /**
+     * Ostinato: the academy trait "breachfollow". The breach slam's axe swap and the swap back zero the charge, and the
+     * landing gate ({@code mace.landingCharge}, 0.2 at the least) never opened in the two or three ticks left: in run 8's
+     * mace fights 625 breach hits were followed by 2 mace swings. The smash's fall bonus is added after the charge
+     * scales the hit, so a swing at any charge is worth it; and the shield is down on the server a tick or more before
+     * our view of it drops. For six ticks after the axe, while still falling more than 1.5, swing the mace.
+     */
+    boolean breachFollow;
+
+    static boolean breachFollowUp(boolean on, int ticksSinceAxe, double fallDistance) {
+        return on && ticksSinceAxe >= 1 && ticksSinceAxe <= 6 && fallDistance > 1.5;
     }
 
     /** A sword or an axe: what melee fights with, and picks between itself. */

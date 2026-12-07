@@ -59,4 +59,15 @@ public class CombatMaceWeaponTest {
         assertFalse(CombatMace.breachSlam(true, true, 1.0, 1000, 2.79));
         assertFalse(CombatMace.breachSlam(true, true, 2.7, 1000, 3.2));
     }
+
+    @Test
+    public void aBreachIsFollowedByTheMaceAtAnyChargeWhenTheTraitIsOn() {
+        // run 8 G9-5-G8 t4577-4581: the axe at 2.45 above a raised shield, the mace back in hand at 0.00 charge, landed unswung
+        assertTrue(CombatMace.breachFollowUp(true, 2, 2.4));
+        assertTrue(CombatMace.breachFollowUp(true, 6, 3.0));
+        assertFalse("off: the default dive", CombatMace.breachFollowUp(false, 2, 2.4));
+        assertFalse("the axe swung this tick", CombatMace.breachFollowUp(true, 0, 2.4));
+        assertFalse("too long after the axe", CombatMace.breachFollowUp(true, 7, 2.4));
+        assertFalse("no smash without a fall", CombatMace.breachFollowUp(true, 2, 1.5));
+    }
 }
