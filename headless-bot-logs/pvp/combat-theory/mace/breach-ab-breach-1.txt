@@ -1,0 +1,11 @@
+mace logs 321
+  975 breach swings
+  883 landed with no swing
+   80 next swing: mace
+   12 nothing in 15 ticks
+   33 from behind the shield
+    8 from beside the shield
+  934 from in front of the shield
+  942 shield seen down within 3 ticks
+  973 shield seen down within 6 ticks
+follow-up mace swings: 80, mean damage 4.91 (median 4.73 of those that landed); within 3 ticks after: 77 damage, 3 nothing seen

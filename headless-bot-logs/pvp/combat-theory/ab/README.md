@@ -65,3 +65,28 @@ is replicated on fresh matches (`ab-noflee-2`, below).
 difference. Fleeing is now **off by default** (commit marked "shared: changes client #pvp"); the academy trait
 `flee` turns it back on for later A/Bs. Test: `HeadlessPvpTest.aBotWithNoHealLeftKeepsFightingAtLowHealth`. On the
 old code the bot at 5 health with no heal picks `flee` and never swings at a foe in reach.
+
+## G5: `cryeat`, a crystal fighter starts an apple at 10 instead of 16 (run `ab-cryeat-1`, build `ffa5868`)
+
+Scored with `abtest.py runs/ab-cryeat-1 --fights fights` (the log lines come from each side's own fight logs).
+
+| cell | trait wins of decided | rate | 95% interval | p | timeouts |
+|---|---:|---:|---|---:|---:|
+| crystal.lt mirror | 38 of 68 | 0.559 | 0.441 to 0.671 | 0.40 | 82 of 150 |
+| crystal.ht mirror | 74 of 132 | 0.561 | 0.475 to 0.642 | 0.19 | 17 of 150 |
+| **all** | **112 of 200** | **0.560** | **0.491 to 0.627** | **0.10** | 99 |
+
+| side (logs) | eating, share of ticks | apples a fight | dealt per 100 ticks | swings per 100 ticks |
+|---|---:|---:|---:|---:|
+| lt, default (148) | 0.366 | 83.2 | 10.63 | 0.22 |
+| lt, cryeat (150) | 0.340 | 89.2 | 11.10 | 0.39 |
+| ht, default (149) | 0.359 | 69.9 | 10.85 | 0.20 |
+| ht, cryeat (150) | 0.351 | 71.7 | 11.00 | 0.21 |
+
+One `.ht` match ended with both fighters dead (decided, no winner) and is not scored.
+
+**Not significant; kept off.** The trait hardly changed how much the bots eat: the blast line it lowers is not what
+keeps them eating. Crystal bots eat on the general health lines (`heal.eatNear`, `eatFar`) and spend a third of every
+fight eating, 70 to 89 apples a fight. On Easy a crystal deals about a third of its Normal damage (theory A7), so the
+mirror rarely ends: 82 of 150 `.lt` fights reached the 240 s limit. A crystal fight on Easy mostly measures the eating,
+not the crystals.
