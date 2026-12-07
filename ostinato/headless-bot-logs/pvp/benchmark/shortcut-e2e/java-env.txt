@@ -1,0 +1,2 @@
+RCON_PW=s3cret-test
+CWD=$S/e2e/repo/ostinato

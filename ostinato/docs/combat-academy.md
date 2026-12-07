@@ -162,7 +162,7 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 |---|---|---|
 | `pads` | auto: ready bots ÷ players, at most `maxPads` | per stage |
 | `maxPads` | 16 | per cell |
-| `concurrent` | 8 | cells at once; 1 runs them one at a time |
+| `concurrent` | 8, or the fleet's `-Dostinato.academy.concurrent` | cells at once; 1 runs them one at a time |
 | `timeoutMs` | 120000 | per stage |
 | `budgetMs` | 1800000 | per stage; when a cell runs out of budget it takes no new matches |
 | `wallRadius` | 16 | |
@@ -171,7 +171,7 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 | `bots` | 0 | scale the fleet to this many at the start |
 | `scale` | true | |
 | `padReset` | `grass_block` | `null` turns the reset off. The reset clears the inside of the walls, refills the floor and removes everything but players before each match, so crystals, anchors, buckets and cobwebs don't change later matches. |
-| `rcon` | the fleet's `-Dostinato.rcon.*` | |
+| `rcon` | the fleet's `-Dostinato.rcon.*` | the password, when no property sets it, comes from the fleet's `OSTINATO_RCON_PASSWORD` environment variable |
 | `worldRules` | `keep_inventory true`, kill items | |
 | `datasetRoot` | `-Dostinato.pvp.logdir` | |
 | `python` | `python3` | |
@@ -187,6 +187,106 @@ In the Command Center, `--layout academy` shows the run:
 - **Plans:** presets for the kit check, weapons, team sizes, team counts, outnumbered fights, matchups, the AI cycle
   (dataset, train, eval) and tuning. The plan box is editable and is sent exactly as written.
 - **Controls:** Start, Stop, Abort, and the live bot scaler.
+- **Machine benchmark** and **Training shortcut:** see below.
+
+## Training from the Command Center
+
+You need a Paper (or vanilla) 26.3 server on Easy with RCON on, and this repository checked out with Java 25.
+
+1. **Server.** In `server.properties` set `difficulty=easy`, `enable-rcon=true`, `rcon.port` and `rcon.password`, and
+   `max-players` above the bots you want. Start it.
+2. **Password.** Put the RCON password where launchers look for it, never in a script: the `OSTINATO_RCON_PASSWORD`
+   environment variable, or the first line of `~/.ostinato-center/rcon-password` (or `rcon-password` in the Command
+   Center's preferences folder, next to its `launchers` folder). Keep that file readable only by you.
+3. **Fleet.** Either make a training shortcut (below) and double-click it, or start the fleet by hand:
+
+   ```
+   export OSTINATO_RCON_PASSWORD=...           # Windows: set OSTINATO_RCON_PASSWORD=...
+   export HEAP_MAX=6g                          # the fleet's RAM limit (-Xmx)
+   export OSTINATO_JVM_PROPS="-Dostinato.rcon.port=25575 -Dostinato.pvp.logdir=headless-bot-logs/pvp/fights -Dostinato.academy.concurrent=20"
+   scripts/start-headless-multi.sh --bots 40 --prefix Trainee --host 127.0.0.1 --port 25565 --control-port 18085 \
+       --tick-threads 4 --stagger-ms 200 --seconds 0 --no-stdin
+   ```
+
+   `scripts/start-headless-multi.bat` takes the same arguments and variables on Windows.
+4. **Command Center.** `cd ostinato && ./gradlew -p center-app run --args="--control-port 18085 --layout academy"`.
+5. **Size it.** Press **Benchmark** (below), wait for its answer, then **Apply**: the fleet is scaled to the
+   recommended bots, and the plan box gets them as `bots` with the fights at once as `concurrent`.
+6. **Train.** Pick a plan (for the AI: "AI: dataset, train, evaluate"; for the bots' own settings: "Tune: duels per
+   weapon"), edit it if you like, and press **Start**. The matrix fills in as cells finish. **Stop** lets the running
+   matches finish; **Abort** ends them now.
+7. **Results.** Each run writes `headless-bot-logs/pvp/academy/<runId>/` (see Output). A trained model is
+   `cells/<cell>/gate.bin`; the HUD names it.
+
+### Machine benchmark
+
+How many bots, and so how many 1v1 fights at once, this machine trains with. It climbs a ladder of bot counts. At each
+step it scales the fleet, starts 1v1 fights in every ranked kit on pads of its own (at x, z = -3000 unless `origin`
+says otherwise), lets them warm up, and then samples:
+
+| Measure | Read from | Fails a step over |
+|---|---|---|
+| host CPU | the fleet JVM's view of the whole machine (`getCpuLoad`) | 85% |
+| server tick P95 | `tick query` over RCON, every 5 s | 40 ms (a tick is 50 ms) |
+| fleet late ticks | the fleet's 50 ms tick loop: overruns ÷ ticks in the window | 5% |
+| fleet heap after GC | the lowest heap reading in the window ÷ `-Xmx` | 80% |
+
+A step whose fights did not stay up (under 80% of them running) fails too. The first failing step ends the climb. With
+`refine` (on by default), the gap between the best pass and the lowest fail is then halved until it is 4 bots or less.
+The answer is the largest passing step: its bots, half as many fights at once, and a fleet heap of the measured live
+set per bot × the bots × 1.5, rounded up to whole GB. When it is done, the fleet goes back to the bots it had.
+
+The server is judged only when RCON answers. If the server runs on another machine, its CPU is not in "host CPU".
+
+In the Command Center's academy view, the **Machine benchmark** box sets the ladder (bots from, to and step), the
+warm-up and sample seconds, and the CPU and server P95 limits. **Benchmark** starts it, **Stop** ends it after the
+current step (what was measured still answers), and **Apply** uses the answer. Each step's line shows its readings and,
+for a failed step, why. Over HTTP:
+
+```
+curl -X POST 127.0.0.1:18085/benchmark/start -d '{"from": 10, "to": 100, "stepBy": 10, "warmupMs": 30000, "sampleMs": 60000,
+  "limits": {"cpu": 0.85, "serverP95Ms": 40, "lateTicks": 0.05, "heap": 0.8}}'
+curl 127.0.0.1:18085/benchmark          # phase, steps[], recommendedBots, recommendedFights, suggestedXmxGb, summary
+curl -X POST 127.0.0.1:18085/benchmark/stop
+```
+
+Other keys: `scaleTimeoutMs` (180000: a step whose bots or fights are not all up by then fails), `sampleEveryMs`
+(5000), `refine` (true), `kits` (`ranked`), `origin`, `dir` (`headless-bot-logs/pvp/benchmark`), `rcon`. A limit
+of `null` is not judged. The benchmark needs the whole fleet, so it and the academy (or `/arena`) refuse to start while
+the other runs. The bot count, tick threads and fleet heap it measured under are in its `machine` object. To compare
+tick threads or heap sizes, restart the fleet with other values and benchmark again.
+
+### Training shortcut
+
+**Training shortcut** on the academy toolbar opens a form for a Desktop icon that starts training. Its fields:
+
+| Field | Sets | Range |
+|---|---|---|
+| Bots | the fleet's `--bots` | 2 to 100, even |
+| Tick threads | `--tick-threads` (the fleet's tick workers) | 1 to 64 |
+| Fleet RAM GB | `HEAP_MAX`, the fleet's `-Xmx` | 1 to 64 |
+| Fights at once | `-Dostinato.academy.concurrent`: cells at once when a plan does not say | 1 to 50 |
+| Server | the Minecraft server, `host:port` | |
+| RCON | its RCON, `host:port` (port 25575 when left out) | |
+| Benchmark the machine first | posts `/benchmark/start` from 10 bots up to Bots once the fleet answers | |
+| Open the Command Center | opens it on `--layout academy` | |
+
+**Use benchmark** fills Bots, Fights at once and Fleet RAM from the benchmark's answer. **Create Desktop Icon**
+writes a launcher under the Command Center's `launchers` folder, an icon, and the shortcut: a `.lnk` on Windows, a
+`.desktop` file on Linux (it opens a terminal, so the fleet's log and warnings show), a `.command` on macOS.
+
+When run, the launcher:
+
+1. opens only the Command Center if a fleet already answers on its control port;
+2. reads the RCON password from `OSTINATO_RCON_PASSWORD`, or else from the `rcon-password` file, and says so if it
+   finds none (the academy needs RCON to kit and place fighters);
+3. starts `scripts/start-headless-multi` with the bots, tick threads and RAM above, the server, RCON host and port, the
+   dataset folder `headless-bot-logs/pvp/fights` and the fights at once;
+4. waits for the control port, starts the benchmark if asked, and opens the Command Center.
+
+The launcher holds no password: the value is read when it runs, and the fleet reads it from its environment, so it is
+on no command line either. Names, hosts and ports are checked as for the City shortcut, so no shell character reaches a
+script.
 
 ## Output
 
