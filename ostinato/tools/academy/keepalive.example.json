@@ -1,0 +1,42 @@
+{
+ "java": "/usr/lib/jvm/java-25-openjdk-amd64/bin/java",
+ "paper": {
+  "dir": "/path/to/paper",
+  "rconPort": 25576,
+  "serverPort": 25566,
+  "xms": "3G",
+  "xmx": "4G",
+  "rules": [
+   "whitelist off",
+   "gamerule spawn_mobs false",
+   "gamerule spawn_monsters false",
+   "gamerule advance_time false",
+   "gamerule advance_weather false",
+   "time set noon",
+   "weather clear"
+  ]
+ },
+ "fleet": {
+  "controlPort": 18085,
+  "bots": 80,
+  "xmx": "3g",
+  "tickThreads": 4,
+  "prefix": "G",
+  "classpathFile": "/path/to/headless.cp",
+  "cwd": "/path/to/ostinato-tenorclef/ostinato",
+  "configRoot": "/path/to/scratch/config",
+  "log": "/path/to/scratch/fleet.log",
+  "seconds": 172800,
+  "props": {
+   "ostinato.rcon.port": 25576,
+   "ostinato.pvp.logdir": "/path/to/scratch/fights",
+   "ostinato.spsa.batch": 40
+  }
+ },
+ "run": {
+  "runId": "train-1v1-8",
+  "dir": "/path/to/scratch/runs",
+  "masterPlan": "/path/to/plan.json",
+  "seedTune": "/path/to/previous/tune/autotune.txt"
+ }
+}
