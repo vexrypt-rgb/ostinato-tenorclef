@@ -35,7 +35,15 @@ start from (`EnvironmentAttributeSystem.addDimensionLayer`). It is per level, so
 **Test.** `HeadlessPvpTest.aFightInLavaKeepsGoing`: a bot standing in lava fights for 30 ticks. On the old code it
 fails with the same NullPointerException; with the fix it passes.
 
-**After.** To measure on the restarted fleet: the error count and the share of UHC logs ending "lost" early.
+**After.** The fleet was restarted on `2c4935e` at 15:45:28 UTC (run 8 part 3). Fleet log, fight errors: 292 before
+the restart (all this one), 0 after (to 15:57). UHC fight logs, from `fightlog.py summary fights --since <time>`:
+
+| | logs | ending "lost" | median length | swings a fight | dealt a fight |
+|---|---:|---:|---:|---:|---:|
+| before (15:13 to 15:37, base code) | 272 | 136 (50%) | 98 ticks | 2.0 | 15.8 |
+| after (15:46 to 15:57, fix) | 524 | 34 (6.5%) | 280 ticks | 10.6 | 36.5 |
+
+The "after" logs also carry the fixed death result (251 deaths against 218 wins; the rest are cut short at a stop).
 
 ## 2. The fight log and the dataset said "lost" for most deaths (headless only)
 
