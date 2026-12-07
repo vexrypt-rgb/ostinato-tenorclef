@@ -97,6 +97,14 @@ final class CombatPotions {
     }
 
     /** Take a boost the kit carries; {@code free} is false while something else owns our movement (a dive, a pearl in flight). */
+    /**
+     * Ostinato: the academy trait "boostnear" (combat theory N2): with no Strength on at all, throw it from outside 2
+     * blocks rather than waiting for 5.5 ({@code pots.boostDist}). Run 8's nethpot fighters stood 3.3 apart on average
+     * and a landed hit dealt 2.3; Strength II adds 6 to every hit for 90 s.
+     */
+    boolean boostNear;
+    static final double NEAR_STRENGTH = 2.0;
+
     PathingCommand boost(Player me, LivingEntity target, double dist, boolean free) {
         if (!free || me.tickCount < nextThrow || !me.onGround()) return null;
         float missing = me.getMaxHealth() - me.getHealth();
@@ -111,7 +119,8 @@ final class CombatPotions {
                 }
                 MobEffectInstance mine = me.getEffect(e.getEffect());
                 int left = mine != null && mine.getAmplifier() >= e.getAmplifier() ? (mine.isInfiniteDuration() ? Integer.MAX_VALUE : mine.getDuration()) : 0;
-                wanted |= Rule.boost(left, p.renewTicks, dist, p.boostDist, e.getEffect().equals(MobEffects.REGENERATION), missing);
+                double from = boostNear && left == 0 && e.getEffect().equals(MobEffects.STRENGTH) ? NEAR_STRENGTH : p.boostDist;
+                wanted |= Rule.boost(left, p.renewTicks, dist, from, e.getEffect().equals(MobEffects.REGENERATION), missing);
             }
             if (clean && wanted) return atFeet(me, i, false);
         }

@@ -238,6 +238,13 @@ Density IV below about 7 blocks of fall, Density above. **[calc]**
 - **M2. A missed smash costs the charge** (33 ticks); `mace.missCool`, `hitCool` set the wait.
 - **M3.** Run 7: model 8-16 against the bot, and the mace learner ran 256 pairs with 4 tests and no verdict: each
   mace fight is long (median 1,321 ticks in run 8), so a pair costs two long fights.
+- **M4. A breach slam must be followed by the mace.** Against a raised shield the dive swings the axe first (an axe
+  hit on a blocking shield disables it for 5 s **[jar]** `Player.blockUsingItem`, `Weapon.disableBlockingForSeconds`).
+  The smash's fall bonus is added after the charge scales the hit **[jar]** `Player.attack`, so the mace is worth
+  swinging at any charge once the shield is down. **[run 8]** In 324 mace logs: 625 breach hits, 590 of them from in
+  front of the shield; the shield read down within 3 ticks after 593. The mace swung after 2. The swaps zero the charge
+  and the landing gate (`mace.landingCharge` ≥ 0.2) does not open before the ground
+  (`headless-bot-logs/pvp/combat-theory/mace`). **Testable:** A/B trait `breachfollow` (gap G7).
 
 ### B7. Crystal (`ranked:crystal.lt`, `.ht`)
 
@@ -334,7 +341,8 @@ Ranked by how many fights each one wastes or corrupts in run 8, then by how chea
 | G3 | Flee in kits without heals | 15.5% of sword ticks; A8 says ≤ 3 HP | sword, axe | A/B `noflee`: axe 184 of 300 and 235 of 400 (0.60 together, 95% 0.56 to 0.63), sword 152 of 300 (n.s.): **flee is now off by default** |
 | G5 | Crystal eats instead of placing | 22 to 29% of ticks eating | crystal | A/B `cryeat` (apple line 16 to 10): running |
 | G-LOG-1 | No effects in the log | — | pot, nethpot | done: `@tick eff` note lines |
-| G-LOG-2 | No fall height at a smash | — | mace | add to the smash note |
+| G7 | Breach slam not followed by the mace | 625 breach hits, 2 mace swings after (M4) | mace mirror, every shield the mace meets | A/B `breachfollow`: queued |
+| G-LOG-2 | No fall height at a smash | — | mace | not needed: the height is read from the tick lines (`mace/breach.py`) |
 
 
 ## Sources

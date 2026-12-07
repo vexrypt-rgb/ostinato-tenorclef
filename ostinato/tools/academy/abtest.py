@@ -6,7 +6,12 @@ for whichever won. Prints, per cell (and in total) per pair of trait sets: wins 
 the win rate with its 95% Wilson interval, a two-sided exact binomial p-value against 0.5, timeouts, and the median
 fight length. "-" is the side with no traits (the default fight).
 
-Usage: abtest.py <run dir> [<run dir> ...] [--json OUT]
+With --fights DIR (the fleet's ostinato.pvp.logdir), each side of each match is also matched to its own fight log
+(the log of that bot against that foe, opened within 5 s of the match's start) and the logs are summed by trait set:
+swings, crit share, landed share, damage dealt per 100 ticks, share of ticks eating, golden apples per fight and, for
+logs that carry effect notes, the share of ticks with Strength.
+
+Usage: abtest.py <run dir> [<run dir> ...] [--json OUT] [--fights DIR]
 """
 import argparse
 import collections
@@ -15,6 +20,9 @@ import json
 import math
 import os
 import statistics
+import sys
+import datetime
+import re
 
 
 def wilson(k, n, z=1.96):
@@ -67,10 +75,60 @@ def line(label, pair, s):
         binom_p(s["wins"], s["decided"]), s["timeouts"], med)
 
 
+LOG_RE = re.compile(r"^fight-(\d{8})-(\d{6})-([A-Za-z0-9_]+)-\d+-([A-Za-z0-9_]+)\.log\.gz$")
+
+
+def side_logs(rows, fights_dir):
+    """{trait set: summed log stats} for the 1v1 matches in rows."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fightlog
+    index = {}
+    out = collections.defaultdict(lambda: collections.Counter())
+    for r in rows:
+        tr = r.get("traits")
+        if not tr or len(tr) != 2 or len(r.get("sides", [])) != 2:
+            continue
+        start = (r["endMs"] - r["fightMs"]) / 1000
+        for t in range(2):
+            me, foe = r["sides"][t][0], r["sides"][1 - t][0]
+            if me not in index:
+                index[me] = []
+                for f in glob.glob(os.path.join(fights_dir, me, "fight-*.log.gz")):
+                    m = LOG_RE.match(os.path.basename(f))
+                    if m:
+                        ts = datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").replace(
+                            tzinfo=datetime.timezone.utc).timestamp()
+                        index[me].append((ts, m.group(4), f))
+            c = [f for ts, fo, f in index[me] if fo == foe and abs(ts - start) <= 5]
+            s = out[tr[t] or "-"]
+            if len(c) != 1:
+                s["unmatched"] += 1
+                continue
+            g = fightlog.parse(c[0])
+            s["logs"] += 1
+            for k in ("ticks", "swings", "crits", "landed", "apples", "strength_ticks"):
+                s[k] += g[k]
+            s["dealt"] += g["dealt"]
+            s["eat_ticks"] += sum(v for k, v in g["dec"].items() if k.split("@")[0].split("|")[0] == "eat")
+            if g["eff_logged"]:
+                s["eff_ticks"] += g["ticks"]
+    return out
+
+
+def log_line(label, trait, s):
+    n, t, sw = max(1, s["logs"]), max(1, s["ticks"]), max(1, s["swings"])
+    eff = "%.3f" % (s["strength_ticks"] / s["eff_ticks"]) if s["eff_ticks"] else "n/a"
+    return ("%-44s %s: %d logs (%d unmatched), %.2f swings/100t, crit %.3f, landed %.3f, dealt %.2f/100t, "
+            "eating %.3f of ticks, %.1f apples/fight, strength %s of ticks") % (
+        label, trait, s["logs"], s["unmatched"], 100 * s["swings"] / t, s["crits"] / sw, s["landed"] / sw,
+        100 * s["dealt"] / t, s["eat_ticks"] / t, s["apples"] / n, eff)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--json")
+    ap.add_argument("--fights")
     a = ap.parse_args()
     total = collections.defaultdict(lambda: {"wins": 0, "decided": 0, "timeouts": 0, "ms": []})
     report = {}
@@ -85,6 +143,10 @@ def main():
                 for k in ("wins", "decided", "timeouts"):
                     t[k] += s[k]
                 t["ms"] += s["ms"]
+            if a.fights:
+                for trait, ls in sorted(side_logs(rows, a.fights).items()):
+                    print(log_line(cell, trait, ls))
+                    report.setdefault(cell, {})["logs " + trait] = dict(ls)
     for pair, s in total.items():
         print(line("ALL", pair, s))
         report.setdefault("ALL", {})[" vs ".join(pair)] = {k: v for k, v in s.items() if k != "ms"}

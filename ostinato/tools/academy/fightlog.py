@@ -76,9 +76,10 @@ def ent(s):
 def parse(path):
     f = {"file": os.path.basename(path), "bot": os.path.basename(os.path.dirname(path)), "kit": "?", "result": None,
          "ticks": 0, "dealt": 0.0, "taken": 0.0, "swings": 0, "landed": 0, "crits": 0, "sprints": 0, "charges": [],
-         "first_dmg": None, "first_dmg_tick": None, "pops": 0, "foe_pops": 0, "apples": 0, "pots": 0, "dec": collections.Counter(),
+         "first_dmg": None, "first_dmg_tick": None, "pops": 0, "foe_pops": 0, "apples": 0, "pots": 0, "dec": collections.Counter(), "eff_logged": False, "strength_ticks": 0,
          "trade_hp": [], "time_low": 0, "dists": [], "mtime": os.path.getmtime(path)}
     prev = None
+    strength = False
     pending = []  # swing tick indexes waiting for an X
     lines = []
     try:
@@ -94,6 +95,9 @@ def parse(path):
             m = re.search(r"result=(\S+)", line)
             f["result"] = m.group(1) if m else None
         elif line.startswith("@"):
+            if " eff " in line:  # our own effects, when they change (PvpRecorder since 93161a6)
+                f["eff_logged"] = True
+                strength = " strength:" in line + " "
             if " use+ golden_apple" in line or " use+ enchanted_golden_apple" in line:
                 f["apples"] += 1
         elif line[:1].isdigit():
@@ -113,6 +117,8 @@ def parse(path):
             dm = DEC_RE.search(line)
             dec = dm.group(1) if dm else "-"
             f["dec"][dec] += 1
+            if strength:
+                f["strength_ticks"] += 1
             if dec == "pot":
                 f["pots"] += 1
             ev = parts[7]

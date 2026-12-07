@@ -375,6 +375,28 @@ public class HeadlessPvpTest {
         assertTrue("it swung at the foe in reach, status " + f.driver.pvpGlue().status(), attacks >= 1);
     }
 
+    /** Ostinato (combat theory N2): "boostnear" throws Strength with the foe at 2.6; the default waits for 5.5. */
+    @Test
+    public void boostNearThrowsStrengthInsideTheDefaultDistance() {
+        assertEquals("the default fight", 0, strengthThrows(java.util.Set.of()));
+        assertTrue("with the trait", strengthThrows(java.util.Set.of("boostnear")) >= 1);
+    }
+
+    private static int strengthThrows(java.util.Set<String> traits) {
+        Fight f = new Fight(3.1);
+        f.bot.setTraits(traits);
+        net.minecraft.world.item.ItemStack pot = new ItemStack(Items.SPLASH_POTION);
+        pot.set(net.minecraft.core.component.DataComponents.POTION_CONTENTS,
+                new net.minecraft.world.item.alchemy.PotionContents(net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH));
+        f.me.getInventory().setItem(1, pot);
+        f.pvp("Foe");
+        f.tick(40);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        int uses = 0;
+        for (Packet<?> p : f.transport.sent) if (p instanceof net.minecraft.network.protocol.game.ServerboundUseItemPacket) uses++;
+        return uses;
+    }
+
     private static List<String> fightPackets(Object model) {
         Fight f = new Fight(2.2);
         if (model != null) f.bot.setCombatModel(model);
