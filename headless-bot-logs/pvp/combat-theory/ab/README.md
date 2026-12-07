@@ -129,3 +129,18 @@ a tick before reach.
 | mace mirror | 62 of 125 | 0.496 | 0.410 to 0.582 | 1.0 | 35 of 160 |
 
 **No effect; kept off.**
+
+### Replication (run `ab-boostnear-2`, build `a6392fb`, fresh matches)
+
+| cell | trait wins of decided | rate | 95% interval | p | timeouts |
+|---|---:|---:|---|---:|---:|
+| nethpot mirror | 85 of 142 | 0.599 | 0.516 to 0.676 | 0.023 | 18 of 160 |
+
+| side (160 logs each) | Strength, share of ticks | dealt per 100 ticks | swings per 100 ticks | eating, share of ticks | apples a fight |
+|---|---:|---:|---:|---:|---:|
+| default | 0.700 | 9.00 | 4.04 | 0.195 | 35.5 |
+| boostnear | 0.779 | 9.93 | 4.26 | 0.171 | 40.4 |
+
+**Replicated.** Both runs together: 178 of 282 (0.631, 95% 0.573 to 0.685). Throwing Strength from 2 blocks is now **the default**
+(commit marked "shared: changes client #pvp"); the academy trait `boostfar` keeps the old 5.5 for later A/Bs. Test:
+`HeadlessPvpTest.strengthIsThrownWithTheFoeAt2Point6` fails on the old code (no throw in the default fight).
