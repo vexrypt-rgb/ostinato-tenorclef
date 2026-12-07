@@ -69,8 +69,15 @@ final class AcademyRunner {
      * "datasetRoot": "...", "python": "python3", "trainScript": "tools/train/train_gate.py",
      * "rcon": {"host","port","password"} (default: -Dostinato.rcon.host, .port, .password), "worldRules": [...]}.
      */
-    /** Cells at once when the plan does not say: enough rows of pads that a fleet's bots are rarely idle. */
+    /**
+     * Cells at once when the plan does not say: enough rows of pads that a fleet's bots are rarely idle. A launcher sets
+     * its own with {@code -Dostinato.academy.concurrent} (the training shortcut's "fights at once").
+     */
     static final int DEFAULT_CONCURRENT = 8;
+
+    static int defaultConcurrent() {
+        return Math.max(1, Integer.getInteger("ostinato.academy.concurrent", DEFAULT_CONCURRENT));
+    }
 
     static AcademyRunner start(JsonObject req, HeadlessFleetController fleet) {
         List<CombatAcademy.Cell> cells = CombatAcademy.plan(req);
@@ -89,12 +96,10 @@ final class AcademyRunner {
                 CombatAcademy.num(req, "maxPads", 16), CombatAcademy.num(req, "bots", 0),
                 !req.has("scale") || req.get("scale").getAsBoolean(),
                 req.has("padReset") && req.get("padReset").isJsonNull() ? null : CombatAcademy.str(req, "padReset", "grass_block"),
-                root == null ? null : Path.of(root), CombatAcademy.num(req, "concurrent", DEFAULT_CONCURRENT));
+                root == null ? null : Path.of(root), CombatAcademy.num(req, "concurrent", defaultConcurrent()));
         JsonObject rcon = req.has("rcon") ? req.getAsJsonObject("rcon") : new JsonObject();
         // the fleet's own RCON defaults (-Dostinato.rcon.host/port/password at launch), so the Command Center's Start needs no secret
-        ArenaAdmin admin = new RconAdmin(CombatAcademy.str(rcon, "host", System.getProperty("ostinato.rcon.host", "127.0.0.1")),
-                CombatAcademy.num(rcon, "port", Integer.getInteger("ostinato.rcon.port", 25575)),
-                CombatAcademy.str(rcon, "password", System.getProperty("ostinato.rcon.password", "")));
+        ArenaAdmin admin = RconAdmin.fromRequest(rcon);
         List<String> rules = new ArrayList<>(List.of("gamerule keep_inventory true", "kill @e[type=item]"));
         if (req.has("worldRules")) {
             rules.clear();

@@ -58,12 +58,27 @@ public final class HeadlessControlServer implements AutoCloseable {
     private volatile ArenaRunner arena;
     /** Ostinato: the fleet's combat academy, if one was started. */
     private volatile AcademyRunner academy;
+    /** Ostinato: the machine benchmark, if one was started. */
+    private volatile BenchmarkRunner benchmark;
+
+    /** What holds the arena now (an academy, an arena or a benchmark), or null. */
+    private String busy() {
+        AcademyRunner a = academy;
+        ArenaRunner ar = arena;
+        BenchmarkRunner b = benchmark;
+        if (a != null && a.alive()) return "an academy";
+        if (ar != null && ar.alive()) return "an arena";
+        if (b != null && b.alive()) return "a machine benchmark";
+        return null;
+    }
 
     /** The Command Center snapshot, with the academy's status when one has run ({@code "academy"}). */
     private JsonObject snapshotJson() {
         JsonObject snap = fleet.centerSnapshotJson(port());
         AcademyRunner a = academy;
         if (a != null) snap.add("academy", a.statusJson());
+        BenchmarkRunner b = benchmark;
+        if (b != null) snap.add("benchmark", b.statusJson());
         return snap;
     }
     private final ServerSocket serverSocket;
@@ -216,6 +231,11 @@ public final class HeadlessControlServer implements AutoCloseable {
                         res.addProperty("error", "the combat academy is running its own arena; POST /academy/stop first");
                         return jsonResponse(409, "Conflict", res);
                     }
+                    if (busy() != null) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", busy() + " is running; stop it first");
+                        return jsonResponse(409, "Conflict", res);
+                    }
                     arena = ArenaRunner.start(payload, fleet);
                     return jsonResponse(200, "OK", arena.statusJson());
                 }
@@ -242,12 +262,10 @@ public final class HeadlessControlServer implements AutoCloseable {
             if ("POST".equals(method) && "/academy/start".equals(path)) {
                 JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
                 synchronized (this) {
-                    AcademyRunner a = academy;
-                    ArenaRunner ar = arena;
-                    if ((a != null && a.alive()) || (ar != null && ar.alive())) {
+                    String held = busy();
+                    if (held != null) {
                         JsonObject res = new JsonObject();
-                        res.addProperty("error", (a != null && a.alive() ? "an academy" : "an arena")
-                                + " is already running; stop it first");
+                        res.addProperty("error", held + " is already running; stop it first");
                         return jsonResponse(409, "Conflict", res);
                     }
                     try {
@@ -269,6 +287,43 @@ public final class HeadlessControlServer implements AutoCloseable {
                 } else {
                     a.stop(payload.has("abort") && payload.get("abort").getAsBoolean());
                     res = a.statusJson();
+                }
+                return jsonResponse(200, "OK", res);
+            }
+            // Ostinato: the machine benchmark (MachineBenchmark): how many bots and fights at once this machine trains with
+            if ("GET".equals(method) && "/benchmark".equals(path)) {
+                BenchmarkRunner b = benchmark;
+                JsonObject res = b == null ? new JsonObject() : b.statusJson();
+                if (b == null) res.addProperty("running", false);
+                return jsonResponse(200, "OK", res);
+            }
+            if ("POST".equals(method) && "/benchmark/start".equals(path)) {
+                JsonObject payload = bodyStr.isEmpty() ? new JsonObject() : JsonParser.parseString(bodyStr).getAsJsonObject();
+                synchronized (this) {
+                    String held = busy();
+                    if (held != null) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", held + " is running; stop it first (the benchmark needs the whole fleet)");
+                        return jsonResponse(409, "Conflict", res);
+                    }
+                    try {
+                        benchmark = BenchmarkRunner.start(payload, fleet);
+                    } catch (IllegalArgumentException e) {
+                        JsonObject res = new JsonObject();
+                        res.addProperty("error", e.getMessage());
+                        return jsonResponse(400, "Bad Request", res);
+                    }
+                    return jsonResponse(200, "OK", benchmark.statusJson());
+                }
+            }
+            if ("POST".equals(method) && "/benchmark/stop".equals(path)) {
+                BenchmarkRunner b = benchmark;
+                JsonObject res = new JsonObject();
+                if (b == null) {
+                    res.addProperty("running", false);
+                } else {
+                    b.stop();
+                    res = b.statusJson();
                 }
                 return jsonResponse(200, "OK", res);
             }
