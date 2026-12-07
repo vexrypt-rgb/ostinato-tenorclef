@@ -1,0 +1,10 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":208250,"endMs":1796603799416}
+{"match":2,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:smp","ranked:smp"],"modelSide":0,"fightMs":240000,"endMs":1796604042166}
+{"match":3,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":1,"eliminated":["G20"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":116250,"endMs":1796604159916}
+{"match":4,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":0,"eliminated":["G20"],"kits":["ranked:smp","ranked:smp"],"modelSide":0,"fightMs":136750,"endMs":1796604299416}
+{"match":5,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":1,"eliminated":["G3"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":30750,"endMs":1796604332916}
+{"match":6,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":20750,"endMs":1796604356416}
+{"match":7,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":1,"eliminated":["G20"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":53749,"endMs":1796604412915}
+{"match":8,"format":"1v1","pad":0,"sides":[["G3"],["G20"]],"result":"decided","winner":1,"eliminated":["G3"],"kits":["ranked:smp","ranked:smp"],"modelSide":0,"fightMs":26000,"endMs":1796604441666}
+{"match":9,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":0,"eliminated":["G3"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":48999,"endMs":1796604493415}
+{"match":10,"format":"1v1","pad":0,"sides":[["G20"],["G3"]],"result":"decided","winner":1,"eliminated":["G20"],"kits":["ranked:smp","ranked:smp"],"modelSide":1,"fightMs":26249,"endMs":1796604522415}

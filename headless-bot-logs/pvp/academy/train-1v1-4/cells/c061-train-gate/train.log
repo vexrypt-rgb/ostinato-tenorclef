@@ -1,0 +1,23 @@
+epoch 1 loss 0.8161
+epoch 2 loss 0.4264
+epoch 3 loss 0.3609
+epoch 4 loss 0.3262
+epoch 5 loss 0.3046
+epoch 6 loss 0.2901
+epoch 7 loss 0.2791
+epoch 8 loss 0.2706
+epoch 9 loss 0.2634
+epoch 10 loss 0.2575
+epoch 11 loss 0.2528
+epoch 12 loss 0.2476
+epoch 13 loss 0.2438
+epoch 14 loss 0.2409
+epoch 15 loss 0.2377
+epoch 16 loss 0.2358
+epoch 17 loss 0.2325
+epoch 18 loss 0.2303
+epoch 19 loss 0.2273
+epoch 20 loss 0.2255
+{"fights": {"train": 3148, "val": 767, "holdout": 0, "results_train": {"death": 908, "lost": 1062, "win": 1178}}, "rows": {"train": 244528, "val": 63122, "holdout": 0}}
+train    rows  244528 accuracy 0.919 veto rate at 0.020: 0.0052
+val      rows   63122 accuracy 0.921 veto rate at 0.020: 0.0061
