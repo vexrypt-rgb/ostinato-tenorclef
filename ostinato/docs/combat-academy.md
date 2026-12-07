@@ -126,6 +126,24 @@ fight at once: a 1v1, a 2v3 and a 4v4v5 side by side.
   `maxPads` and the cell's matches.
 - **Order.** A `train` cell waits for every cell before it, and an `eval` of `@trained` waits for training. A cell that
   waits for busy bots is not skipped; only a cell the whole fleet cannot hold is.
+- **Growing.** While no cell is waiting, a running cell with auto pads (no `pads` in its stage) takes free bots as extra
+  pads, up to `maxPads`. The cells with the most fight time left (matches not yet started × `timeoutMs`) grow first, so
+  a long mace or crystal cell spreads out once the short cells around it are done.
+- **Handing back.** Once a cell has started its last match, the bots that are not fighting go back to the pool at once,
+  instead of waiting for the cell's slowest match to end.
+- **Fill.** With a `"fill"` block, bots that would sit idle (a `train` cell waiting for the cells before it, or the last
+  long cells of a plan) fight short recorded 1v1 batches. Each filler cell is 1v1 in one kit, the kits taken in turn,
+  with `matchesPerPad` matches per pad. A filler never holds the plan up: as soon as a plan cell is waiting for bots,
+  the fillers stop taking matches, and when the plan is over they stop. Their fights are tagged `<runId>/fNNN-…`, are
+  listed in `matrix.jsonl` with `"filler": true`, and are not counted in `cellsTotal`; `/academy` reports `fillCells`
+  and `fillMatches`.
+
+  ```
+  "fill": {"mode": "dataset", "kits": "sword,axe,uhc", "timeoutMs": 120000, "matchesPerPad": 2}
+  ```
+
+  `mode` is `dataset` (default; the fights are recorded for the next `train` cell) or `fight` (heuristic only, not
+  recorded). `kits` defaults to `sword,axe`, `timeoutMs` to 120000 and `matchesPerPad` to 2.
 
 Every match also runs the kit check. In every mode, a kit the server refused or a client never received shows up in
 that cell's summary.
@@ -164,6 +182,7 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 | `maxPads` | 16 | per cell |
 | `concurrent` | 8, or the fleet's `-Dostinato.academy.concurrent` | cells at once; 1 runs them one at a time |
 | `timeoutMs` | 120000 | per stage |
+| `fill` | none | short 1v1 batches for idle bots; see "Several cells at once" |
 | `budgetMs` | 1800000 | per stage; when a cell runs out of budget it takes no new matches |
 | `wallRadius` | 16 | |
 | `padSpacing` | 128 | |

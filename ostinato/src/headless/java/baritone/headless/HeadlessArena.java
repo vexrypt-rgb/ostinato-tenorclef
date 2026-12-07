@@ -221,10 +221,10 @@ public final class HeadlessArena {
     private final Supplier<List<ArenaSeat>> seats;
     private final Deque<ArenaSeat> queue = new ArrayDeque<>();
     private final Map<String, ArenaSeat> busy = new HashMap<>();
-    private final Match[] onPad;
+    private Match[] onPad;
     /** Ostinato: pads whose walls are up (or that need none). */
-    private final boolean[] walled;
-    private final boolean[] forceloaded;
+    private boolean[] walled;
+    private boolean[] forceloaded;
     private final Map<String, int[]> record = new LinkedHashMap<>(); // name -> {wins, losses, draws}
     private final Map<String, String> lastOpponent = new HashMap<>(); // duels: whom each seat fought last
     private final Deque<JsonObject> recent = new ArrayDeque<>();
@@ -286,6 +286,39 @@ public final class HeadlessArena {
 
     public Config config() {
         return config;
+    }
+
+    /**
+     * Ostinato: {@code n} more pads at the end of this arena's row, walled and loaded when first used (the academy gives a
+     * running cell more pads when bots come free). The row has room: pads are {@code padSpacing} apart along x.
+     */
+    public synchronized void addPads(int n) {
+        if (n <= 0) return;
+        int old = onPad.length;
+        onPad = java.util.Arrays.copyOf(onPad, old + n);
+        walled = java.util.Arrays.copyOf(walled, old + n);
+        forceloaded = java.util.Arrays.copyOf(forceloaded, old + n);
+        if (config.wallRadius() <= 0) java.util.Arrays.fill(walled, old, old + n, true);
+    }
+
+    /** Ostinato: this arena's pads now. */
+    public synchronized int pads() {
+        return onPad.length;
+    }
+
+    /** Ostinato: matches started so far. */
+    public synchronized int started() {
+        return started;
+    }
+
+    /** Ostinato: no new match will start (stopped, or every match the config allows has started). */
+    public synchronized boolean startsNoMore() {
+        return !running || (config.maxMatches() > 0 && started >= config.maxMatches());
+    }
+
+    /** Ostinato: the seats in a match now, by name. */
+    public synchronized java.util.Set<String> busyNames() {
+        return new java.util.HashSet<>(busy.keySet());
     }
 
     /** One arena step: end the matches that are over, fight the ones that settled, fill free pads. */

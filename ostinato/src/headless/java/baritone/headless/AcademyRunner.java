@@ -67,7 +67,8 @@ final class AcademyRunner {
      * "maxPads": 16, "concurrent": 8 (cells at once, each on its own row of pads; 1: one at a time),
      * "bots": 0, "scale": true, "scalePrefix": "Academy", "padReset": "grass_block" (null: none),
      * "datasetRoot": "...", "python": "python3", "trainScript": "tools/train/train_gate.py",
-     * "rcon": {"host","port","password"} (default: -Dostinato.rcon.host, .port, .password), "worldRules": [...]}.
+     * "rcon": {"host","port","password"} (default: -Dostinato.rcon.host, .port, .password), "worldRules": [...],
+     * "fill": {"mode": "dataset", "kits": "sword,axe", "timeoutMs": 120000, "matchesPerPad": 2} (see CombatAcademy.Fill)}.
      */
     /**
      * Cells at once when the plan does not say: enough rows of pads that a fleet's bots are rarely idle. A launcher sets
@@ -81,6 +82,7 @@ final class AcademyRunner {
 
     static AcademyRunner start(JsonObject req, HeadlessFleetController fleet) {
         List<CombatAcademy.Cell> cells = CombatAcademy.plan(req);
+        if (req.has("fill") && !req.get("fill").isJsonNull()) CombatAcademy.fill(req.getAsJsonObject("fill")); // a bad fill is refused up front
         String runId = CombatAcademy.str(req, "runId", CombatAcademy.newRunId()).replaceAll("[^A-Za-z0-9_.-]", "_");
         Path runDir = Path.of(CombatAcademy.str(req, "dir", "headless-bot-logs/pvp/academy")).resolve(runId);
         int[] origin = {1000, -60, 1000};
@@ -131,6 +133,7 @@ final class AcademyRunner {
                         throw new IllegalArgumentException(e.getMessage());
                     }
                 }, System.currentTimeMillis());
+        if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
         return new AcademyRunner(academy, admin);
     }
 }

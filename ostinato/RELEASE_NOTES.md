@@ -48,6 +48,13 @@ The full guide is `docs/combat-academy.md` ("Training from the Command Center").
   benchmark first, and whether to open the Command Center. **Use benchmark** fills them from the benchmark's answer.
 - A second double-click while the fleet is up only opens the Command Center.
 
+### Shorter rounds while the long ones finish
+
+- A running cell takes free bots as extra pads while nothing is waiting, the longest cells first.
+- A cell that has started its last match hands its idle bots back at once.
+- A plan's optional `"fill"` block keeps idle bots fighting short recorded 1v1 batches (for example while the model
+  trains or the last mace cells finish). Fillers stop as soon as a plan cell needs the bots.
+
 ### Fleet and scripts
 
 - `start-headless-multi.sh` and `.bat` pass `OSTINATO_JVM_PROPS` (`-Dostinato.*` entries) to the fleet.
