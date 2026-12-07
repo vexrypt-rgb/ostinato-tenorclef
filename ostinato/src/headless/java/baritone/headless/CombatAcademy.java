@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 
 /**
@@ -200,12 +201,25 @@ public final class CombatAcademy {
     private final Fleet fleet;
     private final Trainer trainer;
     private final Function<Path, Object> modelLoader;
+    /** Where a train cell's trainer runs: off the step thread, so a long training does not hold the other cells up. */
+    private final Executor trainExecutor;
     private boolean running = true, aborted, reported;
     private Path trainedModel;
     private final long createdMs;
 
     public CombatAcademy(Settings settings, List<Cell> cells, ArenaAdmin admin, Fleet fleet, Trainer trainer,
                          Function<Path, Object> modelLoader, long nowMs) {
+        this(settings, cells, admin, fleet, trainer, modelLoader, nowMs, new CompletableFuture<Void>().defaultExecutor());
+    }
+
+    /**
+     * As above, with the executor a train cell's trainer runs on (the other constructor: {@link CompletableFuture}'s
+     * default async pool, so training never blocks {@link #step}). A test can pass {@code Runnable::run} to train
+     * synchronously inside the step that starts the cell.
+     */
+    public CombatAcademy(Settings settings, List<Cell> cells, ArenaAdmin admin, Fleet fleet, Trainer trainer,
+                         Function<Path, Object> modelLoader, long nowMs, Executor trainExecutor) {
+        this.trainExecutor = java.util.Objects.requireNonNull(trainExecutor, "trainExecutor");
         this.settings = settings;
         this.admin = admin;
         this.fleet = fleet;
@@ -444,7 +458,7 @@ public final class CombatAcademy {
                 } catch (Exception e) {
                     throw new java.util.concurrent.CompletionException(e);
                 }
-            });
+            }, trainExecutor);
             r.state = State.TRAINING;
             return;
         }
