@@ -19,6 +19,7 @@ while health was <= 4. Heals: use+ golden_apple notes, splash_potion selections,
 Usage:
   fightlog.py summary <root> [--since EPOCH] [--until EPOCH] [--json OUT]    per-kit table
   fightlog.py fights  <root> [--since EPOCH] [--kit KIT] [--jsonl OUT]       one line per fight
+  --no-pair  keep each log's own result; by default a "lost" whose other side logged "win" reads as "death"
 """
 import argparse
 import collections
@@ -181,6 +182,35 @@ def walk(root, since, until):
                     yield p
 
 
+NAME_RE = re.compile(r"^fight-(\d{8})-(\d{6})-([A-Za-z0-9_]+)-\d+-([A-Za-z0-9_]+)\.log\.gz$")
+
+
+def pair_results(fights):
+    """Logs written before the recorder took the server's death count (run 8 and earlier) end most deaths as "lost",
+    the stop's reason. A fleet fight has a log on each side, named fight-<date>-<time>-<me>-<n>-<foe>: where one side
+    says "win" and the other, opened within 2 s, says "lost", the other side died. Sets "result_logged" to what the file
+    said. Returns how many results were changed."""
+    import datetime
+    by = collections.defaultdict(list)
+    for f in fights:
+        m = NAME_RE.match(f["file"])
+        if m:
+            t = datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").timestamp()
+            by[(m.group(3), m.group(4))].append((t, f))
+    changed = 0
+    for (me, foe), mine in by.items():
+        theirs = by.get((foe, me), [])
+        for t, f in mine:
+            if f["result"] != "lost":
+                continue
+            near = [g for t2, g in theirs if abs(t2 - t) <= 2]
+            if len(near) == 1 and near[0]["result"] == "win":
+                f["result_logged"] = f["result"]
+                f["result"] = "death"
+                changed += 1
+    return changed
+
+
 def summary(fights):
     by = collections.defaultdict(list)
     for f in fights:
@@ -221,9 +251,15 @@ def main():
     ap.add_argument("--kit")
     ap.add_argument("--json")
     ap.add_argument("--jsonl")
+    ap.add_argument("--no-pair", action="store_true", help="keep each log's own result (see pair_results)")
     a = ap.parse_args()
     fights = [parse(p) for p in walk(a.root, a.since, a.until)]
-    fights = [f for f in fights if f["ticks"] > 0 and (a.kit is None or f["kit"] == a.kit)]
+    fights = [f for f in fights if f["ticks"] > 0]
+    if not a.no_pair:
+        n = pair_results(fights)
+        if n:
+            print("(%d results read as a death from the other side's win: see pair_results)" % n, file=sys.stderr)
+    fights = [f for f in fights if a.kit is None or f["kit"] == a.kit]
     if a.cmd == "fights":
         out = open(a.jsonl, "w") if a.jsonl else sys.stdout
         for f in fights:

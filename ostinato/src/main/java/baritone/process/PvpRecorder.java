@@ -39,6 +39,7 @@ public final class PvpRecorder {
     private net.minecraft.world.item.Item lastOff;
     private String targetName;
     private boolean targetDied;
+    private boolean diedMarked; // Ostinato: see markDeath
     private PvpOpponent opp;
     // Ostinato: spectated fights are written in the same format to their own directory, whatever ostinato.record says
     private final Path dir;
@@ -71,6 +72,14 @@ public final class PvpRecorder {
         targetDied = true;
     }
 
+    /**
+     * Ostinato: the host told us we died (a headless bot keeps its player object across the respawn and may be stopped
+     * before it ticks at 0 health): the fight ends in the death whatever the player reads by then.
+     */
+    public void markDeath() {
+        diedMarked = true;
+    }
+
     public boolean active() {
         return out != null;
     }
@@ -90,6 +99,7 @@ public final class PvpRecorder {
             ticks = attacks = lastAttacks = hits = lastTargetHurt = 0;
             dealt = taken = 0;
             targetDied = false;
+            diedMarked = false;
             lastTargetHp = target.getHealth() + target.getAbsorptionAmount();
             lastMyHp = me.getHealth() + me.getAbsorptionAmount();
             opp = new PvpOpponent(this::quiet);
@@ -158,7 +168,7 @@ public final class PvpRecorder {
         if (out == null) return;
         try {
             // a respawn (health snapping back from near zero) means the fight was lost even if the death screen never ticked
-            boolean died = me.isDeadOrDying() || me.getHealth() <= 0 || lastMyHp < 5 && me.getHealth() + me.getAbsorptionAmount() > lastMyHp + 8;
+            boolean died = diedMarked || me.isDeadOrDying() || me.getHealth() <= 0 || lastMyHp < 5 && me.getHealth() + me.getAbsorptionAmount() > lastMyHp + 8;
             String result = died ? "death" : targetDied ? "win" : reason;
             lastResult = result; // Ostinato: for the dataset (CombatDataset)
             if (opp != null) line(opp.summary());

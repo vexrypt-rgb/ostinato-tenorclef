@@ -219,7 +219,10 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         var deathWorld = ctx.combatWorld();
         int deaths = deathWorld == null ? -1 : deathWorld.deaths();
         if (deaths >= 0) {
-            if (outcomeDeaths >= 0 && deaths != outcomeDeaths) outcome.died();
+            if (outcomeDeaths >= 0 && deaths != outcomeDeaths) {
+                outcome.died();
+                recorder.markDeath(); // Ostinato: the log and the dataset end in the death too
+            }
             outcomeDeaths = deaths;
         }
         inv.closeAbandoned(me);
@@ -1086,7 +1089,10 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         // the fight's next tick could see it): the fight ended in that death, not in a draw
         var deathWorld = ctx.combatWorld();
         int deaths = deathWorld == null ? -1 : deathWorld.deaths();
-        if (deaths >= 0 && outcomeDeaths >= 0 && deaths != outcomeDeaths) outcome.died();
+        if (deaths >= 0 && outcomeDeaths >= 0 && deaths != outcomeDeaths) {
+            outcome.died();
+            recorder.markDeath(); // Ostinato: the log and the dataset end in the death too
+        }
         outcome.interrupt("lost");
         remember(true);
         outcomeMe = null;

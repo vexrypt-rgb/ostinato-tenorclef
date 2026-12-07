@@ -279,6 +279,68 @@ public class HeadlessPvpTest {
         assertTrue("a death, not a draw: " + line, line.contains(" 0 draws"));
     }
 
+    /**
+     * The fight log and the dataset carry the same result as the fleet learner. Live, the death's stop came before the
+     * fight's next tick, and both files said "lost" (the stop's reason) for most deaths: run 8 logged 683 decided fights
+     * with the loser's result "lost" and 202 with "death".
+     */
+    @Test
+    public void aFightStoppedRightAfterTheDeathIsLoggedAsADeath() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("pvpdeathlog");
+        String before = System.getProperty("ostinato.pvp.logdir");
+        System.setProperty("ostinato.pvp.logdir", dir.toString());
+        try {
+            Fight f = new Fight(2.2);
+            f.bot.botContext().settings().pvpDataset.value = true;
+            f.pvp("Foe");
+            f.tick(20);
+            f.bot.onPacket(new net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket(f.bot.playerId(),
+                    net.minecraft.network.chat.Component.literal("Me was slain")));
+            BotContextScope.runWith(f.bot.botContext(), () -> f.driver.pvp("@stop"));
+            List<java.nio.file.Path> logs, data;
+            try (var s = java.nio.file.Files.walk(dir)) {
+                logs = s.filter(p -> p.toString().endsWith(".log.gz")).toList();
+            }
+            try (var s = java.nio.file.Files.walk(dir)) {
+                data = s.filter(p -> p.toString().endsWith(".jsonl.gz")).toList();
+            }
+            assertEquals(logs.toString(), 1, logs.size());
+            assertEquals(data.toString(), 1, data.size());
+            List<String> log = gunzipLines(logs.get(0)), rows = gunzipLines(data.get(0));
+            String end = log.stream().filter(l -> l.startsWith("#end")).findFirst().orElse("none");
+            assertTrue("the fight log ends in the death: " + end, end.startsWith("#end result=death "));
+            String result = rows.get(rows.size() - 1);
+            assertTrue("the dataset's result is the death: " + result, result.contains("\"result\":\"death\""));
+        } finally {
+            if (before == null) System.clearProperty("ostinato.pvp.logdir");
+            else System.setProperty("ostinato.pvp.logdir", before);
+        }
+    }
+
+    private static List<String> gunzipLines(java.nio.file.Path file) throws java.io.IOException {
+        List<String> lines = new ArrayList<>();
+        try (var r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(file))))) {
+            for (String l; (l = r.readLine()) != null; ) lines.add(l);
+        }
+        return lines;
+    }
+
+    /**
+     * In lava the entity tick reads the dimension's FAST_LAVA (Entity.updateFluidInteraction). The headless level had no
+     * attribute system, so the bot's own mirror tick threw, the fight was cancelled and the bot stood still until it
+     * died: run 8 logged 179 such errors, in UHC fights (lava buckets).
+     */
+    @Test
+    public void aFightInLavaKeepsGoing() {
+        Fight f = new Fight(2.2);
+        f.bot.chunks().setBlockState(new BlockPos(0, -60, 0), Blocks.LAVA.defaultBlockState());
+        f.pvp("Foe");
+        f.tick(30);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        String status = f.driver.status();
+        assertTrue("still fighting: " + status, !status.contains(" pvp=idle"));
+    }
+
     private static List<String> fightPackets(Object model) {
         Fight f = new Fight(2.2);
         if (model != null) f.bot.setCombatModel(model);
