@@ -351,10 +351,28 @@ public class HeadlessPvpTest {
         f.pvp("Foe");
         f.tick(2);
         assertEquals(java.util.Set.of(), f.driver.pvpGlue().process().traits());
-        f.bot.setTraits(java.util.Set.of("aircrit", "noflee"));
+        f.bot.setTraits(java.util.Set.of("aircrit", "flee"));
         f.tick(1);
-        assertEquals(java.util.Set.of("aircrit", "noflee"), f.driver.pvpGlue().process().traits());
+        assertEquals(java.util.Set.of("aircrit", "flee"), f.driver.pvpGlue().process().traits());
         assertNull(f.driver.pvpError(), f.driver.pvpError());
+    }
+
+    /**
+     * Ostinato (combat theory G3, A8): with no heal left, running away at low health buys nothing a chasing foe does not
+     * take back (natural regeneration without saturation is 1 health in 80 ticks). Academy A/B: the side that kept
+     * fighting won the axe mirror 184 of 300 and 235 of 400 (headless-bot-logs/pvp/combat-theory/ab). It keeps
+     * swinging at a foe in reach.
+     */
+    @Test
+    public void aBotWithNoHealLeftKeepsFightingAtLowHealth() {
+        Fight f = new Fight(2.2);
+        f.me.setHealth(5f);
+        f.pvp("Foe");
+        f.tick(80);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        int attacks = 0;
+        for (Packet<?> p : f.transport.sent) if (p instanceof ServerboundAttackPacket) attacks++;
+        assertTrue("it swung at the foe in reach, status " + f.driver.pvpGlue().status(), attacks >= 1);
     }
 
     private static List<String> fightPackets(Object model) {

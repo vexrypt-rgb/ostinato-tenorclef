@@ -387,7 +387,10 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             if (phase.pearlCool > 0) phase.pearlCool--;
             tools.coolFire();
             if (spears.spearCool > 0) spears.spearCool--;
-            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && !traits.contains("noflee") && stage("flee")) { // Ostinato: estimated health
+            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && traits.contains("flee") && stage("flee")) { // Ostinato: estimated health
+                // Ostinato (combat theory G3): off unless an academy A/B asks for it. With no heal left, running gives a chasing
+                // foe free hits for 1 health in 80 ticks of regeneration: the side that kept fighting won the axe mirror
+                // 184 of 300 and 235 of 400 (headless-bot-logs/pvp/combat-theory/ab), and the sword mirror was even
                 return taken("flee", decide("flee", survival.flee(me, target, dist)));
             }
             boolean free = phase.macePhase == 0 && phase.pearlStage == 0 && !me.isFallFlying() && !charging;

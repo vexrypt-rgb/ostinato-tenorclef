@@ -1,0 +1,30 @@
+{
+ "c000-fight-1v1-axe.diamond_iron": {
+  "- vs aircrit": {
+   "wins": 142,
+   "decided": 300,
+   "timeouts": 0
+  }
+ },
+ "c001-fight-1v1-uhc_iron": {
+  "- vs aircrit": {
+   "wins": 70,
+   "decided": 149,
+   "timeouts": 1
+  }
+ },
+ "c002-fight-1v1-ranked_smp": {
+  "- vs aircrit": {
+   "wins": 28,
+   "decided": 60,
+   "timeouts": 0
+  }
+ },
+ "ALL": {
+  "- vs aircrit": {
+   "wins": 240,
+   "decided": 509,
+   "timeouts": 1
+  }
+ }
+}
