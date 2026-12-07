@@ -122,13 +122,16 @@ final class CombatExplosives {
         float myHp = me.getHealth() + me.getAbsorptionAmount();
         EndCrystal hitIt = null;
         float best = 0;
+        Vec3 hitAt = null;
         for (EndCrystal c : ctx.world().getEntitiesOfClass(EndCrystal.class, me.getBoundingBox().inflate(6))) {
             if (exactReach(me, c) > REACH) continue;
             float score = worth(me, c.position(), myHp);
-            if (score > best) {
-                best = score;
-                hitIt = c;
-            }
+            if (score <= best) continue;
+            Vec3 at = breakPoint(ctx.world(), me, c);
+            if (at == null) continue; // a body or a block covers it: the click would land on that, not on the crystal
+            best = score;
+            hitIt = c;
+            hitAt = at;
         }
         if (hitIt == null && inv.slotOf(me, Items.OBSIDIAN) >= 0) {
             // a crystal that would hurt us and that we won't pop: wall it off at leg height
@@ -144,8 +147,11 @@ final class CombatExplosives {
             }
         }
         if (hitIt != null) {
-            hands.look(hitIt.position());
-            boolean aimed = aimer.aimedAt(me, hitIt.getBoundingBox().getCenter(), 6f);
+            // The look and the aim check take the same point. The look went to the crystal's foot and the check to its
+            // box centre, a block higher: 15-20 degrees apart two or three blocks off, so the 6 degree check never
+            // passed and the crystal was never hit (crystal-break before: 11964 of 21610 ticks "hit~", no swing).
+            hands.look(hitAt);
+            boolean aimed = aimer.aimedAt(me, hitAt, 6f);
             mark(aimed ? "@hit" : "@hit~");
             if (aimed) hands.hit(me, hitIt);
             return true;
@@ -340,6 +346,37 @@ final class CombatExplosives {
             ctx.combatInput().pressUse();
         } else mark("-aim");
         return true;
+    }
+
+    /**
+     * A point on {@code crystal} that the crosshair, aimed there, would pick (Minecraft.pick: the nearest pickable body
+     * on the ray, unless a block's outline is nearer), within the entity interaction range; null if there is none. The
+     * nearest point of the box first, then its centre, its foot and its top.
+     */
+    static Vec3 breakPoint(Level w, Player me, Entity crystal) {
+        Vec3 eye = me.getEyePosition();
+        AABB box = crystal.getBoundingBox().inflate(crystal.getPickRadius());
+        Vec3 c = box.getCenter();
+        double range = me.entityInteractionRange();
+        for (Vec3 at : new Vec3[]{aimPoint(eye, crystal.getBoundingBox()), c, new Vec3(c.x, box.minY + 0.3, c.z), new Vec3(c.x, box.maxY - 0.2, c.z)}) {
+            Vec3 end = eye.add(at.subtract(eye).normalize().scale(range + 1));
+            var entry = box.contains(eye) ? java.util.Optional.of(eye) : box.clip(eye, end);
+            if (entry.isEmpty() || eye.distanceTo(entry.get()) > range) continue;
+            double crystalSq = eye.distanceToSqr(entry.get());
+            BlockHitResult b = w.clip(new net.minecraft.world.level.ClipContext(eye, entry.get(),
+                    net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, me));
+            if (b.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && eye.distanceToSqr(b.getLocation()) < crystalSq) continue;
+            boolean body = false;
+            for (Entity e : w.getEntities(me, new AABB(eye, entry.get()).inflate(1), Entity::isPickable)) {
+                if (e == crystal) continue;
+                AABB other = e.getBoundingBox().inflate(e.getPickRadius());
+                if (other.contains(eye)) { body = true; break; }
+                var hit = other.clip(eye, entry.get());
+                if (hit.isPresent() && eye.distanceToSqr(hit.get()) < crystalSq) { body = true; break; }
+            }
+            if (!body) return at;
+        }
+        return null;
     }
 
     /** Where on a top face to aim: its centre first, then four points 0.3 in from its corners. */
