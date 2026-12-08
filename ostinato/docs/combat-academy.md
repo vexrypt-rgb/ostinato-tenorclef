@@ -361,6 +361,9 @@ on by default; it shares `acsHudAnchor`, `acsHudOpacity` and `acsHudScale`). The
 (`<bundled>` or the file's name), the probability a stage needs to start, and the lag band. Below that is the network
 itself, left to right:
 
+![The Model card (mock-up drawn from its layout; cells and stages from the bundled model on a recorded tick)](images/model-hud.png)
+
+
 - the inputs (violet when below their training mean);
 - each hidden layer as an 8×8 grid, lit by how strongly each unit fires;
 - the stages as a 4×4 grid, lit by probability on a log scale.
