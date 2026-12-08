@@ -213,13 +213,24 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         // a new player object in the level we were in is a respawn: when it is immediate the client never ticks at 0 health
         if (outcomeMe != null && me != outcomeMe && (me.level() == outcomeMe.level() || outcomeMe.getHealth() <= 0)) outcome.died();
         outcomeMe = me;
+        // Ostinato: an academy A/B's traits for this fighter (none on a client: the default fight)
+        var traitWorld = ctx.combatWorld();
+        traits = traitWorld == null ? java.util.Set.of() : traitWorld.traits();
+        melee.airCrit = movement.airCrit = traits.contains("aircrit");
+        survival.lowBlastEat = traits.contains("cryeat");
+        maces.breachFollow = traits.contains("breachfollow");
+        maces.breachArm = traits.contains("breacharm");
+        potions.boostNear = !traits.contains("boostfar");
         // Ostinato: a host that keeps its player object across a respawn (a headless bot) counts the deaths instead; a
         // client answers -1 and is judged by the object above, as before. Missing, every lost fight of an arena bot
         // closed as a draw when the arena stopped it (the loser's 0 read as 0.5 by the tuner).
         var deathWorld = ctx.combatWorld();
         int deaths = deathWorld == null ? -1 : deathWorld.deaths();
         if (deaths >= 0) {
-            if (outcomeDeaths >= 0 && deaths != outcomeDeaths) outcome.died();
+            if (outcomeDeaths >= 0 && deaths != outcomeDeaths) {
+                outcome.died();
+                recorder.markDeath(); // Ostinato: the log and the dataset end in the death too
+            }
             outcomeDeaths = deaths;
         }
         inv.closeAbandoned(me);
@@ -379,7 +390,10 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             if (phase.pearlCool > 0) phase.pearlCool--;
             tools.coolFire();
             if (spears.spearCool > 0) spears.spearCool--;
-            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && stage("flee")) { // Ostinato: estimated health
+            if (hp <= 6 && !survival.canHeal(me) && Hp.total(target) > 6 && !targetEating && traits.contains("flee") && stage("flee")) { // Ostinato: estimated health
+                // Ostinato (combat theory G3): off unless an academy A/B asks for it. With no heal left, running gives a chasing
+                // foe free hits for 1 health in 80 ticks of regeneration: the side that kept fighting won the axe mirror
+                // 184 of 300 and 235 of 400 (headless-bot-logs/pvp/combat-theory/ab), and the sword mirror was even
                 return taken("flee", decide("flee", survival.flee(me, target, dist)));
             }
             boolean free = phase.macePhase == 0 && phase.pearlStage == 0 && !me.isFallFlying() && !charging;
@@ -522,7 +536,16 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         if (inv.slotOf(me, Items.MACE) >= 0) sb.append("mace+");
         if (inv.spearSlot(me) >= 0) sb.append("spear+");
         if (me.getOffhandItem().getItem() == Items.SHIELD || inv.slotOf(me, Items.SHIELD) >= 0) sb.append("shield+");
-        return sb.length() == 0 ? "bare" : sb.substring(0, sb.length() - 1);
+        String kit = sb.length() == 0 ? "bare" : sb.substring(0, sb.length() - 1);
+        // Ostinato: a fleet bot whose arena names its kit tunes it apart from other kits with the same weapons (null on a client)
+        var world = ctx.combatWorld();
+        String label = world == null ? null : world.kitLabel();
+        return label == null || label.isEmpty() ? kit : kit + "#" + kitLabel(label);
+    }
+
+    /** A kit's name as a context part: '@' would read as the lag band (CombatOutcome.plain), '/' as the foe kind. */
+    static String kitLabel(String name) {
+        return name.replaceAll("[^A-Za-z0-9_.-]", "_");
     }
 
     /** Tells the observer what the tick's fight is fought for: whose health is how much, under which stance, and what we carry to stay alive with. */
@@ -629,13 +652,25 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     /** Reads back what an earlier session learned. Nothing read is in force while {@code pvpAutotune} is off. */
     private void recall() {
         try {
-            if (!Files.isRegularFile(tunerFile)) return;
-            List<String> lines = Files.readAllLines(tunerFile, StandardCharsets.UTF_8);
+            List<String> lines = startingLines(tunerFile);
+            if (lines.isEmpty()) return;
             tuner.load(lines);
             fights.load(lines);
             spsa().load(lines); // Ostinato
         } catch (IOException | RuntimeException e) {
             // an unreadable file is a first session
+        }
+    }
+
+    /** Ostinato: the autotune a release carries (tools/academy/bundle.py), the start of a player who has learned nothing yet. */
+    static final String BUNDLED_AUTOTUNE = "/baritone/pvp/autotune.txt";
+
+    /** What a session starts from: the player's own file when there is one, else the bundled autotune, else nothing. */
+    static List<String> startingLines(Path file) throws IOException {
+        if (Files.isRegularFile(file)) return Files.readAllLines(file, StandardCharsets.UTF_8);
+        try (java.io.InputStream in = PvpProcess.class.getResourceAsStream(BUNDLED_AUTOTUNE)) {
+            if (in == null) return List.of();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
         }
     }
 
@@ -742,6 +777,13 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     private Object lagServer; // the connection the measure was made on
     private int tuneLag, notedLag = -1; // this tick's lag band, and the last one the fight log was told of
     private Player outcomeMe;
+    /** Ostinato: this tick's A/B traits (ICombatWorld.traits), empty by default. */
+    private java.util.Set<String> traits = java.util.Set.of();
+
+    /** Ostinato: this tick's A/B traits, for tests and traces. */
+    public java.util.Set<String> traits() {
+        return traits;
+    }
     private int outcomeDeaths = -1; // Ostinato: the host's death count when last ticked (-1: a client)
     private int outcomeAttacks;
     private final CombatShield shield = new CombatShield(ctx, inv, aimer, targeting, defense, phase, policy.shield, new CombatShield.Hands() {
@@ -1048,18 +1090,19 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
 
     /**
      * The model in force: the host's (an arena evaluating one, {@link baritone.api.combat.ICombatWorld#combatModel}), else
-     * the {@code pvpModel} setting's file (loaded once per file name), else none.
+     * the {@code pvpModel} setting's file (loaded once per file name; none named is the bundled model), else none.
      */
     private ICombatModel model() {
         var world = ctx.combatWorld();
         if (world != null && world.combatModel() instanceof ICombatModel hosted) return hosted;
         if (!Baritone.settings().pvpModel.value) return null;
         String file = Baritone.settings().pvpModelFile.value;
-        if (file == null || file.isBlank()) return null;
+        boolean bundled = file == null || file.isBlank(); // Ostinato: no file named is the model the release carries
+        if (bundled) file = "<bundled>";
         if (!file.equals(loadedModelFile)) {
             loadedModelFile = file;
             try {
-                loadedModel = CombatGateModel.load(java.nio.file.Path.of(file));
+                loadedModel = bundled ? CombatGateModel.bundled() : CombatGateModel.load(java.nio.file.Path.of(file));
             } catch (Exception e) {
                 loadedModel = null;
                 recorder.note("model " + file + " not loaded: " + e.getMessage());
@@ -1086,7 +1129,10 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         // the fight's next tick could see it): the fight ended in that death, not in a draw
         var deathWorld = ctx.combatWorld();
         int deaths = deathWorld == null ? -1 : deathWorld.deaths();
-        if (deaths >= 0 && outcomeDeaths >= 0 && deaths != outcomeDeaths) outcome.died();
+        if (deaths >= 0 && outcomeDeaths >= 0 && deaths != outcomeDeaths) {
+            outcome.died();
+            recorder.markDeath(); // Ostinato: the log and the dataset end in the death too
+        }
         outcome.interrupt("lost");
         remember(true);
         outcomeMe = null;

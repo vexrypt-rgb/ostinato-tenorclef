@@ -1,0 +1,71 @@
+{
+ "c000-fight-1v1-ranked_crystal.lt": {
+  "- vs cryeat": {
+   "wins": 79,
+   "decided": 146,
+   "timeouts": 3
+  },
+  "logs -": {
+   "logs": 150,
+   "ticks": 336848,
+   "swings": 560,
+   "crits": 183,
+   "landed": 557,
+   "apples": 9417,
+   "strength_ticks": 0,
+   "dealt": 44155.360000000015,
+   "eat_ticks": 173652,
+   "eff_ticks": 336848
+  },
+  "logs cryeat": {
+   "logs": 150,
+   "ticks": 336832,
+   "swings": 530,
+   "crits": 159,
+   "landed": 526,
+   "apples": 9408,
+   "strength_ticks": 0,
+   "dealt": 43700.45999999999,
+   "eat_ticks": 174881,
+   "eff_ticks": 336832
+  }
+ },
+ "c001-fight-1v1-ranked_crystal.ht": {
+  "- vs cryeat": {
+   "wins": 79,
+   "decided": 149,
+   "timeouts": 0
+  },
+  "logs -": {
+   "logs": 150,
+   "ticks": 178723,
+   "swings": 263,
+   "crits": 64,
+   "landed": 254,
+   "apples": 5146,
+   "strength_ticks": 0,
+   "dealt": 26754.660000000003,
+   "eat_ticks": 102301,
+   "eff_ticks": 178723
+  },
+  "logs cryeat": {
+   "logs": 150,
+   "ticks": 178711,
+   "swings": 247,
+   "crits": 75,
+   "landed": 242,
+   "apples": 5039,
+   "strength_ticks": 0,
+   "dealt": 26860.060000000005,
+   "eat_ticks": 103788,
+   "eff_ticks": 178711
+  }
+ },
+ "ALL": {
+  "- vs cryeat": {
+   "wins": 158,
+   "decided": 295,
+   "timeouts": 3
+  }
+ }
+}

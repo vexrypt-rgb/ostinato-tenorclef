@@ -222,6 +222,27 @@ public final class CombatAcademy {
     private int fillers;
 
     /** Sets (or with null clears) the fill. */
+    private boolean kitContexts;
+
+    /** Tune every fighter under its kit's own learner context ({@code "kitContexts": true} in the plan); off by default. */
+    public synchronized void setKitContexts(boolean on) {
+        kitContexts = on;
+    }
+
+    private List<java.util.Set<String>> sideTraits = List.of();
+
+    /** Ostinato: tune explosive kits under the server difficulty ({@code "difficultyContexts": true}); see HeadlessArena. */
+    private String difficultyTag;
+
+    public void setDifficultyTag(String difficulty) {
+        difficultyTag = difficulty;
+    }
+
+    /** An A/B: traits per side for every planned cell ({@code "sideTraits": [["x"], []]}); filler cells get none. */
+    public synchronized void setSideTraits(List<java.util.Set<String>> traits) {
+        sideTraits = traits == null ? List.of() : List.copyOf(traits);
+    }
+
     public synchronized void setFill(Fill fill) {
         this.fill = fill;
     }
@@ -780,6 +801,9 @@ public final class CombatAcademy {
             for (ArenaSeat s : r.seats()) s.tuning(r.learner);
             arena.setTuning(r.learner);
         }
+        arena.setKitContexts(kitContexts);
+        arena.setDifficultyTag(difficultyTag);
+        arena.setSideTraits(r.filler ? List.of() : sideTraits);
         r.arena = arena;
         r.lane = lane;
         r.state = State.RUNNING;

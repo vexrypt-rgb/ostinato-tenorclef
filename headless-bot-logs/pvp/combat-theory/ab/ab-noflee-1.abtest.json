@@ -1,0 +1,23 @@
+{
+ "c000-fight-1v1-sword.diamond_iron": {
+  "- vs noflee": {
+   "wins": 148,
+   "decided": 300,
+   "timeouts": 0
+  }
+ },
+ "c001-fight-1v1-axe.diamond_iron": {
+  "- vs noflee": {
+   "wins": 116,
+   "decided": 300,
+   "timeouts": 0
+  }
+ },
+ "ALL": {
+  "- vs noflee": {
+   "wins": 264,
+   "decided": 600,
+   "timeouts": 0
+  }
+ }
+}

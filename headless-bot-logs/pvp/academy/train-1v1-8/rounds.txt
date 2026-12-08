@@ -1,0 +1,15 @@
+round 1 39-25-2 rate 0.609 (95% 0.487-0.719)
+round 2 31-30-5 rate 0.508 (95% 0.386-0.629)
+round 3 28-37-1 rate 0.431 (95% 0.318-0.552)
+round 4 32-28-6 rate 0.533 (95% 0.409-0.654)
+all 130-120-14 rate 0.520 (95% 0.458-0.581)
+stages scored 36
+  axe 17-23-0
+  ranked:crystal.ht 7-9-0
+  ranked:crystal.lt 3-11-2
+  ranked:mace 14-10-0
+  ranked:nethpot 7-6-11
+  ranked:pot 11-12-1
+  ranked:smp 25-15-0
+  sword 22-18-0
+  uhc 24-16-0

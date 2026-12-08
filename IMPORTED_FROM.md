@@ -31,6 +31,9 @@ Changes made on import:
 From this import on, new 26.3 work lands here first. The source repositories keep the 1.21.11, 1.21.4 and 1.16.1
 lines and the release workflow that builds them.
 
+v1.33.0 ships the trained combat model and autotune in the jar, two A/B-tested `#pvp` changes, difficulty
+training and artificial ping for the headless fleet. It does not publish a new TenorClef jar.
+
 v1.32.0 adds headless PvP training (the combat academy, machine benchmark and training shortcut). It does not
 publish a new TenorClef jar.
 

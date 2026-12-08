@@ -112,6 +112,30 @@ A training loop is then a repeated round: a `tune` stage with `"dataset": true, 
 check of a `tune` stage with `"validate": true` (tuned against the baseline) and an `eval` stage with `"model":
 "@trained"` (the model against the heuristic), one cell per kit.
 
+### Difficulty
+
+`"difficulty": "easy" | "normal" | "hard"` in the plan sets the server difficulty over RCON when the run starts (peaceful
+is refused: nothing fights back). A plan without it leaves the server as it is. In 26.3 the difficulty scales explosion
+damage (crystals, anchors) and nothing else between players (`docs/combat-theory.md`, A7), so it matters to the
+explosive kits only.
+
+With `"difficultyContexts": true` (needs `"difficulty"`), a kit that holds end crystals or respawn anchors tunes under a
+learner context named after the difficulty (with `"kitContexts": true`, `<kit>.<difficulty>`), so what a crystal fighter
+learns on Easy is not mixed with what it learns on Hard. Other kits keep their usual context.
+
+The difficulty is server-wide, so one run uses one. For a master plan run by `tools/academy/keepalive.py`, a stage
+may carry its own `"difficulty"`: each part takes the leading stages that share one, and starts with it.
+
+### Ping
+
+Start the fleet with `-Dostinato.headless.pingMs=80` to give every bot an 80 ms round trip, or with a range such as
+`-Dostinato.headless.pingMs=0-120` to spread the bots over it (each bot keeps the same ping, picked from its name). The
+delay is added to each bot's own connection, half each way, below compression and encryption: the server's keep-alive
+and the tab list read it as the bot's ping, and the bot sees the server that much later, as on a far server. The
+combat code already works in lag bands (whole ticks of round trip, read from the fight itself) and the learner keeps
+what it learns in each band apart, so a fleet with a spread of pings tunes every band the range covers. Without the
+property the bots have no added ping, as before.
+
 ### Several cells at once
 
 With `"concurrent": N` (default 8 from `/academy/start`; 1 runs one cell at a time on the whole fleet), up to N cells
@@ -306,6 +330,29 @@ When run, the launcher:
 The launcher holds no password: the value is read when it runs, and the fleet reads it from its environment, so it is
 on no command line either. Names, hosts and ports are checked as for the City shortcut, so no shell character reaches a
 script.
+
+## Shipping the model and autotune in a release
+
+Each release carries the latest trained model and the fleet's autotune in the jar (`src/main/resources/baritone/pvp/`):
+
+- **Model.** With `pvpModel` on and `pvpModelFile` empty, the client loads the bundled model. A model trained on other
+  features than the build reads is refused (the build's test `PvpBundleTest` fails), so a stale bundle cannot ship.
+- **Autotune.** A player with no `baritone/autotune.txt` yet starts from the bundled one. The fleet learns in the spsa
+  mode, so the bundled values are in force with `pvpAutotune` on and `pvpAutotuneMode spsa`. A player's own file
+  always wins; `#pvp tune reset` goes back to the code's baselines, and deleting the file goes back to the bundle.
+- **Defaults are unchanged**: `pvpModel` and `pvpAutotune` stay off.
+
+Before tagging a release, bundle the last finished run:
+
+```
+python3 tools/academy/bundle.py --tune <run>/<last part>/tune/autotune.txt \
+    --model <run>/<part>/cells/<last train cell>/gate.bin --source "academy run <runId> (build <commit>)"
+./gradlew test --offline -q --tests 'baritone.process.PvpBundleTest'
+```
+
+The fleet learns under kit labels when a plan sets `kitContexts`, and a client has none, so `bundle.py` writes each
+plain context a client looks up (`sword/player`, `sword+axe+shield/player@1`, ...) from the most trained matching
+context, labelled or not, with the same lag band. `bundle.json` says where every value and the model came from.
 
 ## Output
 

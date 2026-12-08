@@ -1,0 +1,38 @@
+{
+ "dir": "/home/user/pvp-train/runs",
+ "origin": [
+  1000,
+  -60,
+  1000
+ ],
+ "maxPads": 12,
+ "budgetMs": 3600000,
+ "concurrent": 3,
+ "runId": "ab-noflee-1",
+ "sideTraits": [
+  [
+   "noflee"
+  ],
+  []
+ ],
+ "stages": [
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 300,
+   "timeoutMs": 120000
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 300,
+   "timeoutMs": 120000
+  }
+ ]
+}

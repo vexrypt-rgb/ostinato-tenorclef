@@ -183,9 +183,12 @@ final class CombatMace {
             int sp = inv.spearSlot(me), axe = inv.best(me, AXES);
             boolean shielded = target.isBlocking() || target.isUsingItem() && target.getUseItem().getItem() == Items.SHIELD;
             boolean breach = breachSlam(shielded, axe >= 0, me.fallDistance, me.tickCount - hands.lastAxe(), exactReach(me, target));
+            boolean arm = !breach && breachArm && breachArmNow(shielded, axe >= 0, me.fallDistance, me.tickCount - hands.lastAxe(),
+                    exactReach(me, target), me.getDeltaMovement().y);
+            if (arm) hands.select(me, axe); // Ostinato: in hand when the dive comes into reach (trait breacharm)
             // A breach slam holds the axe. Re-picking the mace here every tick undid the axe pick, which lands a tick
             // later: train-1v1-1 G9-12-G8 ticks 151-156 and 629-632 swapped mace and axe above a raised shield and swung neither.
-            if (!breach && !hands.select(me, mace)) return hands.decide("swap");
+            if (!breach && !arm && !hands.select(me, mace)) return hands.decide("swap");
             Vec3 lead = diveLook(aimPoint(me, target), me.getDeltaMovement(), spearKit, ctx.combatInput().clicksBeforeMove());
             hands.look(lead);
             // VexBot's SwordPvpController.isIncomingFallAttack raises its shield when a mace is 3 above it,
@@ -273,16 +276,17 @@ final class CombatMace {
             // same last tick as the ground.
             // 235231 ticks 606/952: passing it just under the apex smashed for 5 with nothing fallen yet.
             boolean passing = !spearKit && !target.onGround() && me.fallDistance >= 4 && me.getY() + me.getDeltaMovement().y * 2 < target.getY() + 0.5;
+            boolean followUp = !spearKit && breachFollowUp(breachFollow, me.tickCount - hands.lastAxe(), me.fallDistance);
             if (me.fallDistance > 1.5 && me.getDeltaMovement().y < -0.05
-                    && (spearKit ? sc >= 0.99f : Smash.swing(sc, Smash.charge((float) p.smashCharge.real(), crit), (float) p.landingCharge.real(),
+                    && (spearKit ? sc >= 0.99f : followUp || Smash.swing(sc, Smash.charge((float) p.smashCharge.real(), crit), (float) p.landingCharge.real(),
                     landing || passing, crit && me.isSprinting())) && target.hurtTime <= 0
                     && exactReach(me, target) <= REACH - 0.05
                     // 1745 fight tick 91: the aim was off on the landing tick, hands.hit() did not click, and the
                     // hop was written off as spent.
                     && (spearKit || aimer.aimedAt(me, aimPoint(me, target), 10f)
                     || ctx.combatInput().crosshairEntity() != null && ctx.combatInput().crosshairEntity() == target)
-                    && (!around || behind || landing || !shielded)
-                    && (me.fallDistance >= 3 || landing || passing)) {
+                    && (!around || behind || landing || !shielded || followUp)
+                    && (me.fallDistance >= 3 || landing || passing || followUp)) {
                 // 235231 ticks 238 and 297: hands.hit() refused the click (crosshair off its own swing point) and
                 // the dive was closed anyway, three ticks above a target it then fell onto unarmed.
                 boolean clicked = hands.hit(me);
@@ -328,6 +332,33 @@ final class CombatMace {
      */
     static boolean breachSlam(boolean shielded, boolean haveAxe, double fallDistance, int ticksSinceAxe, double reach) {
         return shielded && haveAxe && fallDistance > 1.5 && ticksSinceAxe > 20 && reach <= REACH - 0.05;
+    }
+
+    /**
+     * Ostinato: the academy trait "breachfollow". The breach slam's axe swap and the swap back zero the charge, and the
+     * landing gate ({@code mace.landingCharge}, 0.2 at the least) never opened in the two or three ticks left: in run 8's
+     * mace fights 625 breach hits were followed by 2 mace swings. The smash's fall bonus is added after the charge
+     * scales the hit, so a swing at any charge is worth it; and the shield is down on the server a tick or more before
+     * our view of it drops. For six ticks after the axe, while still falling more than 1.5, swing the mace.
+     */
+    boolean breachFollow;
+
+    /**
+     * Ostinato: the academy trait "breacharm". A dive falls about 0.9 a tick and is in reach for 2 or 3 ticks; each swap
+     * costs one (PvpProcess.select is true once the game has applied the slot), so swap, axe, swap, mace did not fit:
+     * after 512 of the breaches in ab-breach-1 the mace was not back in hand before the ground. Onto a raised shield,
+     * take the axe up the tick before the fall comes into reach, so the axe swings on the first tick in reach.
+     */
+    boolean breachArm;
+
+    /** Falling onto a raised shield, an axe at hand and none swung lately, and one tick's fall short of reach. */
+    static boolean breachArmNow(boolean shielded, boolean haveAxe, double fallDistance, int ticksSinceAxe, double reach, double vy) {
+        return shielded && haveAxe && fallDistance > 1.5 && ticksSinceAxe > 20 && reach > REACH - 0.05
+                && reach <= REACH - 0.05 + Math.max(0.5, -vy * 1.5);
+    }
+
+    static boolean breachFollowUp(boolean on, int ticksSinceAxe, double fallDistance) {
+        return on && ticksSinceAxe >= 1 && ticksSinceAxe <= 6 && fallDistance > 1.5;
     }
 
     /** A sword or an axe: what melee fights with, and picks between itself. */
