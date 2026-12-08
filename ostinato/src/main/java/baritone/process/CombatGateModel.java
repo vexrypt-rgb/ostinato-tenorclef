@@ -134,16 +134,17 @@ public final class CombatGateModel implements ICombatModel {
     public boolean allow(String stage, float[] features) {
         Integer i = index.get(stage);
         if (i == null) return true;
+        return cached(features)[i] >= threshold;
+    }
+
+    /** {@link #probabilities}, the same array again for the same input (by identity) on this thread. Do not change it. */
+    float[] cached(float[] features) {
         Object[] c = last.get();
-        float[] p;
-        if (c[0] == features) {
-            p = (float[]) c[1];
-        } else {
-            p = probabilities(features);
-            c[0] = features;
-            c[1] = p;
-        }
-        return p[i] >= threshold;
+        if (c[0] == features) return (float[]) c[1];
+        float[] p = probabilities(features);
+        c[0] = features;
+        c[1] = p;
+        return p;
     }
 
     @Override

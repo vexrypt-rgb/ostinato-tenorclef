@@ -354,6 +354,16 @@ The fleet learns under kit labels when a plan sets `kitContexts`, and a client h
 plain context a client looks up (`sword/player`, `sword+axe+shield/player@1`, ...) from the most trained matching
 context, labelled or not, with the same lag band. `bundle.json` says where every value and the model came from.
 
+## Watching the model in game
+
+With `pvpModel` on, a **Model** card sits beside the Autotune card while `#pvp` fights (setting `renderModelHud`,
+on by default; it shares `acsHudAnchor`, `acsHudOpacity` and `acsHudScale`). It shows the model in force
+(`<bundled>` or the file's name) and the probability a stage needs to start. It also shows the stage that acted this
+tick and the lag band. Below that are six stage rows: the stages the model rates highest, plus the one that acted
+and any it held back. Each row has a bar on a log scale from 0.1% to 100%, with an amber tick at the threshold. A
+held-back stage is red. The footer shows how often the model held a stage back over the last 100 ticks it was asked,
+and the decision taken. The card only reads; nothing it shows feeds back into a decision.
+
 ## Output
 
 Each run writes these files under `dir/<runId>/`:

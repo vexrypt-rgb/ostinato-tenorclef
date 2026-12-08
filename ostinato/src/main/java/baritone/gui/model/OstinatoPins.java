@@ -35,7 +35,7 @@ public final class OstinatoPins {
             "allowBoats", "allowBoatFall", "maxFallHeightBoat", "allowDoorAirPockets", "swimInWater",
             "elytraGlideWithoutFireworks", "elytraGlideRatio", "elytraGlidePitch",
             "guiKeybind", "renderPathHud", "pathHudAnchor", "guiAccentColor", "guiTheme",
-            "pvpAutotune", "renderAcsHud", "acsHudAnchor", "acsHudOpacity", "acsHudScale",
+            "pvpAutotune", "renderAcsHud", "renderModelHud", "acsHudAnchor", "acsHudOpacity", "acsHudScale",
             "renderKinCorridor", "renderKinRollouts", "renderKinJumps", "renderPhysSpeedTrail", "renderPhysInputs", "renderPhysSearch",
             "trainingTask", "trainingLegit", "compassFollow", "trainingSeed", "trainingTasks", "trainingModel", "trainingModelFile", "trainingOutDir", "trainingGearChoice", "raceEveryBlockItem",
             "overnightRaces", "overnightEveryBlockItem", "overnightDir", "overnightTimeoutMs",

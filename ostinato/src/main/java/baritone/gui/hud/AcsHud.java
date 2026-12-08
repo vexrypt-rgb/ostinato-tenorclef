@@ -136,6 +136,11 @@ public final class AcsHud {
         }
     }
 
+    /** The card is on screen (drawn this frame, or fading out): the model card sits beside it. */
+    static boolean showing() {
+        return last != null && FADE.get() > 0.01f && Baritone.settings().renderAcsHud.value;
+    }
+
     static float height(AcsStatus st) {
         if (Skin.singularity()) {
             return DOME + 51 + 9.5f + (st.phase == AcsStatus.Phase.OFF ? 0 : 7.5f) + (st.whole().isEmpty() ? 0 : 7.5f);
