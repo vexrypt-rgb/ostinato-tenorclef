@@ -79,6 +79,9 @@ test {
     systemProperty 'java.awt.headless', 'true'
     // Ostinato: the source lints read the shared tree
     systemProperty 'ostinato.src', file('../src').absolutePath
+    // Ostinato: Swing views from earlier tests stay live in one worker (~500 MB by the end
+    // of the suite on main), so Gradle's 512 MB default runs out once the city view grows.
+    maxHeapSize = '1g'
     testLogging {
         events 'failed'
         exceptionFormat 'full'

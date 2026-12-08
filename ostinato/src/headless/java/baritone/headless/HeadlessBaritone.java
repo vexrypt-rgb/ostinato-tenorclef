@@ -85,7 +85,6 @@ public final class HeadlessBaritone implements IPathingHost {
     private volatile java.util.function.Supplier<IPvpProcess> pvpProcess;
     private volatile IPredictivePhysics physics;
     private volatile BuilderDriver builderDriver;
-    private volatile Supplier<HeadlessInventory> inventorySupplier;
 
     interface BuilderDriver {
         void startExactPlace(BlockPos pos, String blockId);
@@ -96,10 +95,6 @@ public final class HeadlessBaritone implements IPathingHost {
 
     void setBuilderDriver(BuilderDriver driver) {
         this.builderDriver = driver;
-    }
-
-    void setInventorySupplier(Supplier<HeadlessInventory> supplier) {
-        this.inventorySupplier = supplier;
     }
 
     private CalculationContext context;
@@ -220,29 +215,13 @@ public final class HeadlessBaritone implements IPathingHost {
                     }
                 }
             }
+            if (select) {
+                return false;
+            }
             for (int i = Inventory.SELECTION_SIZE; i < items.size() && i < Inventory.INVENTORY_SIZE; i++) {
                 ItemStack stack = items.get(i);
                 if (!stack.isEmpty() && stack.getItem() == item) {
-                    if (!select) {
-                        return true;
-                    }
-                    // Same as the client's InventoryBehavior.throwaway: only swap from the main inventory
-                    // when allowInventory is on, and always into hotbar slot 7.
-                    if (!Baritone.settings().allowInventory.value) {
-                        return false;
-                    }
-                    HeadlessInventory hi = inventorySupplier != null ? inventorySupplier.get() : null;
-                    if (hi != null && !hi.isMenuOpen()) {
-                        int srcSlot = hi.findSlot(s -> !s.isEmpty() && s.getItem() == item, true);
-                        if (srcSlot >= 0) {
-                            int dest = 7;
-                            hi.click(srcSlot, dest, net.minecraft.world.inventory.ContainerInput.SWAP);
-                            inv.setSelectedSlot(dest);
-                            ctx.playerController().syncHeldItem();
-                            return true;
-                        }
-                    }
-                    return false;
+                    return true;
                 }
             }
             return false;

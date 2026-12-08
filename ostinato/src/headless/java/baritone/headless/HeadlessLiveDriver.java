@@ -131,7 +131,6 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         bot.chunks().setChangeListener(physics);
         host.setPredictivePhysics(physics);
         craft = new HeadlessCraft(bot, player, controller, host, this);
-        host.setInventorySupplier(bot::inventory);
         host.setBuilderDriver(new HeadlessBaritone.BuilderDriver() {
             @Override
             public void startExactPlace(BlockPos pos, String blockId) {
