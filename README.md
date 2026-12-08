@@ -21,8 +21,8 @@ TenorClef repo, and use pinned jars in `tenorclef/libs/`.
 ## Install (players)
 
 Download the 26.3 jars from this repository's [releases](https://github.com/vexrypt-rgb/ostinato-tenorclef/releases).
-Current pair: **Ostinato v1.32.0** (tag `ostinato-v1.32.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`,
-unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.32.0.jar` and
+Current pair: **Ostinato v1.33.0** (tag `ostinato-v1.33.0`) and **TenorClef v0.30.0** (tag `tenorclef-v0.30.0`,
+unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric-1.33.0.jar` and
 `tenorclef-mc26.3-v0.30.0.jar` in `mods/`. Older Minecraft lines are still in the
 [Ostinato](https://github.com/vexrypt-rgb/Ostinato/releases) and
 [TenorClef](https://github.com/vexrypt-rgb/TenorClef/releases) repositories.
@@ -40,6 +40,14 @@ unchanged). You need Fabric Loader, Java 25, `ostinato-mc26.3-unoptimized-fabric
 - The crystal and mace fixes are listed in `HEADLESS_PVP_PLAN.md` section 18. Some of them change shared combat code,
   so they also apply to the client's `#pvp`.
 - Details: `ostinato/docs/combat-academy.md` ("Cell flags").
+
+## What's new in Ostinato v1.33.0
+
+- The trained combat model and the fleet's autotune ship in the jar (off by default: `pvpModel`, and `pvpAutotune`
+  with `pvpAutotuneMode spsa`).
+- Two A/B-tested `#pvp` changes: no fleeing without heals, and Strength thrown from 2 blocks.
+- Academy training on every difficulty but Peaceful, and artificial ping for the headless fleet. TenorClef stays at
+  v0.30.0.
 
 ## What's new in Ostinato v1.32.0
 

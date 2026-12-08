@@ -7,12 +7,50 @@ One set of jars per Minecraft version (`ostinato-mc<version>-*`). For a normal i
 `ostinato-mc<version>-unoptimized-fabric-*.jar` with Fabric Loader; `standalone` is obfuscated and
 `api` keeps the public API for other mods.
 
-v1.32.0 is a 26.3 release (Java 25). It adds headless PvP training: a fleet of headless bots that fight on a Paper
-server, tune themselves, record fights for the combat model, and train it, run from the Command Center or a Desktop
-icon. Everything in "New in v1.32.0", "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and
+v1.33.0 is a 26.3 release (Java 25). It ships the trained combat model and autotune in the jar, two A/B-tested
+changes to `#pvp`, training on every difficulty and artificial ping for the headless fleet. Everything in "New in
+v1.33.0", "New in v1.32.0", "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and
 the two beta sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
-[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.32.0`). The
+[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.33.0`). The
 older Minecraft lines have no changes since v1.27.0. TenorClef stays at v0.30.0.
+
+## New in v1.33.0
+
+26.3 only.
+
+### Combat model and autotune in the jar
+
+- The jar carries the latest academy model and the fleet's autotune (`baritone/pvp/` in the jar; where each came from
+  is in `bundle.json`). This release's come from academy run 9 (build `4898683`).
+- `pvpModel` on with `pvpModelFile` empty loads the bundled model. A model trained on other features than the build
+  reads is refused, and the build's tests check the bundled one loads.
+- A player with no `baritone/autotune.txt` yet starts from the bundled autotune, in force with `pvpAutotune` on and
+  `pvpAutotuneMode spsa` (the fleet learns in that mode). A player's own file always wins.
+- `pvpModel` and `pvpAutotune` stay off by default.
+
+### PvP bots (shared with client `#pvp`)
+
+- No fleeing at low health when no heal is left: running buys nothing a chasing foe does not take back. Axe mirror,
+  two A/B runs: 184 of 300 and 235 of 400 fights won (each p < 0.001); no difference in the sword mirror.
+- Strength is thrown from 2 blocks once none is on (other boosts still wait for 5.5). Nethpot mirror: 93 of 140 and
+  85 of 142 (p = 0.0001 and 0.023); Strength uptime rose from about 60 to 70% of the fight to 76 to 78%.
+- The fight log notes our own effects when they change (`@tick eff ...`).
+
+### Combat academy
+
+- `"difficulty"` (easy, normal or hard) sets the server over RCON at the start of a run; `"difficultyContexts"`
+  keeps what crystal and anchor kits learn apart per difficulty (26.3 scales explosion damage by difficulty and
+  nothing else between players). keepalive splits a master plan into parts by stage difficulty.
+- `"kitContexts"`: one learner context per kit. `"sideTraits"`: A/B tests of behaviour changes, scored by
+  `tools/academy/abtest.py`.
+- `"python"`: the trainer's interpreter, for example a wrapper that runs it at low CPU priority, so training does
+  not push the server's tick time over budget.
+- Headless fights keep going when a bot touches lava, and fight logs end in a death as a death.
+
+### Headless fleet
+
+- Artificial ping: `-Dostinato.headless.pingMs=80` for every bot, or `0-120` to spread the bots over a range. Each
+  bot's own connection holds its traffic half the round trip each way; the server reads it as the bot's ping.
 
 ## New in v1.32.0
 
