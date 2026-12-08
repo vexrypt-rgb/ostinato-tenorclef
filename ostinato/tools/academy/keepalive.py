@@ -284,7 +284,7 @@ def next_part(run):
     done = done_stages(run)
     left = [dict(s, _stage=i) for i, s in enumerate(stages) if i not in done]
     if not left:
-        return None, 0, len(stages)
+        return None, len(done), len(stages)
     left, difficulty = difficulty_block(left, master.get("difficulty"))
     have = parts(run)
     n = len(have) + 1

@@ -1,6 +1,8 @@
 """Tests for keepalive.py's checks: python3 -m unittest tools/academy/test_keepalive.py"""
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +27,23 @@ class Stranded(unittest.TestCase):
 
     def test_connected_counts(self):
         self.assertEqual(1, keepalive.connected([self.ON, self.OFF, "junk"]))
+
+
+class NextPart(unittest.TestCase):
+    def test_a_finished_run_counts_every_stage_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.json")
+            with open(master, "w") as f:
+                json.dump({"stages": [{"mode": "tune"}, {"mode": "eval"}]}, f)
+            part = os.path.join(tmp, "runs", "r")
+            os.makedirs(part)
+            with open(os.path.join(part, "plan.json"), "w") as f:
+                json.dump({"stages": [{"mode": "tune", "_stage": 0}, {"mode": "eval", "_stage": 1}]}, f)
+            with open(os.path.join(part, "matrix.jsonl"), "w") as f:
+                for i in range(2):
+                    f.write(json.dumps({"index": i, "state": "done"}) + "\n")
+            run = {"runId": "r", "dir": os.path.join(tmp, "runs"), "masterPlan": master}
+            self.assertEqual((None, 2, 2), keepalive.next_part(run))
 
 
 if __name__ == "__main__":
