@@ -75,6 +75,14 @@ the odd tick goes inbound. For example, 80 ms is 2 ticks (1 down, 1 up), 150 ms 
 is none. The delay is held at the wire end of the bot's connection (`LockstepLink`), as `HeadlessLatency` holds it
 over TCP.
 
+On top of the ping, `--arena-jitter <p>` (default 0.25) holds a whole round's packets one tick longer, each way, with
+chance p, from a random stream seeded by `--arena-seed <n>` (default 0) and the bot's name. Order within a link is
+kept. This stands in for the arrival jitter between a real client's clock and the server's: over TCP a packet sent just
+before a server tick sometimes lands just after it. Without it, two mirrored bots see each other at exactly the same
+phase every tick, and in uhc they fell into the same shield-down / axe-swap / sword-swap loop round after round: 23 of
+60 fights ran out the clock, against none on Paper. At 0.25 all 60 were decided. `--arena-jitter 0` gives exact
+lockstep.
+
 ### What is the same
 
 - The server is vanilla 26.3's own code.
@@ -93,7 +101,9 @@ These come from vanilla's memory-connection paths or from lockstep:
   join.
 - A packet handler that throws crashes the server; vanilla treats a memory connection as the owner's. Over TCP that
   one player would be kicked.
-- Ping is whole ticks, with no jitter within a tick.
+- Ping is whole ticks. Jitter is whole ticks too, at most one each way, per round rather than per packet.
+- The academy's `durationMs` and fight lengths are game time (50 ms a tick), not wall time. Compare throughput on
+  wall time.
 - Some timers read wall time and so run slow against game time:
   - the server's keep-alive and tab-list ping;
   - the item pickup "taken recently" window.
@@ -110,6 +120,8 @@ These come from vanilla's memory-connection paths or from lockstep:
 
 - What a bot sees on its tick, and when the server sees what the bot sent, over real in-memory channels, with and
   without ping.
+- Jitter: none at p = 0, every round at p = 1, at most one extra tick on top of ping, never reordered, seeded per
+  link.
 - Stalls being counted instead of hanging.
 - Timed tasks on game time.
 - The properties merge.

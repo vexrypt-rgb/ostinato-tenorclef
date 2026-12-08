@@ -59,5 +59,15 @@ class LogTest(unittest.TestCase):
         self.assertAlmostEqual(rows[0]["wall"], 54.0)
 
 
+class SummaryTest(unittest.TestCase):
+    def test_rate_uses_wall_seconds_not_academy_game_time(self):
+        # In-process lockstep: 60 matches took 12 s of wall time but 93 s of game time.
+        rec = {"pollWallSecs": 12.0, "fights": [],
+               "cells": [{"matches": 60, "decided": 60, "timeouts": 0, "durationMs": 93000}]}
+        s = ab.summary(rec)
+        self.assertAlmostEqual(s["secs"], 12.0)
+        self.assertAlmostEqual(s["gameSecs"], 93.0)
+
+
 if __name__ == "__main__":
     unittest.main()

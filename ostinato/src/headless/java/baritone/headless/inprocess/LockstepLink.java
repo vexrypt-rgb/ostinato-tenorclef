@@ -9,6 +9,7 @@ import io.netty.channel.ChannelPromise;
 import io.netty.util.ReferenceCountUtil;
 
 import java.util.ArrayDeque;
+import java.util.SplittableRandom;
 
 /**
  * The two ends of one bot's in-memory connection. Each end sits at the wire end of its pipeline (below framing, as
@@ -23,7 +24,13 @@ import java.util.ArrayDeque;
  * <p>
  * Ping: the bot end holds frames from the server for {@code downTicks} and frames to the server for {@code upTicks},
  * releasing them only when {@link ArenaLockstep} says a tick has come ({@link #releaseIn}, {@link #releaseOut}); the round
- * trip in ticks is the two summed. Each counter is touched only on its end's event loop and read by the server thread
+ * trip in ticks is the two summed.
+ * <p>
+ * Jitter: on a real server the bot's tick and the server's tick run on separate clocks, so a frame sent in one tick now
+ * and then lands a tick later than its fellows. Lockstep has no such slip, and two mirrored bots then act in exactly the
+ * same tick forever (a uhc pair was seen trading shield-and-axe swaps for the whole 2400-tick fight). With
+ * {@code jitter > 0} each round draws, from the link's own seeded generator, whether that round's frames each way are
+ * held one tick more; order is kept, so a held round also holds the rounds behind it. Each counter is touched only on its end's event loop and read by the server thread
  * after a barrier on every loop, which orders the reads after the writes.
  */
 public final class LockstepLink {
@@ -34,6 +41,8 @@ public final class LockstepLink {
     private final String name;
     private final int downTicks;
     private final int upTicks;
+    private final double jitter;
+    private final SplittableRandom rng;
     final BotEnd botEnd = new BotEnd();
     final ServerEnd serverEnd = new ServerEnd();
 
@@ -45,10 +54,18 @@ public final class LockstepLink {
     private volatile boolean closed;
 
     public LockstepLink(String name, int downTicks, int upTicks) {
+        this(name, downTicks, upTicks, 0.0, 0L);
+    }
+
+    /** As {@link #LockstepLink(String, int, int)}, each round held one tick more each way with chance {@code jitter}. */
+    public LockstepLink(String name, int downTicks, int upTicks, double jitter, long seed) {
         if (downTicks < 0 || upTicks < 0) throw new IllegalArgumentException("ticks " + downTicks + "/" + upTicks);
+        if (!(jitter >= 0.0 && jitter <= 1.0)) throw new IllegalArgumentException("jitter " + jitter);
         this.name = name;
         this.downTicks = downTicks;
         this.upTicks = upTicks;
+        this.jitter = jitter;
+        this.rng = new SplittableRandom(seed ^ name.hashCode() * 0x9E3779B97F4A7C15L);
     }
 
     /**
@@ -56,9 +73,18 @@ public final class LockstepLink {
      * {@link baritone.headless.HeadlessLatency} splits an odd millisecond.
      */
     public static LockstepLink forPing(String name, int roundTripMs) {
+        return forPing(name, roundTripMs, 0.0, 0L);
+    }
+
+    /** {@link #forPing(String, int)} with {@code jitter} (see the class note), seeded from {@code seed} and the name. */
+    public static LockstepLink forPing(String name, int roundTripMs, double jitter, long seed) {
         int rtt = Math.max(0, Math.round(roundTripMs / 50.0f));
         int up = rtt / 2;
-        return new LockstepLink(name, rtt - up, up);
+        return new LockstepLink(name, rtt - up, up, jitter, seed);
+    }
+
+    public double jitter() {
+        return jitter;
     }
 
     public String name() {
@@ -92,6 +118,10 @@ public final class LockstepLink {
      * its way's delay. Called before the server's tick {@code tick} runs.
      */
     void begin(long tick) {
+        if (jitter > 0.0) {
+            botEnd.slipIn = rng.nextDouble() < jitter ? 1 : 0;
+            botEnd.slipOut = rng.nextDouble() < jitter ? 1 : 0;
+        }
         botEnd.tick = tick;
     }
 
@@ -115,6 +145,12 @@ public final class LockstepLink {
         private volatile ChannelHandlerContext ctx;
         /** The round under way ({@link #begin}); read on the loop when a frame is held. */
         private volatile long tick;
+        /** This round's extra tick each way (jitter); written with {@link #tick}, before it. */
+        private volatile int slipIn;
+        private volatile int slipOut;
+        /** The latest due tick held each way, so a slipped round never lets a later one overtake it. */
+        private long lastIn;
+        private long lastOut;
         private long unflushed;
 
         @Override
@@ -125,26 +161,32 @@ public final class LockstepLink {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
             s2cArrived++;
-            if (downTicks == 0 && in.isEmpty()) {
+            long t = tick;
+            int delay = downTicks + slipIn;
+            if (delay == 0 && in.isEmpty()) {
                 ctx.fireChannelRead(msg);
                 return;
             }
-            in.add(new Held(tick + downTicks, msg, null));
+            lastIn = Math.max(lastIn, t + delay);
+            in.add(new Held(lastIn, msg, null));
         }
 
         @Override
         public void channelReadComplete(ChannelHandlerContext ctx) {
-            if (downTicks == 0 && in.isEmpty()) ctx.fireChannelReadComplete();
+            if (downTicks + slipIn == 0 && in.isEmpty()) ctx.fireChannelReadComplete();
         }
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
-            if (upTicks == 0 && out.isEmpty()) {
+            long t = tick;
+            int delay = upTicks + slipOut;
+            if (delay == 0 && out.isEmpty()) {
                 unflushed++;
                 ctx.write(msg, promise);
                 return;
             }
-            out.add(new Held(tick + upTicks, msg, promise));
+            lastOut = Math.max(lastOut, t + delay);
+            out.add(new Held(lastOut, msg, promise));
         }
 
         @Override

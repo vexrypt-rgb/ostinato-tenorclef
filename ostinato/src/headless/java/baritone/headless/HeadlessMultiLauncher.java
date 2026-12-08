@@ -46,6 +46,13 @@ public final class HeadlessMultiLauncher {
             "time set noon",
             "weather clear");
 
+    /**
+     * {@code --arena-jitter} default: see {@link baritone.headless.inprocess.LockstepLink}. Exact lockstep (0) let two
+     * mirrored uhc bots fall into the same shield/axe swap loop every round, 23 of 60 fights undecided against none on
+     * Paper; at 0.25 all 60 were decided (headless-bot-logs/pvp/fast-lane/ab-20261208).
+     */
+    static final double DEFAULT_ARENA_JITTER = 0.25;
+
     public static void main(String[] args) throws Exception {
         int requestedBots = 1;
         boolean botsExplicit = false;
@@ -67,6 +74,8 @@ public final class HeadlessMultiLauncher {
         Path arenaDir = Path.of("arena-server");
         List<String> arenaRules = new ArrayList<>();
         java.util.Map<String, String> arenaProps = new java.util.LinkedHashMap<>();
+        double arenaJitter = DEFAULT_ARENA_JITTER;
+        long arenaSeed = 0L;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -91,6 +100,8 @@ public final class HeadlessMultiLauncher {
                 case "--server" -> serverMode = requireValue(args, ++i, "--server").toLowerCase(Locale.ROOT);
                 case "--arena-dir" -> arenaDir = Path.of(requireValue(args, ++i, "--arena-dir"));
                 case "--arena-rule" -> arenaRules.add(requireValue(args, ++i, "--arena-rule"));
+                case "--arena-jitter" -> arenaJitter = Double.parseDouble(requireValue(args, ++i, "--arena-jitter"));
+                case "--arena-seed" -> arenaSeed = Long.parseLong(requireValue(args, ++i, "--arena-seed"));
                 case "--arena-prop" -> {
                     String kv = requireValue(args, ++i, "--arena-prop");
                     int eq = kv.indexOf('=');
@@ -147,7 +158,8 @@ public final class HeadlessMultiLauncher {
                 System.out.printf(Locale.ROOT, "[multi] arena: %s -> %s%n", boot.get(r), replies.get(r).replace("\n", " "));
             }
             fleet = new HeadlessFleetController(scheduler, agentFactory, host, port, configRoot,
-                    baritone.headless.inprocess.ArenaSpawner.of(arena, registries, System.getProperty(HeadlessLatency.PROPERTY, "")));
+                    baritone.headless.inprocess.ArenaSpawner.of(arena, registries, System.getProperty(HeadlessLatency.PROPERTY, ""),
+                            arenaJitter, arenaSeed));
             fleet.useArenaHost(arenaHost);
             System.out.printf(Locale.ROOT, "[multi] in-process arena server up in %d ms (dir=%s)%n",
                     (System.nanoTime() - bootStart) / 1_000_000L, arenaDir.toAbsolutePath());
@@ -319,6 +331,9 @@ public final class HeadlessMultiLauncher {
         System.out.println("  --server <remote|inprocess>  inprocess: run vanilla's own server in this JVM, bots on in-memory");
         System.out.println("                          lockstep links, ticking as fast as the CPU allows (--host/--port ignored)");
         System.out.println("  --arena-dir <dir>       inprocess: the server's directory (default arena-server)");
+        System.out.println("  --arena-jitter <p>      inprocess: chance a round's frames each way land a tick late, as on a real");
+        System.out.println("                          server's separate clocks (default " + DEFAULT_ARENA_JITTER + "; 0 = exact lockstep)");
+        System.out.println("  --arena-seed <n>        inprocess: seed for the jitter (default 0)");
         System.out.println("  --arena-rule <command>  inprocess: a command run at boot (repeatable; default: no mobs, noon, clear)");
         System.out.println("  --arena-prop <k=v>      inprocess: a server.properties override (repeatable)");
         System.out.println("  --seconds <N>           Duration in seconds (<= 0 runs until shutdown/EOF; default 30)");

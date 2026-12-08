@@ -226,9 +226,13 @@ def summary(rec):
     matches = sum(c.get("matches", 0) for c in cells)
     decided = sum(c.get("decided", 0) for c in cells)
     timeouts = sum(c.get("timeouts", 0) for c in cells)
-    secs = sum(c.get("durationMs", 0) for c in cells) / 1000.0 or rec.get("pollWallSecs", 0)
+    # Throughput is wall-clock time. The academy's cell durationMs follows the server clock, which in a
+    # lockstep in-process server is game time (50 ms per tick), not wall time, so it is reported only as
+    # game seconds. pollWallSecs is measured here, at 2 s polling resolution.
+    secs = rec.get("pollWallSecs", 0) or sum(c.get("durationMs", 0) for c in cells) / 1000.0
+    game = sum(c.get("durationMs", 0) for c in cells) / 1000.0
     f = rec["fights"]
-    return {"matches": matches, "decided": decided, "timeouts": timeouts, "secs": secs,
+    return {"matches": matches, "decided": decided, "timeouts": timeouts, "secs": secs, "gameSecs": game,
             "score": [r["score"] for r in f if isinstance(r.get("score"), float)],
             "margin": [abs(r["score"]) for r in f if isinstance(r.get("score"), float)],
             "dealt": [r["foes"] for r in f if isinstance(r.get("foes"), float)],
@@ -256,19 +260,23 @@ def cmd_compare(a):
     w = sys.stdout.write
     w("# Fast lane A/B: %s vs %s\n\n" % (la, lb))
     w("95%% intervals in brackets. Differences are %s minus %s; rate ratios are %s over %s.\n\n" % (lb, la, lb, la))
-    w("## Fights per hour\n\n| Kit | %s matches / s | %s /h | %s matches / s | %s /h | ratio |\n|---|---|---|---|---|---|\n"
-      % (la, la, lb, lb))
+    w("## Fights per hour (wall clock)\n\n`matches / s` is matches over wall seconds; `game s` is the academy's own "
+      "cell time, which follows the server clock (game time on a lockstep server).\n\n"
+      "| Kit | %s matches / s | %s game s | %s /h | %s matches / s | %s game s | %s /h | ratio |\n"
+      "|---|---|---|---|---|---|---|---|\n" % (la, la, la, lb, lb, lb))
     tot = [0, 0.0, 0, 0.0]
     for k in kits:
         sa, sb = summary(A[k]), summary(B[k])
         tot[0] += sa["matches"]; tot[1] += sa["secs"]; tot[2] += sb["matches"]; tot[3] += sb["secs"]
         ra, rb = rate_ci(sa["matches"], sa["secs"]), rate_ci(sb["matches"], sb["secs"])
         rr = rate_ratio_ci(sa["matches"], sa["secs"], sb["matches"], sb["secs"])
-        w("| %s | %d / %.0f | %s | %d / %.0f | %s | %s%s |\n" % (k, sa["matches"], sa["secs"], fmt(*ra, d=0),
-          sb["matches"], sb["secs"], fmt(*rb, d=0), fmt(*rr), sig(rr[1], rr[2], 1.0)))
+        w("| %s | %d / %.0f | %.0f | %s | %d / %.0f | %.0f | %s | %s%s |\n" % (k, sa["matches"], sa["secs"],
+          sa["gameSecs"], fmt(*ra, d=0), sb["matches"], sb["secs"], sb["gameSecs"], fmt(*rb, d=0), fmt(*rr),
+          sig(rr[1], rr[2], 1.0)))
     rr = rate_ratio_ci(tot[0], tot[1], tot[2], tot[3])
-    w("| **all** | %d / %.0f | %s | %d / %.0f | %s | %s%s |\n\n" % (tot[0], tot[1], fmt(*rate_ci(tot[0], tot[1]), d=0),
-      tot[2], tot[3], fmt(*rate_ci(tot[2], tot[3]), d=0), fmt(*rr), sig(rr[1], rr[2], 1.0)))
+    w("| **all** | %d / %.0f | | %s | %d / %.0f | | %s | %s%s |\n\n" % (tot[0], tot[1],
+      fmt(*rate_ci(tot[0], tot[1]), d=0), tot[2], tot[3], fmt(*rate_ci(tot[2], tot[3]), d=0), fmt(*rr),
+      sig(rr[1], rr[2], 1.0)))
     w("## Outcomes\n\n| Kit | %s decided | %s decided | difference | %s timeouts | %s timeouts |\n|---|---|---|---|---|---|\n"
       % (la, lb, la, lb))
     for k in kits:

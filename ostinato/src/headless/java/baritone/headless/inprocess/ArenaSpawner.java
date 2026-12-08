@@ -24,11 +24,18 @@ public final class ArenaSpawner {
     }
 
     public static HeadlessFleetController.BotSpawner of(ArenaServer server, RegistryAccess.Frozen registries, String pingSpec) {
+        return of(server, registries, pingSpec, 0.0, 0L);
+    }
+
+    /** As {@link #of(ArenaServer, RegistryAccess.Frozen, String)}, each link with {@link LockstepLink}'s jitter. */
+    public static HeadlessFleetController.BotSpawner of(ArenaServer server, RegistryAccess.Frozen registries, String pingSpec,
+                                                        double jitter, long seed) {
         Objects.requireNonNull(server, "server");
         Objects.requireNonNull(registries, "registries");
         String spec = pingSpec == null ? "" : pingSpec;
         return (account, context, host, port) -> {
-            LockstepLink link = LockstepLink.forPing(account.username(), HeadlessLatency.pingFor(spec, account.username()));
+            LockstepLink link = LockstepLink.forPing(account.username(), HeadlessLatency.pingFor(spec, account.username()),
+                    jitter, seed);
             Connection connection = server.connect(account.username(), link);
             HeadlessTransport.ConnectionTransport transport = new HeadlessTransport.ConnectionTransport(connection);
             HeadlessBot bot = new HeadlessBot(
