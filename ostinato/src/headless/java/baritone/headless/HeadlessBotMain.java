@@ -209,7 +209,8 @@ public final class HeadlessBotMain {
             case PLACE -> bot.enqueuePathing("place " + parsed.x() + " " + parsed.y() + " " + parsed.z());
             case KILL -> bot.enqueuePathing(parsed.text().isEmpty() ? "kill" : "kill " + parsed.text());
             case PVP -> bot.enqueuePathing("pvp " + (parsed.text().equals("@players") ? "" : parsed.text().equals("@stop") ? "stop"
-                    : parsed.text().equals("@hostiles") ? "hostiles" : parsed.text()).trim());
+                    : parsed.text().equals("@hostiles") ? "hostiles"
+                    : parsed.text().startsWith("@mob:") ? "mob " + parsed.text().substring("@mob:".length()) : parsed.text()).trim());
             case CRAFT -> bot.enqueuePathing("craft " + parsed.text() + (parsed.x() != 1 ? " " + parsed.x() : ""));
             case SMELT -> bot.enqueuePathing("smelt " + parsed.text() + (parsed.x() != 1 ? " " + parsed.x() : ""));
             case DROP -> bot.enqueuePathing("drop " + parsed.text() + (parsed.x() != 1 ? " " + parsed.x() : ""));

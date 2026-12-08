@@ -282,6 +282,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         bot.entities().setMirror(true);
         if ("@hostiles".equals(name)) {
             pvp.startHostiles();
+        } else if (name.startsWith("@mob:")) {
+            pvp.startMob(name.substring("@mob:".length()));
         } else {
             pvp.start("@players".equals(name) ? null : name);
         }

@@ -40,18 +40,26 @@ public final class HeadlessArena {
      * sides of one); sides of different sizes only when asked for by name ({@code uneven:1v2}), so a mistyped {@code 2v3}
      * is still refused.
      */
-    public record Format(String name, List<Integer> sides) {
+    public record Format(String name, List<Integer> sides, boolean mob) {
         /** Players in one match, at most. */
         public static final int MAX_PLAYERS = 32;
+        /** Ostinato: one bot against one mob the server summons on the pad ({@link #setMobs}). */
+        public static final Format PVE = new Format("pve", List.of(1), true);
 
         public Format {
             sides = List.copyOf(sides);
-            if (sides.size() < 2) throw new IllegalArgumentException("a match needs at least 2 sides");
+            if (mob ? sides.size() != 1 : sides.size() < 2) {
+                throw new IllegalArgumentException(mob ? "a mob match has one side" : "a match needs at least 2 sides");
+            }
             if (sides.size() > 16) throw new IllegalArgumentException("at most 16 sides");
             for (int n : sides) if (n < 1 || n > 8) throw new IllegalArgumentException("team size 1..8");
             if (sides.stream().mapToInt(Integer::intValue).sum() > MAX_PLAYERS) {
                 throw new IllegalArgumentException("at most " + MAX_PLAYERS + " players in a match");
             }
+        }
+
+        public Format(String name, List<Integer> sides) {
+            this(name, sides, false);
         }
 
         public Format(String name, int teams, int size) {
@@ -94,6 +102,7 @@ public final class HeadlessArena {
 
         public static Format parse(String s) {
             String f = s.trim().toLowerCase(Locale.ROOT);
+            if (f.equals("pve")) return PVE;
             boolean uneven = f.startsWith("uneven:");
             if (uneven) f = f.substring("uneven:".length()).trim();
             if (f.startsWith("ffa")) {
@@ -111,7 +120,7 @@ public final class HeadlessArena {
                 } else if (f.matches("\\d+(v\\d+)+")) {
                     for (String p : f.split("v")) sides.add(Integer.parseInt(p));
                 } else {
-                    throw new IllegalArgumentException("format: 1v1, 2v2, 2v2v2, KxS (K teams of S), ffaN or uneven:1v2");
+                    throw new IllegalArgumentException("format: 1v1, 2v2, 2v2v2, KxS (K teams of S), ffaN, uneven:1v2 or pve");
                 }
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException("format: " + s);
@@ -132,6 +141,7 @@ public final class HeadlessArena {
          * abreast 1.5 blocks apart, keep 3 blocks between their nearest fighters.
          */
         public double spawnRadius(double min) {
+            if (mob) return min; // the bot on one side of the centre, its mob on the other
             int k = teams();
             double span = (size() - 1) * 1.5;
             double need = (span + 3) / (2 * Math.sin(Math.PI / k));
@@ -196,6 +206,10 @@ public final class HeadlessArena {
         final List<String> adminErrors = new ArrayList<>();
         Phase phase = Phase.SETUP;
         long fightMs;
+        /** Ostinato (pve): the mob's custom name and type, whether it has been found dead, and when that was last asked. */
+        String mobName, mobType;
+        boolean mobDead;
+        long mobCheckMs;
 
         Match(int id, int pad, List<List<ArenaSeat>> sides, long now) {
             this.id = id;
@@ -518,6 +532,12 @@ public final class HeadlessArena {
                 if (config.format().teamPlay()) cmds.add("team join " + m.team(t) + " " + s.name());
             }
         }
+        if (config.format().mob()) {
+            // the mob opposite the bot, named for this match so the bot fights its own pad's mob and no other
+            m.mobType = mobOf(m);
+            m.mobName = mobName(m.id, c[0], c[2]); // the pad's place: cells running at once have pads of their own
+            cmds.add(summon(m.mobType, m.mobName, c[0], config.originY(), c[2] + radius));
+        }
         List<String> replies = admin.run(cmds);
         for (int i = 0; replies != null && i < replies.size() && i < cmds.size(); i++) {
             if (adminError(replies.get(i)) && !cmds.get(i).startsWith("kill ")) { // a kill with nothing to kill is not an error
@@ -647,12 +667,16 @@ public final class HeadlessArena {
             for (ArenaSeat s : m.sides.get(t)) {
                 s.kit(kit);
                 s.traits(traitsOf(m, t));
-                s.command(duel ? "pvp " + m.sides.get(1 - t).get(0).name() : "pvp");
+                s.command(m.mobName != null ? "pvp mob " + m.mobName : duel ? "pvp " + m.sides.get(1 - t).get(0).name() : "pvp");
             }
         }
     }
 
     private void checkEnd(Match m, long nowMs) {
+        if (m.mobName != null) {
+            checkMob(m, nowMs);
+            return;
+        }
         int alive = 0;
         for (List<ArenaSeat> side : m.sides) {
             boolean any = false;
@@ -670,6 +694,73 @@ public final class HeadlessArena {
         }
         if (alive <= 1) end(m, nowMs, "decided");
         else if (nowMs - m.fightMs >= config.timeoutMs()) end(m, nowMs, "timeout");
+    }
+
+    /** Ostinato (pve): over when the bot is out (the mob wins) or its mob is gone (the bot wins), else at the timeout. */
+    private void checkMob(Match m, long nowMs) {
+        ArenaSeat bot = m.sides.get(0).get(0);
+        if (m.out(bot)) {
+            if (!m.order.contains(bot.name())) m.order.add(bot.name());
+            end(m, nowMs, "decided");
+            return;
+        }
+        if (nowMs - m.mobCheckMs >= MOB_CHECK_MS) {
+            m.mobCheckMs = nowMs;
+            List<String> r = admin.run(List.of("execute if entity @e[name=" + m.mobName + "]"));
+            if (mobGone(r == null || r.isEmpty() ? null : r.get(0))) {
+                m.mobDead = true;
+                m.order.add(m.mobName);
+                end(m, nowMs, "decided");
+                return;
+            }
+        }
+        if (nowMs - m.fightMs >= config.timeoutMs()) end(m, nowMs, "timeout");
+    }
+
+    /** How often a pve match asks the server whether its mob is alive. */
+    static final long MOB_CHECK_MS = 250;
+
+    /** The server's answer to {@code execute if entity}: "Test failed" when no such entity is left. */
+    static boolean mobGone(String reply) {
+        return reply != null && reply.trim().toLowerCase(Locale.ROOT).startsWith("test failed");
+    }
+
+    /**
+     * Mobs a pve match picks from, in turn ({@code "mobs"} in the plan). Hostile ones come at the bot; neutral ones
+     * (wolf, iron golem, polar bear, piglin, zombified piglin) turn on it once it hits them, as in a game. Not the
+     * enderman: hit, it teleports up to 32 blocks, past the pad's wall, and the match runs to its timeout (mobsmoke-1).
+     */
+    public static final List<String> DEFAULT_MOBS = List.of("zombie", "husk", "skeleton", "stray", "spider", "creeper",
+            "witch", "vindicator", "pillager", "wither_skeleton", "piglin_brute", "wolf", "iron_golem",
+            "polar_bear", "zombified_piglin", "piglin");
+    /** Mobs that burn in daylight: summoned with a leather helmet, as the arena's time is frozen at noon. */
+    static final java.util.Set<String> BURNS = java.util.Set.of("zombie", "skeleton", "stray", "drowned", "zombie_villager", "bogged");
+
+    private volatile List<String> mobs = DEFAULT_MOBS;
+
+    /** Ostinato: the mobs pve matches take in turn; empty or null keeps {@link #DEFAULT_MOBS}. */
+    public void setMobs(List<String> list) {
+        mobs = list == null || list.isEmpty() ? DEFAULT_MOBS : List.copyOf(list);
+    }
+
+    private String mobOf(Match m) {
+        List<String> l = mobs;
+        return l.get(Math.floorMod(m.id - 1, l.size()));
+    }
+
+    /** A mob's name: unique to the match and the pad's position. */
+    static String mobName(int match, double x, double z) {
+        return "m" + match + "x" + (int) Math.floor(x) + "z" + (int) Math.floor(z);
+    }
+
+    /** The summon command for one academy mob: named, kept (no despawn), helmeted if it would burn. */
+    static String summon(String type, String name, double x, int y, double z) {
+        String id = type.contains(":") ? type : "minecraft:" + type;
+        String plain = id.substring(id.indexOf(':') + 1);
+        StringBuilder nbt = new StringBuilder("{CustomName:\"").append(name).append("\",PersistenceRequired:1b");
+        if (BURNS.contains(plain)) nbt.append(",equipment:{head:{id:\"minecraft:leather_helmet\",count:1}}");
+        nbt.append('}');
+        return String.format(Locale.ROOT, "summon %s %.3f %d %.3f %s", id, x, y, z, nbt);
     }
 
     private void end(Match m, long nowMs, String how) {
@@ -697,9 +788,14 @@ public final class HeadlessArena {
             }
         }
         for (int t = 0; t < m.sides.size() && config.format().teamPlay(); t++) cmds.add("team remove " + m.team(t));
+        if (m.mobName != null && !m.mobDead) cmds.add("kill @e[name=" + m.mobName + "]"); // a timeout or a lost fight
         if (!cmds.isEmpty()) admin.run(cmds);
         int winner = -1;
-        if (how.equals("decided")) {
+        if (m.mobName != null) {
+            // side 0 is the bot; 1 stands for its mob
+            if (how.equals("decided")) winner = m.mobDead ? 0 : 1;
+            else if (how.equals("timeout")) timeouts++;
+        } else if (how.equals("decided")) {
             for (int t = 0; t < m.sides.size(); t++) {
                 for (ArenaSeat s : m.sides.get(t)) if (!m.out(s)) winner = t;
             }
@@ -735,6 +831,7 @@ public final class HeadlessArena {
         JsonArray order = new JsonArray();
         m.order.forEach(order::add);
         line.add("eliminated", order);
+        if (m.mobType != null) line.addProperty("mob", m.mobType);
         if (!config.sideKits().isEmpty()) {
             JsonArray kits = new JsonArray();
             for (int t = 0; t < m.sides.size(); t++) kits.add(config.sideKits().get(kitIndex(m, t)).name());

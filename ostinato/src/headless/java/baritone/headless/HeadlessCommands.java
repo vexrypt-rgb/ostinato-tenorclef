@@ -168,7 +168,8 @@ public final class HeadlessCommands {
                         parts[2].toLowerCase(Locale.ROOT), null);
             }
             case "pvp" -> {
-                // pvp <name>: fight that player. pvp: every other player in range. pvp hostiles: mobs. pvp stop.
+                // pvp <name>: fight that player. pvp: every other player in range. pvp hostiles: mobs. pvp mob <name>: the mob of
+                // that custom name. pvp stop.
                 if (parts.length == 1) {
                     yield new Parsed(Kind.PVP, 0, 0, 0, "@players", null);
                 }
@@ -177,7 +178,10 @@ public final class HeadlessCommands {
                     yield new Parsed(Kind.PVP, 0, 0, 0,
                             arg.equalsIgnoreCase("stop") ? "@stop" : arg.equalsIgnoreCase("hostiles") ? "@hostiles" : arg, null);
                 }
-                yield bad("usage: pvp [name | hostiles | stop]");
+                if (parts.length == 3 && parts[1].equalsIgnoreCase("mob")) {
+                    yield new Parsed(Kind.PVP, 0, 0, 0, "@mob:" + parts[2], null); // the mob of that custom name
+                }
+                yield bad("usage: pvp [name | hostiles | mob <name> | stop]");
             }
             case "kill", "attack" -> {
                 if (parts.length == 1) {

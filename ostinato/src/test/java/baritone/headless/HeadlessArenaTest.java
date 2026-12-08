@@ -521,4 +521,115 @@ public class HeadlessArenaTest {
             assertFalse(ok, HeadlessArena.adminError(ok));
         }
     }
+
+    /** A server whose mobs are alive until killed off by name. */
+    static final class MobAdmin implements ArenaAdmin {
+        final List<String> ran = new ArrayList<>();
+        final java.util.Set<String> dead = new java.util.HashSet<>();
+
+        public List<String> run(List<String> commands) {
+            ran.addAll(commands);
+            List<String> out = new ArrayList<>();
+            for (String c : commands) {
+                if (c.startsWith("execute if entity @e[name=")) {
+                    String name = c.substring("execute if entity @e[name=".length(), c.length() - 1);
+                    out.add(dead.contains(name) ? "Test failed" : "Test passed. Count: 1");
+                } else {
+                    out.add(c.startsWith("summon ") ? "Summoned new " + c : "ok");
+                }
+            }
+            return out;
+        }
+
+        String mobName() {
+            for (String c : ran) {
+                int i = c.indexOf("CustomName:\"");
+                if (c.startsWith("summon ") && i >= 0) return c.substring(i + 12, c.indexOf('"', i + 12));
+            }
+            return null;
+        }
+    }
+
+    private static JsonObject lastResult(Path results) throws Exception {
+        List<String> lines = Files.readAllLines(results);
+        return JsonParser.parseString(lines.get(lines.size() - 1)).getAsJsonObject();
+    }
+
+    @Test
+    public void pveSummonsANamedMobOppositeTheBotAndTheBotFightsIt() throws Exception {
+        MobAdmin admin = new MobAdmin();
+        List<FakeSeat> s = seats(1);
+        Path results = tmp.getRoot().toPath().resolve("r.jsonl");
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("pve"), 1, 1000, -60, 1000, 128, 3.0,
+                1500, 120_000, HeadlessArena.Config.defaultKit(), results, 0);
+        HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+        a.setMobs(List.of("zombie", "wolf"));
+        a.step(0);
+        assertTrue("the bot on one side", admin.ran.stream().anyMatch(x -> x.startsWith("tp B1 1000.500 -60 997.500")));
+        String name = admin.mobName();
+        assertEquals("m1x1000z1000", name);
+        assertTrue("the mob on the other, kept and helmeted against the noon sun", admin.ran.stream().anyMatch(x ->
+                x.startsWith("summon minecraft:zombie 1000.500 -60 1003.500 {CustomName:\"m1x1000z1000\",PersistenceRequired:1b")
+                        && x.contains("leather_helmet")));
+        a.step(1500);
+        assertEquals("pvp mob " + name, s.get(0).last());
+        a.step(1800);
+        assertTrue("still fighting while the mob lives", a.statusJson().getAsJsonArray("active").size() == 1);
+        admin.dead.add(name);
+        a.step(2100);
+        JsonObject r = lastResult(results);
+        assertEquals("decided", r.get("result").getAsString());
+        assertEquals("the bot won", 0, r.get("winner").getAsInt());
+        assertEquals("zombie", r.get("mob").getAsString());
+        assertFalse("a dead mob is not killed again", admin.ran.contains("kill @e[name=" + name + "]"));
+        assertEquals("pvp stop", s.get(0).last());
+
+        // the next match takes the next mob; a wolf does not burn
+        a.step(2200);
+        String wolf = "m2x1000z1000";
+        assertTrue(admin.ran.stream().anyMatch(x -> x.startsWith("summon minecraft:wolf ") && x.contains(wolf) && !x.contains("helmet")));
+        a.step(3700);
+        assertEquals("pvp mob " + wolf, s.get(0).last());
+        s.get(0).deaths++; // the wolf wins
+        a.step(3800);
+        r = lastResult(results);
+        assertEquals("the mob won", 1, r.get("winner").getAsInt());
+        assertTrue("the winner is cleared off the pad", admin.ran.contains("kill @e[name=" + wolf + "]"));
+    }
+
+    @Test
+    public void pveTimesOutAndClearsTheMob() throws Exception {
+        MobAdmin admin = new MobAdmin();
+        List<FakeSeat> s = seats(1);
+        Path results = tmp.getRoot().toPath().resolve("r.jsonl");
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("pve"), 1, 1000, -60, 1000, 128, 3.0,
+                1500, 10_000, HeadlessArena.Config.defaultKit(), results, 0);
+        HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+        a.step(0);
+        a.step(1500);
+        a.step(11_600);
+        JsonObject r = lastResult(results);
+        assertEquals("timeout", r.get("result").getAsString());
+        assertEquals(-1, r.get("winner").getAsInt());
+        assertTrue(admin.ran.contains("kill @e[name=m1x1000z1000]"));
+    }
+
+    @Test
+    public void pveFormatAndHelpers() {
+        HeadlessArena.Format f = HeadlessArena.Format.parse("PVE");
+        assertTrue(f.mob());
+        assertEquals(1, f.players());
+        assertFalse("not a duel: no head-to-head pairing", f.duel());
+        assertFalse(HeadlessArena.Format.parse("1v1").mob());
+        assertThrows(IllegalArgumentException.class, () -> new HeadlessArena.Format("x", List.of(1)));
+        assertTrue(HeadlessArena.mobGone("Test failed"));
+        assertFalse(HeadlessArena.mobGone("Test passed. Count: 1"));
+        assertFalse("no answer is not a death", HeadlessArena.mobGone(null));
+        assertEquals("summon minecraft:iron_golem 1.500 64 -2.250 {CustomName:\"g\",PersistenceRequired:1b}",
+                HeadlessArena.summon("iron_golem", "g", 1.5, 64, -2.25));
+        assertTrue(HeadlessArena.summon("skeleton", "s", 0, 0, 0).contains("leather_helmet"));
+        assertTrue(HeadlessArena.DEFAULT_MOBS.contains("wolf"));
+        assertTrue(HeadlessArena.DEFAULT_MOBS.contains("zombie"));
+        assertFalse("an enderman teleports off the pad", HeadlessArena.DEFAULT_MOBS.contains("enderman"));
+    }
 }

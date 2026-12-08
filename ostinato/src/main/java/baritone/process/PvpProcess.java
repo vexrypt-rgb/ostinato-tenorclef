@@ -32,6 +32,7 @@ import static baritone.process.CombatGeometry.*;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -134,6 +135,14 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
 
     public void attackHostiles() {
         attack(e -> e instanceof Enemy, "hostiles");
+    }
+
+    /**
+     * Ostinato (academy): fight the one mob with this custom name, hostile or neutral: the server names the mob it puts on
+     * a pad, so a bot fights its own pad's mob and no other. The fight is counted under the "mob" kind of foe.
+     */
+    public void attackMob(String name) {
+        attack(e -> e instanceof Mob && e.getCustomName() != null && e.getCustomName().getString().equals(name), name);
     }
 
     private boolean matches(LivingEntity e) {
