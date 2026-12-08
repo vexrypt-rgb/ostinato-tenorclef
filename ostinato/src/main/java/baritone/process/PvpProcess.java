@@ -32,6 +32,7 @@ import static baritone.process.CombatGeometry.*;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -134,6 +135,14 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
 
     public void attackHostiles() {
         attack(e -> e instanceof Enemy, "hostiles");
+    }
+
+    /**
+     * Ostinato (academy): fight the one mob with this custom name, hostile or neutral: the server names the mob it puts on
+     * a pad, so a bot fights its own pad's mob and no other. The fight is counted under the "mob" kind of foe.
+     */
+    public void attackMob(String name) {
+        attack(e -> e instanceof Mob && e.getCustomName() != null && e.getCustomName().getString().equals(name), name);
     }
 
     private boolean matches(LivingEntity e) {
@@ -341,9 +350,11 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         bombard.foe(target); // Ostinato (Bombard): blasts are forecast against the foe as well as us
         tickDec = "-";
         // Ostinato: the model gate and the dataset (both off by default: then stage() is true without a call and nothing is read)
+        if (tickModel != null) recentModel.add(tickAsked != null, tickVetoes != null); // the tick before, for the model card
         lastStage = tickStage;
         tickStage = null;
         tickVetoes = null;
+        tickAsked = null;
         tickFeatures = null;
         tickMe = me;
         tickModel = model();
@@ -606,6 +617,33 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     }
 
     /** What the autotune is doing for the kit and foe at hand, for the HUD card. */
+    /**
+     * What the combat model made of this tick, for the HUD card: inactive unless a fight is under way with a model in
+     * force. Reads; changes no decision. Call it on the client thread.
+     */
+    public ModelStatus modelStatus() {
+        ModelStatus st = new ModelStatus();
+        ICombatModel m = tickModel;
+        if (m == null || target == null) return st;
+        st.active = true;
+        st.model = m.name();
+        st.acted = tickStage == null ? "" : tickStage;
+        st.dec = tickDec;
+        st.asked = tickAsked == null ? "" : tickAsked;
+        st.vetoed = tickVetoes == null ? "" : tickVetoes;
+        st.lag = tuneLag;
+        recentModel.into(st);
+        if (m instanceof CombatGateModel) {
+            CombatGateModel g = (CombatGateModel) m;
+            st.threshold = g.threshold();
+            st.stages = g.stages().toArray(new String[0]);
+            float[][] layers = g.activations(features());
+            st.p = layers[layers.length - 1];
+            st.layers = java.util.Arrays.copyOf(layers, layers.length - 1);
+        }
+        return st;
+    }
+
     public AcsStatus acs() {
         AcsStatus st = tuner.status(tuneContext);
         fights.status(tuneContext, st);
@@ -1050,7 +1088,9 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     // ------------------------------------------------------------------ Ostinato: model gate and dataset
 
     private CombatDataset dataset;
-    private String tickStage, tickVetoes, lastStage;
+    private String tickStage, tickVetoes, tickAsked, lastStage;
+    /** The model card's count of recent ticks the model was asked in and held a stage back in. */
+    private final ModelStatus.Recent recentModel = new ModelStatus.Recent(100);
     private float[] tickFeatures;
     private Player tickMe;
     private ICombatModel tickModel;
@@ -1070,6 +1110,7 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         // its duels (phase4/eval2)
         if (name.equals(lastStage)) return true;
         boolean ok = m.allow(name, features());
+        tickAsked = tickAsked == null ? name : tickAsked + "," + name;
         if (!ok) tickVetoes = tickVetoes == null ? name : tickVetoes + "," + name;
         return ok;
     }

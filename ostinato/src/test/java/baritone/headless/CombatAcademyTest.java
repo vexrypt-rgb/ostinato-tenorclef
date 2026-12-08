@@ -183,6 +183,17 @@ public class CombatAcademyTest {
                 () -> CombatAcademy.plan(JsonParser.parseString("{\"mode\":\"study\"}").getAsJsonObject()));
     }
 
+    @Test
+    public void pveStagesTuneAndFightAgainstMobs() {
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString(
+                "{\"stages\":[{\"mode\":\"tune\",\"format\":\"pve\",\"kits\":[\"sword\"],\"matches\":40},"
+                        + "{\"mode\":\"fight\",\"format\":\"pve\",\"kits\":[\"axe\"],\"matches\":10}]}").getAsJsonObject());
+        assertEquals(2, cells.size());
+        assertEquals(CombatAcademy.Mode.TUNE, cells.get(0).mode());
+        assertTrue(cells.get(0).format().mob());
+        assertEquals("pve", cells.get(1).format().name());
+    }
+
     /** Three teams of two on a fleet of four: the fleet is scaled to six, the cell runs its matches and is summarised. */
     @Test
     public void aTeamCellScalesTheFleetRunsItsMatchesAndWritesTheMatrix() throws Exception {

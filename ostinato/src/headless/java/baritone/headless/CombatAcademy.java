@@ -238,6 +238,13 @@ public final class CombatAcademy {
         difficultyTag = difficulty;
     }
 
+    private List<String> mobs = List.of();
+
+    /** Mobs the pve cells fight in turn ({@code "mobs": ["zombie", "wolf"]}); empty: HeadlessArena.DEFAULT_MOBS. */
+    public synchronized void setMobs(List<String> list) {
+        mobs = list == null ? List.of() : List.copyOf(list);
+    }
+
     /** An A/B: traits per side for every planned cell ({@code "sideTraits": [["x"], []]}); filler cells get none. */
     public synchronized void setSideTraits(List<java.util.Set<String>> traits) {
         sideTraits = traits == null ? List.of() : List.copyOf(traits);
@@ -352,7 +359,9 @@ public final class CombatAcademy {
             }
             for (String fs : formats) {
                 HeadlessArena.Format f = HeadlessArena.Format.parse(fs);
-                if (mode == Mode.TUNE && !f.duel()) throw new IllegalArgumentException("tune cells are duels (1v1), not " + f.name());
+                if (mode == Mode.TUNE && !f.duel() && !f.mob()) {
+                    throw new IllegalArgumentException("tune cells are duels (1v1) or pve, not " + f.name());
+                }
                 for (KitCatalogue.Kit k : kits) {
                     cells.add(new Cell(cells.size(), id(cells.size(), mode, f, (validate ? "validate-" : "") + k.name()), mode, f, List.of(k),
                             matches, pads, timeoutMs, budgetMs, model, List.of(), record, shared, validate));
@@ -802,6 +811,7 @@ public final class CombatAcademy {
             arena.setTuning(r.learner);
         }
         arena.setKitContexts(kitContexts);
+        arena.setMobs(mobs);
         arena.setDifficultyTag(difficultyTag);
         arena.setSideTraits(r.filler ? List.of() : sideTraits);
         r.arena = arena;

@@ -20,6 +20,7 @@ package baritone.launch.mixins;
 import baritone.behavior.FreecamBehavior;
 import baritone.gui.hud.AcsHud;
 import baritone.gui.hud.FreecamInventoryHud;
+import baritone.gui.hud.ModelHud;
 import baritone.gui.hud.PathStatusHud;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -45,6 +46,7 @@ public class MixinIngameGui {
     private void onRenderIngameGui(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
         PathStatusHud.render(graphics, delta.getGameTimeDeltaPartialTick(false));
         AcsHud.render(graphics);
+        ModelHud.render(graphics);
         FreecamInventoryHud.render(graphics, delta.getGameTimeDeltaPartialTick(false));
     }
 

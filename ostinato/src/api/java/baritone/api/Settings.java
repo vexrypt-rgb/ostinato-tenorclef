@@ -2801,6 +2801,13 @@ public final class Settings {
     /** Show the Autotune Combat System card on the HUD while {@code #pvp} is fighting. Hidden while F3 is open. */
     public final Setting<Boolean> renderAcsHud = new Setting<>(true);
 
+    /**
+     * Show the combat model's card beside the Autotune card while {@code #pvp} fights with {@code pvpModel} on: the
+     * model in force, its probability for each stage against the threshold, the stage that acted and the stages it held
+     * back. It shares the Autotune card's anchor, opacity and scale. Hidden while F3 is open.
+     */
+    public final Setting<Boolean> renderModelHud = new Setting<>(true);
+
     /** Where the Autotune card sits: {@code TOP_LEFT}, {@code LEFT}, {@code TOP_RIGHT} or {@code RIGHT}. */
     public final Setting<String> acsHudAnchor = new Setting<>("TOP_LEFT");
 

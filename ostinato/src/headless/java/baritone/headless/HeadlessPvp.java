@@ -71,6 +71,12 @@ final class HeadlessPvp {
         lastPlanTick = Long.MIN_VALUE;
     }
 
+    /** The one mob of this custom name (the academy's mob on the pad). */
+    void startMob(String name) {
+        process().attackMob(name);
+        begin();
+    }
+
     /** Mobs rather than players. */
     void startHostiles() {
         process().attackHostiles();

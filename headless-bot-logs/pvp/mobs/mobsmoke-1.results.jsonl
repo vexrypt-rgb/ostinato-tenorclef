@@ -1,0 +1,17 @@
+{"match":1,"format":"pve","pad":0,"sides":[["M1"]],"result":"decided","winner":0,"eliminated":["m1x1000z9000"],"mob":"zombie","kits":["sword.diamond@iron"],"fightMs":1646,"endMs":1796709789877}
+{"match":2,"format":"pve","pad":1,"sides":[["M2"]],"result":"decided","winner":0,"eliminated":["m2x1128z9000"],"mob":"husk","kits":["sword.diamond@iron"],"fightMs":2143,"endMs":1796709790374}
+{"match":3,"format":"pve","pad":2,"sides":[["M3"]],"result":"decided","winner":0,"eliminated":["m3x1256z9000"],"mob":"skeleton","kits":["sword.diamond@iron"],"fightMs":2143,"endMs":1796709790374}
+{"match":4,"format":"pve","pad":3,"sides":[["M4"]],"result":"decided","winner":0,"eliminated":["m4x1384z9000"],"mob":"stray","kits":["sword.diamond@iron"],"fightMs":2891,"endMs":1796709791122}
+{"match":6,"format":"pve","pad":1,"sides":[["M2"]],"result":"decided","winner":0,"eliminated":["m6x1128z9000"],"mob":"creeper","kits":["sword.diamond@iron"],"fightMs":1750,"endMs":1796709793872}
+{"match":5,"format":"pve","pad":0,"sides":[["M1"]],"result":"decided","winner":0,"eliminated":["m5x1000z9000"],"mob":"spider","kits":["sword.diamond@iron"],"fightMs":3001,"endMs":1796709794622}
+{"match":7,"format":"pve","pad":2,"sides":[["M3"]],"result":"decided","winner":0,"eliminated":["m7x1256z9000"],"mob":"witch","kits":["sword.diamond@iron"],"fightMs":2750,"endMs":1796709794872}
+{"match":8,"format":"pve","pad":3,"sides":[["M4"]],"result":"decided","winner":0,"eliminated":["m8x1384z9000"],"mob":"vindicator","kits":["sword.diamond@iron"],"fightMs":2250,"endMs":1796709795122}
+{"match":10,"format":"pve","pad":0,"sides":[["M1"]],"result":"decided","winner":0,"eliminated":["m10x1000z9000"],"mob":"wither_skeleton","kits":["sword.diamond@iron"],"fightMs":1501,"endMs":1796709797623}
+{"match":9,"format":"pve","pad":1,"sides":[["M2"]],"result":"decided","winner":0,"eliminated":["m9x1128z9000"],"mob":"pillager","kits":["sword.diamond@iron"],"fightMs":2750,"endMs":1796709798122}
+{"match":11,"format":"pve","pad":2,"sides":[["M3"]],"result":"decided","winner":0,"eliminated":["m11x1256z9000"],"mob":"piglin_brute","kits":["sword.diamond@iron"],"fightMs":4251,"endMs":1796709800872}
+{"match":13,"format":"pve","pad":0,"sides":[["M1"]],"result":"decided","winner":0,"eliminated":["m13x1000z9000"],"mob":"wolf","kits":["sword.diamond@iron"],"fightMs":1745,"endMs":1796709801122}
+{"match":16,"format":"pve","pad":0,"sides":[["M1"]],"result":"decided","winner":0,"eliminated":["m16x1000z9000"],"mob":"zombified_piglin","kits":["sword.diamond@iron"],"fightMs":2750,"endMs":1796709805372}
+{"match":15,"format":"pve","pad":2,"sides":[["M3"]],"result":"decided","winner":0,"eliminated":["m15x1256z9000"],"mob":"polar_bear","kits":["sword.diamond@iron"],"fightMs":4000,"endMs":1796709806372}
+{"match":14,"format":"pve","pad":1,"sides":[["M2"]],"result":"decided","winner":1,"eliminated":["M2"],"mob":"iron_golem","kits":["sword.diamond@iron"],"fightMs":8250,"endMs":1796709807872}
+{"match":17,"format":"pve","pad":0,"sides":[["M1"]],"result":"decided","winner":0,"eliminated":["m17x1000z9000"],"mob":"piglin","kits":["sword.diamond@iron"],"fightMs":1250,"endMs":1796709808372}
+{"match":12,"format":"pve","pad":3,"sides":[["M4"]],"result":"timeout","winner":-1,"eliminated":[],"mob":"enderman","kits":["sword.diamond@iron"],"fightMs":60000,"endMs":1796709856872}

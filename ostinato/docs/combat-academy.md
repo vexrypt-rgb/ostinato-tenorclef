@@ -27,6 +27,7 @@ is a combination of:
 | `3x4` | 3 teams of 4 (the same as `4v4v4`) |
 | `ffa4`, `5x1` | a free-for-all of 4 (5) |
 | `uneven:1v2`, `uneven:2v3v3` | sides of different sizes; it must be written with `uneven:`, so that a mistyped `2v3` is still refused |
+| `pve` | one bot against one mob the server summons on the pad (see [Mobs](#mobs)) |
 
 The rules for a match:
 
@@ -37,6 +38,31 @@ The rules for a match:
   with the team count and size so that neighbouring sides keep 3 blocks apart (`Format.spawnRadius`).
 - **Walls.** A format too wide for the walls is refused. The walls are barrier, 64 high (over any wind-charge hop and Wind Burst bounce) and two thick: a pearl into a wall leaves the thrower's box in the first layer, and a sprint away walks out through one block faster than vanilla's push-out (0.1 a tick) brings it back.
 - **Limits.** At most 32 players, 16 sides, and 8 fighters per side.
+
+### Mobs
+
+A `pve` match puts one bot on one side of the pad and summons a mob on the other. The mob is named after the match
+and the pad (`m12x1384z9000`), and the bot gets `pvp mob <that name>`, so it fights its own pad's mob and no other.
+The mob is kept from despawning. Mobs that burn in daylight get a leather helmet, since the arena's time is frozen at
+noon. Natural spawning stays off; only the academy puts mobs in the world.
+
+- **The mobs.** A match takes the next mob from the plan's `"mobs"` list, in turn. Without one, it uses
+  `HeadlessArena.DEFAULT_MOBS`: zombie, husk, skeleton, stray, spider, creeper, witch, vindicator, pillager, wither
+  skeleton, piglin brute, wolf, iron golem, polar bear, zombified piglin and piglin. Neutral mobs turn on the bot
+  once it hits them, as in a game. The enderman is left out: hit, it teleports up to 32 blocks, past the wall, and
+  the match runs to its timeout.
+- **The result.** The bot wins when its mob is gone (the arena asks the server every 250 ms), and the mob wins when
+  the bot dies. Otherwise the match is a timeout. A mob left at the end is killed, and the results line names the mob
+  (`"mob": "zombie"`).
+- **What learns.** The bot's fight is counted under the `mob` kind of foe (`sword/mob@1`), apart from player fights,
+  so the autotune keeps separate values for mobs. A `tune` stage may use `pve`: the fights are solo pairs, not
+  head-to-head. With `"dataset": true` the fights are recorded for the model like any other.
+- **Difficulty.** Never `peaceful` for a `pve` stage: the server removes hostile mobs there.
+
+```json
+{"runId": "mobs-1", "mobs": ["zombie", "skeleton", "spider", "wolf", "iron_golem"],
+ "stages": [{"mode": "tune", "formats": ["pve"], "kits": "sword", "matches": 200, "dataset": true, "shared": true}]}
+```
 
 ## Kits
 
@@ -360,6 +386,26 @@ python3 tools/academy/bundle.py --tune <run>/<last part>/tune/autotune.txt \
 The fleet learns under kit labels when a plan sets `kitContexts`, and a client has none, so `bundle.py` writes each
 plain context a client looks up (`sword/player`, `sword+axe+shield/player@1`, ...) from the most trained matching
 context, labelled or not, with the same lag band. `bundle.json` says where every value and the model came from.
+
+## Watching the model in game
+
+With `pvpModel` on, a **Model** card sits beside the Autotune card while `#pvp` fights (setting `renderModelHud`,
+on by default; it shares `acsHudAnchor`, `acsHudOpacity` and `acsHudScale`). The header shows the model in force
+(`<bundled>` or the file's name), the probability a stage needs to start, and the lag band. Below that is the network
+itself, left to right:
+
+![The Model card (mock-up drawn from its layout; cells and stages from the bundled model on a recorded tick)](images/model-hud.png)
+
+
+- the inputs (violet when below their training mean);
+- each hidden layer as an 8×8 grid, lit by how strongly each unit fires;
+- the stages as a 4×4 grid, lit by probability on a log scale.
+
+Lines join the strongest units of one layer to the strongest of the next. The stage that acted is outlined. A stage
+the model held back is red, and one under the threshold is dim. Under the grids are the acted stage and the next
+most likely ones, then key caps for the keys the client sent this tick (W A S D, jump, sprint, sneak, attack, use).
+The footer shows how often the model held a stage back over the last 100 ticks it was asked, and the decision taken.
+The card only reads; nothing it shows feeds back into a decision.
 
 ## Output
 

@@ -104,8 +104,19 @@ public final class CombatGateModel implements ICombatModel {
 
     /** Probabilities over {@link #stages()} for a feature vector. */
     public float[] probabilities(float[] x) {
+        float[][] layers = activations(x);
+        return layers[layers.length - 1];
+    }
+
+    /**
+     * Every layer's values for a feature vector: the normalized input first, then each hidden layer after its ReLU,
+     * then the probabilities over {@link #stages()} last.
+     */
+    public float[][] activations(float[] x) {
+        float[][] out = new float[w.length + 1][];
         float[] a = new float[x.length];
         for (int i = 0; i < x.length; i++) a[i] = (x[i] - mean[i]) / scale[i];
+        out[0] = a;
         for (int l = 0; l < w.length; l++) {
             float[] z = new float[w[l].length];
             for (int o = 0; o < z.length; o++) {
@@ -115,7 +126,10 @@ public final class CombatGateModel implements ICombatModel {
                 z[o] = l < w.length - 1 ? Math.max(0, s) : s;
             }
             a = z;
+            if (l < w.length - 1) out[l + 1] = z;
         }
+        a = a.clone();
+        out[w.length] = a;
         float max = Float.NEGATIVE_INFINITY;
         for (float v : a) max = Math.max(max, v);
         double sum = 0;
@@ -124,7 +138,7 @@ public final class CombatGateModel implements ICombatModel {
             sum += a[i];
         }
         for (int i = 0; i < a.length; i++) a[i] /= (float) sum;
-        return a;
+        return out;
     }
 
     /** The last input (by identity) and its probabilities, per thread: a tick asks about several stages with one vector. */
@@ -134,16 +148,17 @@ public final class CombatGateModel implements ICombatModel {
     public boolean allow(String stage, float[] features) {
         Integer i = index.get(stage);
         if (i == null) return true;
+        return cached(features)[i] >= threshold;
+    }
+
+    /** {@link #probabilities}, the same array again for the same input (by identity) on this thread. Do not change it. */
+    float[] cached(float[] features) {
         Object[] c = last.get();
-        float[] p;
-        if (c[0] == features) {
-            p = (float[]) c[1];
-        } else {
-            p = probabilities(features);
-            c[0] = features;
-            c[1] = p;
-        }
-        return p[i] >= threshold;
+        if (c[0] == features) return (float[]) c[1];
+        float[] p = probabilities(features);
+        c[0] = features;
+        c[1] = p;
+        return p;
     }
 
     @Override

@@ -153,6 +153,11 @@ final class AcademyRunner {
             }
             academy.setSideTraits(traits);
         }
+        if (req.has("mobs") && req.get("mobs").isJsonArray()) {
+            List<String> mobs = new ArrayList<>();
+            for (var m : req.getAsJsonArray("mobs")) mobs.add(m.getAsString());
+            academy.setMobs(mobs);
+        }
         if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
         return new AcademyRunner(academy, admin, host);
     }
