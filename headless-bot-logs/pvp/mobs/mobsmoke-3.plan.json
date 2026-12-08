@@ -1,0 +1,33 @@
+{
+ "runId": "mobsmoke-3",
+ "dir": "/home/user/pvp-train/runs",
+ "origin": [
+  1000,
+  -60,
+  9000
+ ],
+ "maxPads": 4,
+ "budgetMs": 3600000,
+ "concurrent": 1,
+ "mobs": [
+  "zombie",
+  "skeleton",
+  "spider",
+  "husk",
+  "wolf",
+  "vindicator"
+ ],
+ "stages": [
+  {
+   "mode": "tune",
+   "formats": [
+    "pve"
+   ],
+   "kits": "sword",
+   "matches": 60,
+   "timeoutMs": 60000,
+   "dataset": true,
+   "shared": true
+  }
+ ]
+}

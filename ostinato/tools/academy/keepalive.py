@@ -152,14 +152,44 @@ def ensure_paper(cfg, start=True):
     return True
 
 
+def connected(bots):
+    """How many of the fleet's bots are on the server."""
+    return sum(1 for b in bots if isinstance(b, dict) and b.get("connected"))
+
+
+def stranded(bots, since, now, grace=60):
+    """(restart?, new since): a fleet whose bots are all off the server (the server went down under them) is restarted
+    once it has stayed so for `grace` seconds; `since` is when it was first seen so (None while some are on)."""
+    if not bots or connected(bots) > 0:
+        return False, None
+    since = now if since is None else since
+    return now - since >= grace, since
+
+
 def ensure_fleet(cfg, start=True):
     f = cfg["fleet"]
     port = f["controlPort"]
     if fleet_up(port):
         b = http(port, "/bots")
-        n = len(b) if isinstance(b, list) else len(b.get("bots", [])) if isinstance(b, dict) else -1
-        log("fleet: up, %s bots" % n)
-        return True
+        bots = b if isinstance(b, list) else b.get("bots", []) if isinstance(b, dict) else []
+        log("fleet: up, %s bots, %d connected" % (len(bots), connected(bots)))
+        # Paper OOM-killed and restarted at 06:06 on run 10: the fleet stayed up with every bot disconnected and the
+        # academy ran 17 minutes of matches that all timed out. Seen so on two checks a minute apart: restart it.
+        mark = os.path.join(os.path.dirname(f["log"]), "stranded-%d" % port)
+        prev = float(open(mark).read()) if os.path.exists(mark) else None
+        restart, since = stranded(bots, prev, time.time())
+        if since is None:
+            if os.path.exists(mark):
+                os.remove(mark)
+            return True
+        if not restart or not start:
+            open(mark, "w").write(str(since))
+            log("fleet: every bot is off the server; restarting it if still so in a minute")
+            return True
+        os.remove(mark)
+        log("fleet: every bot has been off the server since %s; restarting the fleet" % time.strftime("%H:%M:%S", time.localtime(since)))
+        subprocess.run(["pkill", "-f", "control-port %d" % port])
+        wait(lambda: not fleet_up(port), 60, "fleet to stop")
     if not start:
         log("fleet: down")
         return False

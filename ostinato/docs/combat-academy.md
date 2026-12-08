@@ -27,6 +27,7 @@ is a combination of:
 | `3x4` | 3 teams of 4 (the same as `4v4v4`) |
 | `ffa4`, `5x1` | a free-for-all of 4 (5) |
 | `uneven:1v2`, `uneven:2v3v3` | sides of different sizes; it must be written with `uneven:`, so that a mistyped `2v3` is still refused |
+| `pve` | one bot against one mob the server summons on the pad (see [Mobs](#mobs)) |
 
 The rules for a match:
 
@@ -37,6 +38,31 @@ The rules for a match:
   with the team count and size so that neighbouring sides keep 3 blocks apart (`Format.spawnRadius`).
 - **Walls.** A format too wide for the walls is refused. The walls are barrier, 64 high (over any wind-charge hop and Wind Burst bounce) and two thick: a pearl into a wall leaves the thrower's box in the first layer, and a sprint away walks out through one block faster than vanilla's push-out (0.1 a tick) brings it back.
 - **Limits.** At most 32 players, 16 sides, and 8 fighters per side.
+
+### Mobs
+
+A `pve` match puts one bot on one side of the pad and summons a mob on the other. The mob is named after the match
+and the pad (`m12x1384z9000`), and the bot gets `pvp mob <that name>`, so it fights its own pad's mob and no other.
+The mob is kept from despawning. Mobs that burn in daylight get a leather helmet, since the arena's time is frozen at
+noon. Natural spawning stays off; only the academy puts mobs in the world.
+
+- **The mobs.** A match takes the next mob from the plan's `"mobs"` list, in turn. Without one, it uses
+  `HeadlessArena.DEFAULT_MOBS`: zombie, husk, skeleton, stray, spider, creeper, witch, vindicator, pillager, wither
+  skeleton, piglin brute, wolf, iron golem, polar bear, zombified piglin and piglin. Neutral mobs turn on the bot
+  once it hits them, as in a game. The enderman is left out: hit, it teleports up to 32 blocks, past the wall, and
+  the match runs to its timeout.
+- **The result.** The bot wins when its mob is gone (the arena asks the server every 250 ms), and the mob wins when
+  the bot dies. Otherwise the match is a timeout. A mob left at the end is killed, and the results line names the mob
+  (`"mob": "zombie"`).
+- **What learns.** The bot's fight is counted under the `mob` kind of foe (`sword/mob@1`), apart from player fights,
+  so the autotune keeps separate values for mobs. A `tune` stage may use `pve`: the fights are solo pairs, not
+  head-to-head. With `"dataset": true` the fights are recorded for the model like any other.
+- **Difficulty.** Never `peaceful` for a `pve` stage: the server removes hostile mobs there.
+
+```json
+{"runId": "mobs-1", "mobs": ["zombie", "skeleton", "spider", "wolf", "iron_golem"],
+ "stages": [{"mode": "tune", "formats": ["pve"], "kits": "sword", "matches": 200, "dataset": true, "shared": true}]}
+```
 
 ## Kits
 
