@@ -652,13 +652,25 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
     /** Reads back what an earlier session learned. Nothing read is in force while {@code pvpAutotune} is off. */
     private void recall() {
         try {
-            if (!Files.isRegularFile(tunerFile)) return;
-            List<String> lines = Files.readAllLines(tunerFile, StandardCharsets.UTF_8);
+            List<String> lines = startingLines(tunerFile);
+            if (lines.isEmpty()) return;
             tuner.load(lines);
             fights.load(lines);
             spsa().load(lines); // Ostinato
         } catch (IOException | RuntimeException e) {
             // an unreadable file is a first session
+        }
+    }
+
+    /** Ostinato: the autotune a release carries (tools/academy/bundle.py), the start of a player who has learned nothing yet. */
+    static final String BUNDLED_AUTOTUNE = "/baritone/pvp/autotune.txt";
+
+    /** What a session starts from: the player's own file when there is one, else the bundled autotune, else nothing. */
+    static List<String> startingLines(Path file) throws IOException {
+        if (Files.isRegularFile(file)) return Files.readAllLines(file, StandardCharsets.UTF_8);
+        try (java.io.InputStream in = PvpProcess.class.getResourceAsStream(BUNDLED_AUTOTUNE)) {
+            if (in == null) return List.of();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
         }
     }
 
@@ -1078,18 +1090,19 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
 
     /**
      * The model in force: the host's (an arena evaluating one, {@link baritone.api.combat.ICombatWorld#combatModel}), else
-     * the {@code pvpModel} setting's file (loaded once per file name), else none.
+     * the {@code pvpModel} setting's file (loaded once per file name; none named is the bundled model), else none.
      */
     private ICombatModel model() {
         var world = ctx.combatWorld();
         if (world != null && world.combatModel() instanceof ICombatModel hosted) return hosted;
         if (!Baritone.settings().pvpModel.value) return null;
         String file = Baritone.settings().pvpModelFile.value;
-        if (file == null || file.isBlank()) return null;
+        boolean bundled = file == null || file.isBlank(); // Ostinato: no file named is the model the release carries
+        if (bundled) file = "<bundled>";
         if (!file.equals(loadedModelFile)) {
             loadedModelFile = file;
             try {
-                loadedModel = CombatGateModel.load(java.nio.file.Path.of(file));
+                loadedModel = bundled ? CombatGateModel.bundled() : CombatGateModel.load(java.nio.file.Path.of(file));
             } catch (Exception e) {
                 loadedModel = null;
                 recorder.note("model " + file + " not loaded: " + e.getMessage());

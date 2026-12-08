@@ -1,0 +1,35 @@
+{
+ "source": "academy run train-1v1-9 (build 4898683): learner after part p12, model from round 4's train cell (train-1v1-9-p10/c016)",
+ "model": "gate.bin",
+ "modelSha256": "0f9166cab7acc52259d713cba5d3dde09cf1d477ce432b4bd8624e8efd70a15a",
+ "clientContexts": {
+  "axe/player": {
+   "from": "axe#axe.diamond_iron/player",
+   "pairs": 1244
+  },
+  "sword+axe+mace+shield/player": {
+   "from": "sword+axe+mace+shield#ranked_mace/player",
+   "pairs": 419
+  },
+  "sword+axe+mace+shield/player@6": {
+   "from": "sword+axe+mace+shield#ranked_mace/player@6",
+   "pairs": 0
+  },
+  "sword+axe+shield/player": {
+   "from": "sword+axe+shield#uhc_iron/player",
+   "pairs": 1261
+  },
+  "sword+axe+shield/player@6": {
+   "from": "sword+axe+shield/player@6",
+   "pairs": 29
+  },
+  "sword/player": {
+   "from": "sword#sword.diamond_iron/player",
+   "pairs": 1519
+  },
+  "sword/player@6": {
+   "from": "sword/player@6",
+   "pairs": 0
+  }
+ }
+}

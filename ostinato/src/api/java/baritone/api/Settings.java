@@ -2637,7 +2637,8 @@ public final class Settings {
      * time. In turns with the value it trusts it fights under a neighbouring one, and keeps the neighbour only when
      * the fights show it deals more damage without taking more, or takes less without dealing less. Off, every value
      * stays at its baseline. What it has learned is kept for each kit in {@code baritone/autotune.txt} and read back
-     * the next time; {@code #pvp tune} shows it and {@code #pvp tune reset} forgets it.
+     * the next time; {@code #pvp tune} shows it and {@code #pvp tune reset} forgets it. With no file yet, it starts
+     * from what the combat academy's fleet learned, carried in the release (used by {@code pvpAutotuneMode spsa}).
      */
     public final Setting<Boolean> pvpAutotune = new Setting<>(false);
 
@@ -2670,7 +2671,10 @@ public final class Settings {
      */
     public final Setting<Boolean> pvpModel = new Setting<>(false);
 
-    /** Ostinato: the model file {@link #pvpModel} loads (written by tools/train/train_gate.py). */
+    /**
+     * Ostinato: the model file {@link #pvpModel} loads (written by tools/train/train_gate.py). Empty: the model the release
+     * carries, trained by the combat academy.
+     */
     public final Setting<String> pvpModelFile = new Setting<>("");
 
     // Ostinato: spectator learning

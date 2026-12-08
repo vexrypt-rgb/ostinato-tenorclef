@@ -331,6 +331,29 @@ The launcher holds no password: the value is read when it runs, and the fleet re
 on no command line either. Names, hosts and ports are checked as for the City shortcut, so no shell character reaches a
 script.
 
+## Shipping the model and autotune in a release
+
+Each release carries the latest trained model and the fleet's autotune in the jar (`src/main/resources/baritone/pvp/`):
+
+- **Model.** With `pvpModel` on and `pvpModelFile` empty, the client loads the bundled model. A model trained on other
+  features than the build reads is refused (the build's test `PvpBundleTest` fails), so a stale bundle cannot ship.
+- **Autotune.** A player with no `baritone/autotune.txt` yet starts from the bundled one. The fleet learns in the spsa
+  mode, so the bundled values are in force with `pvpAutotune` on and `pvpAutotuneMode spsa`. A player's own file
+  always wins; `#pvp tune reset` goes back to the code's baselines, and deleting the file goes back to the bundle.
+- **Defaults are unchanged**: `pvpModel` and `pvpAutotune` stay off.
+
+Before tagging a release, bundle the last finished run:
+
+```
+python3 tools/academy/bundle.py --tune <run>/<last part>/tune/autotune.txt \
+    --model <run>/<part>/cells/<last train cell>/gate.bin --source "academy run <runId> (build <commit>)"
+./gradlew test --offline -q --tests 'baritone.process.PvpBundleTest'
+```
+
+The fleet learns under kit labels when a plan sets `kitContexts`, and a client has none, so `bundle.py` writes each
+plain context a client looks up (`sword/player`, `sword+axe+shield/player@1`, ...) from the most trained matching
+context, labelled or not, with the same lag band. `bundle.json` says where every value and the model came from.
+
 ## Output
 
 Each run writes these files under `dir/<runId>/`:
