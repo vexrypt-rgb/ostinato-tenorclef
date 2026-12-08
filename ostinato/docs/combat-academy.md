@@ -126,6 +126,16 @@ learns on Easy is not mixed with what it learns on Hard. Other kits keep their u
 The difficulty is server-wide, so one run uses one. For a master plan run by `tools/academy/keepalive.py`, a stage
 may carry its own `"difficulty"`: each part takes the leading stages that share one, and starts with it.
 
+### Ping
+
+Start the fleet with `-Dostinato.headless.pingMs=80` to give every bot an 80 ms round trip, or with a range such as
+`-Dostinato.headless.pingMs=0-120` to spread the bots over it (each bot keeps the same ping, picked from its name). The
+delay is added to each bot's own connection, half each way, below compression and encryption: the server's keep-alive
+and the tab list read it as the bot's ping, and the bot sees the server that much later, as on a far server. The
+combat code already works in lag bands (whole ticks of round trip, read from the fight itself) and the learner keeps
+what it learns in each band apart, so a fleet with a spread of pings tunes every band the range covers. Without the
+property the bots have no added ping, as before.
+
 ### Several cells at once
 
 With `"concurrent": N` (default 8 from `/academy/start`; 1 runs one cell at a time on the whole fleet), up to N cells
