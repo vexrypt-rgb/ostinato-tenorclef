@@ -220,6 +220,13 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 | `python` | `python3` | |
 | `trainScript` | `tools/train/train_gate.py` | |
 
+### Fast lane: the server in-process
+
+`--server inprocess` on the fleet runs vanilla 26.3's own server in the fleet JVM instead of connecting to Paper. The
+bots join in memory and tick once per server tick, as fast as the CPU allows. Plans, endpoints and the Command Center
+work the same; the `rcon` key is not used, and ping is in whole ticks. Results from it only count once confirmed on
+Paper. See [fast-lane.md](fast-lane.md).
+
 `POST /academy/stop` with `{"abort": true}` ends the running matches at once; without it, they finish first. The
 academy and `/arena` share the pads, so each one refuses to start while the other is running.
 

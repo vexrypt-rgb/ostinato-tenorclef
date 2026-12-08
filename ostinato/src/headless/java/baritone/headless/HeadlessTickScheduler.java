@@ -174,6 +174,22 @@ public final class HeadlessTickScheduler {
         }
     }
 
+    /**
+     * Ostinato: one tick of every connected bot, now, for a caller that owns the clock (the in-process server's lockstep
+     * round, {@link baritone.headless.inprocess.ArenaLockstep}). Bookkeeping as the wall loop keeps it; never call it while
+     * {@link #start()}'s loop runs.
+     */
+    public void tickOnce() {
+        if (running.get()) throw new IllegalStateException("the wall-clock loop is running");
+        tickRate.tick(System.currentTimeMillis());
+        long start = System.nanoTime();
+        runSingleTick();
+        long duration = System.nanoTime() - start;
+        lastTickDurationNanos.set(duration);
+        totalTickDurationNanos.addAndGet(duration);
+        tickCount.incrementAndGet();
+    }
+
     private void runSingleTick() {
         List<HeadlessBot> snapshot = new ArrayList<>(bots.size());
         for (HeadlessBot bot : bots) {

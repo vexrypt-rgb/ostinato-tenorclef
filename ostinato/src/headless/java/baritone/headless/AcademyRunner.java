@@ -12,34 +12,34 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
-/** One academy per fleet at a time: steps it every {@link ArenaRunner#STEP_MS} ms, closes its admin when it is done. */
+/**
+ * One academy per fleet at a time: steps it every {@link ArenaRunner#STEP_MS} ms on the fleet's {@link ArenaHost} clock,
+ * closes its admin when it is done.
+ */
 final class AcademyRunner {
 
     private final CombatAcademy academy;
     private final ArenaAdmin admin;
-    private final ScheduledExecutorService exec;
+    private final ArenaHost host;
+    private final Runnable cancel;
+    private volatile boolean stopped;
 
-    private AcademyRunner(CombatAcademy academy, ArenaAdmin admin) {
+    private AcademyRunner(CombatAcademy academy, ArenaAdmin admin, ArenaHost host) {
         this.academy = academy;
         this.admin = admin;
-        this.exec = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "headless-academy");
-            t.setDaemon(true);
-            return t;
-        });
-        exec.scheduleAtFixedRate(this::tick, 0, ArenaRunner.STEP_MS, TimeUnit.MILLISECONDS);
+        this.host = host;
+        this.cancel = host.every(ArenaRunner.STEP_MS, "headless-academy", this::tick);
     }
 
-    private void tick() {
+    private void tick(long nowMs) {
+        if (stopped) return;
         try {
-            academy.step(System.currentTimeMillis());
+            academy.step(nowMs);
             if (academy.done()) {
                 admin.close();
-                exec.shutdown();
+                stopped = true;
+                cancel.run();
             }
         } catch (RuntimeException e) {
             System.err.println("[CombatAcademy] step failed: " + e);
@@ -48,11 +48,11 @@ final class AcademyRunner {
     }
 
     boolean alive() {
-        return !exec.isShutdown();
+        return !stopped;
     }
 
     void stop(boolean abort) {
-        academy.stop(abort, System.currentTimeMillis());
+        academy.stop(abort, host.nowMs());
     }
 
     JsonObject statusJson() {
@@ -102,7 +102,8 @@ final class AcademyRunner {
                 root == null ? null : Path.of(root), CombatAcademy.num(req, "concurrent", defaultConcurrent()));
         JsonObject rcon = req.has("rcon") ? req.getAsJsonObject("rcon") : new JsonObject();
         // the fleet's own RCON defaults (-Dostinato.rcon.host/port/password at launch), so the Command Center's Start needs no secret
-        ArenaAdmin admin = RconAdmin.fromRequest(rcon);
+        ArenaHost host = fleet.arenaHost();
+        ArenaAdmin admin = host.admin(() -> RconAdmin.fromRequest(rcon));
         List<String> rules = new ArrayList<>(List.of("gamerule keep_inventory true", "kill @e[type=item]"));
         if (req.has("worldRules")) {
             rules.clear();
@@ -140,7 +141,7 @@ final class AcademyRunner {
                     } catch (java.io.IOException e) {
                         throw new IllegalArgumentException(e.getMessage());
                     }
-                }, System.currentTimeMillis());
+                }, host.nowMs());
         academy.setKitContexts(req.has("kitContexts") && req.get("kitContexts").getAsBoolean());
         if (req.has("difficultyContexts") && req.get("difficultyContexts").getAsBoolean()) academy.setDifficultyTag(difficulty);
         if (req.has("sideTraits") && req.get("sideTraits").isJsonArray()) {
@@ -153,7 +154,7 @@ final class AcademyRunner {
             academy.setSideTraits(traits);
         }
         if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
-        return new AcademyRunner(academy, admin);
+        return new AcademyRunner(academy, admin, host);
     }
 
     /**

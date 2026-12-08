@@ -1,0 +1,38 @@
+{
+ "java": "/usr/lib/jvm/java-25-openjdk-amd64/bin/java",
+ "server": "inprocess",
+ "arena": {
+  "dir": "/path/to/scratch/arena-server",
+  "rules": [
+   "gamerule spawn_mobs false",
+   "gamerule spawn_monsters false",
+   "gamerule advance_time false",
+   "gamerule advance_weather false",
+   "time set noon",
+   "weather clear"
+  ],
+  "properties": {}
+ },
+ "fleet": {
+  "controlPort": 18085,
+  "bots": 64,
+  "xmx": "5g",
+  "tickThreads": 4,
+  "prefix": "G",
+  "classpathFile": "/path/to/headless.cp",
+  "cwd": "/path/to/scratch",
+  "configRoot": "/path/to/scratch/config",
+  "log": "/path/to/scratch/fleet.log",
+  "seconds": 172800,
+  "props": {
+   "ostinato.pvp.logdir": "/path/to/scratch/fights",
+   "ostinato.spsa.batch": 40
+  }
+ },
+ "run": {
+  "runId": "fast-1v1-1",
+  "dir": "/path/to/scratch/runs",
+  "masterPlan": "/path/to/plan.json",
+  "seedTune": "/path/to/previous/tune/autotune.txt"
+ }
+}

@@ -3,7 +3,9 @@
 
 Each call, in order:
   1. Java: the configured JDK must exist (on Debian/Ubuntu it is installed with apt when missing).
-  2. Paper: started if no server answers RCON; the world rules are set every time (idempotent).
+  2. Paper: started if no server answers RCON; the world rules are set every time (idempotent). Skipped when the
+     config says "server": "inprocess": the fleet then runs the vanilla 26.3 server in its own JVM, in lockstep,
+     with the "arena" section's dir, rules and server.properties (see docs/fast-lane-design.md).
   3. Fleet: started if its control port does not answer (java -cp <classpath file>, no Gradle daemon).
   4. Academy: if no run is going and the master plan has unfinished cells, a new part is posted.
 
@@ -152,6 +154,40 @@ def ensure_paper(cfg, start=True):
     return True
 
 
+def inprocess(cfg):
+    """True when the fleet runs the vanilla server in its own JVM ("server": "inprocess"): no Paper, no RCON."""
+    mode = cfg.get("server", "paper")
+    if mode not in ("paper", "inprocess"):
+        raise ValueError("server is paper or inprocess, not %r" % mode)
+    return mode == "inprocess"
+
+
+def fleet_command(cfg, cp, port):
+    """The fleet's java command and the environment it needs on top of ours. In-process runs get no RCON password:
+    the arena admin runs inside the fleet, so none exists."""
+    f = cfg["fleet"]
+    props = ["-D%s=%s" % (k, v) for k, v in f.get("props", {}).items()]
+    args = ["--bots", str(f["bots"]), "--prefix", f.get("prefix", "G"), "--control-port", str(port), "--no-stdin",
+            "--seconds", str(f.get("seconds", 86400)), "--tick-threads", str(f.get("tickThreads", 4)),
+            "--stagger-ms", str(f.get("staggerMs", 200)), "--config-root", f["configRoot"]]
+    env = {}
+    if inprocess(cfg):
+        a = cfg.get("arena", {})
+        args += ["--server", "inprocess", "--arena-dir", a.get("dir", "arena-server")]
+        for rule in a.get("rules", []):
+            args += ["--arena-rule", rule]
+        for k, v in a.get("properties", {}).items():
+            args += ["--arena-prop", "%s=%s" % (k, v)]
+    else:
+        args += ["--host", "127.0.0.1", "--port", str(cfg["paper"]["serverPort"])]
+        env["OSTINATO_RCON_PASSWORD"] = password()
+    jvm = [cfg["java"], "-Xms1g", "-Xmx%s" % f["xmx"], "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=20",
+           "-XX:+UseStringDeduplication", "-XX:MaxDirectMemorySize=512m", "-Dio.netty.allocator.numHeapArenas=2",
+           "-Dio.netty.allocator.numDirectArenas=2", "-Dio.netty.allocator.maxOrder=9", "-Djava.awt.headless=true",
+           "-Dostinato.runMode=headless", "-Dostinato.headless.chunkRadius=6", "--enable-native-access=ALL-UNNAMED"]
+    return jvm + props + ["-cp", cp, "baritone.headless.HeadlessMultiLauncher"] + args, env
+
+
 def ensure_fleet(cfg, start=True):
     f = cfg["fleet"]
     port = f["controlPort"]
@@ -168,21 +204,12 @@ def ensure_fleet(cfg, start=True):
         log("fleet: no classpath file %s; build it first (see the run README)" % cp_file)
         return False
     cp = open(cp_file).read().strip()
-    env = dict(os.environ)
-    env["OSTINATO_RCON_PASSWORD"] = password()
-    props = ["-D%s=%s" % (k, v) for k, v in f.get("props", {}).items()]
-    args = ["--bots", str(f["bots"]), "--prefix", f.get("prefix", "G"), "--host", "127.0.0.1", "--port",
-            str(cfg["paper"]["serverPort"]), "--control-port", str(port), "--no-stdin", "--seconds",
-            str(f.get("seconds", 86400)), "--tick-threads", str(f.get("tickThreads", 4)), "--stagger-ms",
-            str(f.get("staggerMs", 200)), "--config-root", f["configRoot"]]
-    jvm = [cfg["java"], "-Xms1g", "-Xmx%s" % f["xmx"], "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=20",
-           "-XX:+UseStringDeduplication", "-XX:MaxDirectMemorySize=512m", "-Dio.netty.allocator.numHeapArenas=2",
-           "-Dio.netty.allocator.numDirectArenas=2", "-Dio.netty.allocator.maxOrder=9", "-Djava.awt.headless=true",
-           "-Dostinato.runMode=headless", "-Dostinato.headless.chunkRadius=6", "--enable-native-access=ALL-UNNAMED"]
+    cmd, extra_env = fleet_command(cfg, cp, port)
     log("fleet: starting %d bots on control port %d" % (f["bots"], port))
     logf = open(f["log"], "ab")
-    subprocess.Popen(jvm + props + ["-cp", cp, "baritone.headless.HeadlessMultiLauncher"] + args,
-                     cwd=f["cwd"], stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, env=env,
+    env = dict(os.environ)
+    env.update(extra_env)
+    subprocess.Popen(cmd, cwd=f["cwd"], stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, env=env,
                      start_new_session=True)
     return wait(lambda: fleet_up(port), 300, "fleet control port")
 
@@ -340,7 +367,9 @@ def main():
     start = "--no-start" not in sys.argv and "--status" not in sys.argv
     if not ensure_java(cfg):
         sys.exit(1)
-    if not ensure_paper(cfg, start):
+    if inprocess(cfg):
+        log("paper: not used (server: inprocess; the fleet runs the vanilla server itself)")
+    elif not ensure_paper(cfg, start):
         sys.exit(1)
     if not ensure_fleet(cfg, start):
         sys.exit(1)

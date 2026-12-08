@@ -41,3 +41,8 @@ The `Font` object created before resource reload can still be there. Glyph textu
 `ViewCapability.canRenderSwap` is true only for `hidden`. `ViewCapability.canStreamView` is true only for `headless`. Nothing here opens a socket or draws a stream. A later full stream would send position, view angle, dimension, nearby chunks, entities, health, hunger, and inventory.
 
 The gate checklist is `docs/headless-mode-gate.md`. The conservative readings are in `HEADLESS_MODE_NOTES.md`. Live memory, tick health, path quality, and a real server join were not run. The design-doc estimate of about 0.8–1.1 GB private is not a result.
+
+## In-process server
+
+A headless fleet can also run vanilla's own server in its JVM (`HeadlessMultiLauncher --server inprocess`), with the
+bots on in-memory connections in lockstep with it. See [fast-lane.md](fast-lane.md).

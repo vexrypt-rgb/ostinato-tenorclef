@@ -85,6 +85,10 @@ final class BenchmarkRunner {
      * "rcon": {...} (default: the fleet's -Dostinato.rcon.*)}. A limit of null is not judged.
      */
     static BenchmarkRunner start(JsonObject req, HeadlessFleetController fleet) {
+        if (!fleet.arenaHost().realTime()) {
+            throw new IllegalArgumentException("the machine benchmark measures a real-time server's tick budget; "
+                    + "this fleet runs the arena in lockstep (--server inprocess), which has none");
+        }
         int from = CombatAcademy.num(req, "from", 10), to = Math.min(100, CombatAcademy.num(req, "to", 100));
         JsonObject l = req.has("limits") ? req.getAsJsonObject("limits") : new JsonObject();
         MachineBenchmark.Limits d = MachineBenchmark.Limits.DEFAULT;

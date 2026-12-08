@@ -12,9 +12,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /** One arena per fleet at a time: steps it every {@link #STEP_MS} ms, closes its admin when it has stopped and emptied. */
 final class ArenaRunner {
@@ -23,25 +20,24 @@ final class ArenaRunner {
 
     private final HeadlessArena arena;
     private final ArenaAdmin admin;
-    private final ScheduledExecutorService exec;
+    private final ArenaHost host;
+    private final Runnable cancel;
+    private volatile boolean stopped;
     private final baritone.process.FleetSpsa tuning;
-    private long lastSave = System.currentTimeMillis();
+    private long lastSave;
 
-    private ArenaRunner(HeadlessArena arena, ArenaAdmin admin, baritone.process.FleetSpsa tuning) {
+    private ArenaRunner(HeadlessArena arena, ArenaAdmin admin, baritone.process.FleetSpsa tuning, ArenaHost host) {
         this.arena = arena;
         this.admin = admin;
         this.tuning = tuning;
-        this.exec = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "headless-arena");
-            t.setDaemon(true);
-            return t;
-        });
-        exec.scheduleAtFixedRate(this::tick, 0, STEP_MS, TimeUnit.MILLISECONDS);
+        this.host = host;
+        this.lastSave = host.nowMs();
+        this.cancel = host.every(STEP_MS, "headless-arena", this::tick);
     }
 
-    private void tick() {
+    private void tick(long now) {
+        if (stopped) return;
         try {
-            long now = System.currentTimeMillis();
             arena.step(now);
             if (tuning != null && now - lastSave > 60_000) {
                 lastSave = now;
@@ -52,7 +48,8 @@ final class ArenaRunner {
                 List<String> release = arena.releaseCommands();
                 if (!release.isEmpty()) admin.run(release);
                 admin.close();
-                exec.shutdown();
+                stopped = true;
+                cancel.run();
             }
         } catch (RuntimeException e) {
             System.err.println("[HeadlessArena] step failed: " + e);
@@ -65,11 +62,11 @@ final class ArenaRunner {
     }
 
     boolean alive() {
-        return !exec.isShutdown();
+        return !stopped;
     }
 
     void stop(boolean abort) {
-        arena.stop(abort, System.currentTimeMillis());
+        arena.stop(abort, host.nowMs());
     }
 
     JsonObject statusJson() {
@@ -113,7 +110,8 @@ final class ArenaRunner {
                 num(req, "settleMs", 1500), num(req, "timeoutMs", 120_000), kit, results, num(req, "maxMatches", 0),
                 num(req, "wallRadius", 16), sideKits);
         JsonObject rcon = req.has("rcon") ? req.getAsJsonObject("rcon") : new JsonObject();
-        ArenaAdmin admin = new RconAdmin(str(rcon, "host", "127.0.0.1"), num(rcon, "port", 25575), str(rcon, "password", ""));
+        ArenaHost host = fleet.arenaHost();
+        ArenaAdmin admin = host.admin(() -> new RconAdmin(str(rcon, "host", "127.0.0.1"), num(rcon, "port", 25575), str(rcon, "password", "")));
         Set<String> only = new HashSet<>();
         if (req.has("bots")) for (JsonElement e : req.getAsJsonArray("bots")) only.add(e.getAsString());
         HeadlessArena arena = new HeadlessArena(config, admin, () -> {
@@ -169,9 +167,9 @@ final class ArenaRunner {
                 if (only.isEmpty() || only.contains(b.id()) || only.contains(b.bot().username())) b.bot().setFleetTuning(fs);
             }
             arena.setTuning(fs);
-            return new ArenaRunner(arena, admin, fs);
+            return new ArenaRunner(arena, admin, fs, host);
         }
-        return new ArenaRunner(arena, admin, null);
+        return new ArenaRunner(arena, admin, null, host);
     }
 
     private static String str(JsonObject o, String k, String d) {

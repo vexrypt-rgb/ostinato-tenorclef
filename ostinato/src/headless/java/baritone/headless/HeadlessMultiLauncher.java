@@ -37,6 +37,15 @@ public final class HeadlessMultiLauncher {
     private HeadlessMultiLauncher() {
     }
 
+    /** The in-process arena's world when no {@code --arena-rule} is given: the training Paper server's rules. */
+    static final List<String> DEFAULT_ARENA_RULES = List.of(
+            "gamerule spawn_mobs false",
+            "gamerule spawn_monsters false",
+            "gamerule advance_time false",
+            "gamerule advance_weather false",
+            "time set noon",
+            "weather clear");
+
     public static void main(String[] args) throws Exception {
         int requestedBots = 1;
         boolean botsExplicit = false;
@@ -53,6 +62,11 @@ public final class HeadlessMultiLauncher {
         boolean withTenorClef = false;
         String swarmLeader = null;
         boolean swarmAuto = false;
+        // Ostinato: --server inprocess runs vanilla 26.3's own server in this JVM (baritone.headless.inprocess)
+        String serverMode = "remote";
+        Path arenaDir = Path.of("arena-server");
+        List<String> arenaRules = new ArrayList<>();
+        java.util.Map<String, String> arenaProps = new java.util.LinkedHashMap<>();
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -74,12 +88,31 @@ public final class HeadlessMultiLauncher {
                 case "--with-tenorclef" -> withTenorClef = true;
                 case "--swarm-leader" -> swarmLeader = requireValue(args, ++i, "--swarm-leader");
                 case "--swarm-auto" -> swarmAuto = true;
+                case "--server" -> serverMode = requireValue(args, ++i, "--server").toLowerCase(Locale.ROOT);
+                case "--arena-dir" -> arenaDir = Path.of(requireValue(args, ++i, "--arena-dir"));
+                case "--arena-rule" -> arenaRules.add(requireValue(args, ++i, "--arena-rule"));
+                case "--arena-prop" -> {
+                    String kv = requireValue(args, ++i, "--arena-prop");
+                    int eq = kv.indexOf('=');
+                    if (eq <= 0) throw new IllegalArgumentException("--arena-prop wants key=value, not " + kv);
+                    arenaProps.put(kv.substring(0, eq).trim(), kv.substring(eq + 1).trim());
+                }
                 case "--help", "-h" -> {
                     printUsage();
                     return;
                 }
                 default -> throw new IllegalArgumentException("Unknown argument: " + arg);
             }
+        }
+
+        if (!serverMode.equals("remote") && !serverMode.equals("inprocess")) {
+            throw new IllegalArgumentException("--server is remote or inprocess, not " + serverMode);
+        }
+        boolean inProcess = serverMode.equals("inprocess");
+        if (inProcess && enableStdin) {
+            // the in-process server reads its own console from stdin; the fleet's stdin loop would race it for lines
+            System.out.println("[multi] --server inprocess: fleet stdin loop off (stdin is the server's console)");
+            enableStdin = false;
         }
 
         List<HeadlessAccount> accounts = resolveAccounts(accountsFile, requestedBots, botsExplicit, prefix);
@@ -99,8 +132,29 @@ public final class HeadlessMultiLauncher {
         HeadlessTickScheduler scheduler = new HeadlessTickScheduler(tickThreads);
         IHeadlessAgentFactory agentFactory = withTenorClef ? loadAgentFactory() : null;
 
-        HeadlessFleetController fleet = new HeadlessFleetController(
-                scheduler, registries, eventLoop, agentFactory, host, port, configRoot);
+        baritone.headless.inprocess.ArenaServer arena = null;
+        HeadlessFleetController fleet;
+        if (inProcess) {
+            long bootStart = System.nanoTime();
+            arena = baritone.headless.inprocess.ArenaServer.boot(arenaDir, arenaProps, scheduler);
+            arena.started().get(10, java.util.concurrent.TimeUnit.MINUTES);
+            baritone.headless.inprocess.InProcessHost arenaHost = new baritone.headless.inprocess.InProcessHost(arena);
+            List<String> boot = new ArrayList<>();
+            boot.add("save-off"); // a training arena keeps nothing between runs; a save mid-fight is a stall
+            boot.addAll(arenaRules.isEmpty() ? DEFAULT_ARENA_RULES : arenaRules);
+            List<String> replies = arenaHost.admin(() -> null).run(boot);
+            for (int r = 0; r < boot.size(); r++) {
+                System.out.printf(Locale.ROOT, "[multi] arena: %s -> %s%n", boot.get(r), replies.get(r).replace("\n", " "));
+            }
+            fleet = new HeadlessFleetController(scheduler, agentFactory, host, port, configRoot,
+                    baritone.headless.inprocess.ArenaSpawner.of(arena, registries, System.getProperty(HeadlessLatency.PROPERTY, "")));
+            fleet.useArenaHost(arenaHost);
+            System.out.printf(Locale.ROOT, "[multi] in-process arena server up in %d ms (dir=%s)%n",
+                    (System.nanoTime() - bootStart) / 1_000_000L, arenaDir.toAbsolutePath());
+        } else {
+            fleet = new HeadlessFleetController(
+                    scheduler, registries, eventLoop, agentFactory, host, port, configRoot);
+        }
         fleet.setScalePrefix(prefix);
 
         HeadlessControlServer controlServer = null;
@@ -122,7 +176,8 @@ public final class HeadlessMultiLauncher {
         // handles each packet the frame it arrives. Started after the staggered logins (50 x 200 ms), every bot's login,
         // chunk and keep-alive packets queued for up to 10 s and were drained in its first ticks: 200-250 ms ticks that
         // the scheduler's barrier passed on to every bot, then a catch-up burst (Grim Timer at join, Phase 5 scale-grim7).
-        scheduler.start();
+        // In process the server's lockstep rounds tick the bots (ArenaLockstep), never the wall-clock loop.
+        if (!inProcess) scheduler.start();
 
         for (int i = 0; i < botCount; i++) {
             HeadlessAccount account = accounts.get(i);
@@ -151,6 +206,7 @@ public final class HeadlessMultiLauncher {
                     : Long.MAX_VALUE;
             boolean waitForIdleControl = controlServer != null && botCount == 0;
             while (!fleet.isShutdownRequested()
+                    && (arena == null || arena.isRunning())
                     && (seconds <= 0 || System.nanoTime() < deadline)
                     && (waitForIdleControl || scheduler.activeBots() > 0 || fleet.botCount() > 0)) {
                 Thread.sleep(100L);
@@ -164,6 +220,15 @@ public final class HeadlessMultiLauncher {
                     controlServer.close();
                 } catch (IOException ignored) {
                 }
+            }
+            if (arena != null) {
+                // the server first: its rounds tick the bots, so the scheduler must outlive it
+                baritone.headless.inprocess.ArenaLockstep ls = arena.lockstep();
+                double wall = ls.wallNanos() / 1e9, round = ls.roundNanosTotal() / 1e9, bots = ls.botNanosTotal() / 1e9;
+                System.out.printf(Locale.ROOT, "[multi] arena: rounds=%d barriers=%d stalls=%d gameMs=%d wallS=%.1f botsS=%.1f settleS=%.1f serverS=%.1f%n",
+                        ls.rounds(), ls.barriers(), ls.stalls(), ls.rounds() * baritone.headless.inprocess.ArenaLockstep.TICK_MS,
+                        wall, bots, round - bots, wall - round);
+                arena.halt(true);
             }
             scheduler.stop();
             fleet.stopAllBots();
@@ -251,6 +316,11 @@ public final class HeadlessMultiLauncher {
         System.out.println("  --accounts-file <path>  Load offline/online accounts from JSON or CSV/colon text");
         System.out.println("  --control-port <port>   Start 127.0.0.1 HTTP JSON & /ws control endpoint (0 = ephemeral)");
         System.out.println("  --no-stdin              Disable interactive stdin command loop");
+        System.out.println("  --server <remote|inprocess>  inprocess: run vanilla's own server in this JVM, bots on in-memory");
+        System.out.println("                          lockstep links, ticking as fast as the CPU allows (--host/--port ignored)");
+        System.out.println("  --arena-dir <dir>       inprocess: the server's directory (default arena-server)");
+        System.out.println("  --arena-rule <command>  inprocess: a command run at boot (repeatable; default: no mobs, noon, clear)");
+        System.out.println("  --arena-prop <k=v>      inprocess: a server.properties override (repeatable)");
         System.out.println("  --seconds <N>           Duration in seconds (<= 0 runs until shutdown/EOF; default 30)");
         System.out.println("  --stagger-ms <ms>       Delay between sequential bot logins (default 200)");
         System.out.println("  --tick-threads <N>      Worker threads in HeadlessTickScheduler (default 4)");

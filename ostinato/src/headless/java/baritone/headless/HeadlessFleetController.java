@@ -98,6 +98,8 @@ public final class HeadlessFleetController {
     private final AtomicLong centerSeq = new AtomicLong();
     private final long startedAtMs = System.currentTimeMillis();
     private volatile String cityTelemetryJson = "";
+    /** Ostinato: what arenas and academies of this fleet run on: a real server by default, or the in-process one. */
+    private volatile ArenaHost arenaHost = ArenaHost.WALL;
     private volatile int targetBotCount = 0;
     private volatile String scalePrefix = "CityBot";
     private final java.util.concurrent.atomic.AtomicInteger scaleNameCounter = new java.util.concurrent.atomic.AtomicInteger(1);
@@ -174,6 +176,16 @@ public final class HeadlessFleetController {
             bot.setInboundOnTick(HeadlessBot.inboundOnTickDefault());
             return new SpawnedBot(bot, transport);
         };
+    }
+
+    /** Ostinato: the clock, step loop and admin this fleet's arenas and academies use ({@link ArenaHost#WALL} by default). */
+    public ArenaHost arenaHost() {
+        return arenaHost;
+    }
+
+    /** Ostinato: set once by the launcher, before any arena starts, for {@code --server inprocess}. */
+    public void useArenaHost(ArenaHost host) {
+        this.arenaHost = Objects.requireNonNull(host, "host");
     }
 
     public ManagedBot spawnBot(HeadlessAccount account, String hostOverride, Integer portOverride, Path configDirOverride) {
