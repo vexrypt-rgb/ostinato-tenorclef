@@ -180,21 +180,19 @@ public class WorldSurvivalChain extends SingleTaskChain {
         // Swim
         boolean avoidedDrowning = false;
         if (mod.getModSettings().shouldAvoidDrowning()) {
-            // Ostinato: S312. A path underwater used to skip this jump until the player drowned.
-            boolean airCritical = mod.getPlayer().isSubmergedInWater()
-                    && mod.getPlayer().getAir() < mod.getPlayer().getMaxAir() * 2 / 3;
-            if (airCritical) {
+            boolean eyesUnder = mod.getPlayer().isSubmergedInWater();
+            int air = mod.getPlayer().getAir();
+            // Float to surface by holding JUMP without thrashing/cancelling GetOutOfWaterTask's own path.
+            // Only force-cancel an active path when air is critically low (<60) and we are NOT already escaping water.
+            boolean escapingWater = mainTask instanceof adris.altoclef.tasks.movement.GetOutOfWaterTask;
+            if (eyesUnder && air < 60 && !escapingWater) {
                 mod.getClientBaritone().getPathingBehavior().forceCancel();
                 mod.getClientBaritone().getCustomGoalProcess().onLostControl();
             }
-            if (!mod.getClientBaritone().getPathingBehavior().isPathing()) {
-                if (mod.getPlayer().isTouchingWater() && mod.getPlayer().getAir() < mod.getPlayer().getMaxAir()) {
-                    // Swim up!
-                    mod.getInputControls().hold(Input.JUMP);
-                    //mod.getClientBaritone().getInputOverrideHandler().setInputForceState(Input.JUMP, true);
-                    avoidedDrowning = true;
-                    wasAvoidingDrowning = true;
-                }
+            if (mod.getPlayer().isTouchingWater() && (eyesUnder || air < mod.getPlayer().getMaxAir())) {
+                mod.getInputControls().hold(Input.JUMP);
+                avoidedDrowning = true;
+                wasAvoidingDrowning = true;
             }
         }
         // Stop swimming up if we just swam.

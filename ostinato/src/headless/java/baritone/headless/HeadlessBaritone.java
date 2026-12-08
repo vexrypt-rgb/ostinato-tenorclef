@@ -84,6 +84,23 @@ public final class HeadlessBaritone implements IPathingHost {
     private volatile ISwarm swarm;
     private volatile java.util.function.Supplier<IPvpProcess> pvpProcess;
     private volatile IPredictivePhysics physics;
+    private volatile BuilderDriver builderDriver;
+    private volatile Supplier<HeadlessInventory> inventorySupplier;
+
+    interface BuilderDriver {
+        void startExactPlace(BlockPos pos, String blockId);
+        void startMineAt(BlockPos pos);
+        void cancelBuilderOps();
+        boolean isBuilderBusy();
+    }
+
+    void setBuilderDriver(BuilderDriver driver) {
+        this.builderDriver = driver;
+    }
+
+    void setInventorySupplier(Supplier<HeadlessInventory> supplier) {
+        this.inventorySupplier = supplier;
+    }
 
     private CalculationContext context;
 
@@ -203,13 +220,29 @@ public final class HeadlessBaritone implements IPathingHost {
                     }
                 }
             }
-            if (select) {
-                return false;
-            }
             for (int i = Inventory.SELECTION_SIZE; i < items.size() && i < Inventory.INVENTORY_SIZE; i++) {
                 ItemStack stack = items.get(i);
                 if (!stack.isEmpty() && stack.getItem() == item) {
-                    return true;
+                    if (!select) {
+                        return true;
+                    }
+                    // Same as the client's InventoryBehavior.throwaway: only swap from the main inventory
+                    // when allowInventory is on, and always into hotbar slot 7.
+                    if (!Baritone.settings().allowInventory.value) {
+                        return false;
+                    }
+                    HeadlessInventory hi = inventorySupplier != null ? inventorySupplier.get() : null;
+                    if (hi != null && !hi.isMenuOpen()) {
+                        int srcSlot = hi.findSlot(s -> !s.isEmpty() && s.getItem() == item, true);
+                        if (srcSlot >= 0) {
+                            int dest = 7;
+                            hi.click(srcSlot, dest, net.minecraft.world.inventory.ContainerInput.SWAP);
+                            inv.setSelectedSlot(dest);
+                            ctx.playerController().syncHeldItem();
+                            return true;
+                        }
+                    }
+                    return false;
                 }
             }
             return false;
@@ -513,12 +546,57 @@ public final class HeadlessBaritone implements IPathingHost {
     }
 
     private final class HeadlessExploreProcess implements IExploreProcess {
+        private static final double GOLDEN_ANGLE = 2.399963229728653;
         private boolean active;
+        private int step = -1;
+        private long lastExploreMs;
 
         @Override
         public void explore(int centerX, int centerZ) {
+            long now = System.currentTimeMillis();
+            if (active && (pathing.isPathing() || pathing.planning())) {
+                return;
+            }
+            if (now - lastExploreMs < 1500L) {
+                return;
+            }
+            lastExploreMs = now;
+            if (step < 0) {
+                // Seed each bot on a distinct outward spoke so multi-bot fleets spread naturally.
+                step = Math.abs(ctx.entity().getUUID().hashCode()) & 31;
+            }
+            int px = ctx.entity().getBlockX();
+            int pz = ctx.entity().getBlockZ();
+            int targetX = px;
+            int targetZ = pz;
+            boolean foundUnloaded = false;
+            // Prefer walking toward the nearest unloaded chunk frontier at radius 5..8 chunks.
+            for (int k = 0; k < 8; k++) {
+                double angle = (step + k) * GOLDEN_ANGLE;
+                int dist = 64 + ((step + k) % 3) * 24;
+                int cx = px + (int) Math.round(Math.cos(angle) * dist);
+                int cz = pz + (int) Math.round(Math.sin(angle) * dist);
+                if (!ctx.world().hasChunk(cx >> 4, cz >> 4)) {
+                    targetX = cx;
+                    targetZ = cz;
+                    step += k + 1;
+                    foundUnloaded = true;
+                    break;
+                }
+            }
+            if (!foundUnloaded) {
+                double angle = step * GOLDEN_ANGLE;
+                int dist = 56 + (step % 4) * 28;
+                targetX = centerX + (int) Math.round(Math.cos(angle) * dist);
+                targetZ = centerZ + (int) Math.round(Math.sin(angle) * dist);
+                if (Math.hypot(targetX - px, targetZ - pz) < 24.0) {
+                    targetX = px + (int) Math.round(Math.cos(angle) * dist);
+                    targetZ = pz + (int) Math.round(Math.sin(angle) * dist);
+                }
+                step++;
+            }
             active = true;
-            pathing.gotoGoal(new GoalXZ(centerX, centerZ));
+            pathing.gotoGoal(new GoalXZ(targetX, targetZ));
         }
 
         @Override
@@ -557,9 +635,127 @@ public final class HeadlessBaritone implements IPathingHost {
         }
     }
 
-    private static final class HeadlessBuilderProcess implements IBuilderProcess {
+    private final class HeadlessBuilderProcess implements IBuilderProcess {
+        private record Op(BlockPos pos, String blockId, boolean clear) {}
+
+        private final java.util.ArrayDeque<Op> queue = new java.util.ArrayDeque<>();
+        private Op currentOp;
+        private int currentAttempts;
+        private boolean active;
+
+        private List<BlockState> collectAvailableStates() {
+            List<BlockState> avail = new ArrayList<>();
+            Inventory inv = ctx.entity().getInventory();
+            synchronized (inv) {
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    ItemStack st = inv.getItem(i);
+                    if (!st.isEmpty() && st.getItem() instanceof BlockItem bi) {
+                        BlockState bs = bi.getBlock().defaultBlockState();
+                        if (!avail.contains(bs)) {
+                            avail.add(bs);
+                        }
+                    }
+                }
+            }
+            return avail;
+        }
+
+        private void pumpQueue() {
+            BuilderDriver drv = builderDriver;
+            if (drv == null) {
+                queue.clear();
+                currentOp = null;
+                active = false;
+                return;
+            }
+            if (drv.isBuilderBusy()) {
+                return;
+            }
+            // Check whether currentOp succeeded in world; retry once if not
+            if (currentOp != null) {
+                BlockState now = ctx.world().getBlockState(currentOp.pos());
+                boolean done = currentOp.clear()
+                        ? (now.isAir() || now.canBeReplaced())
+                        : (!now.isAir() && !now.canBeReplaced());
+                if (!done && currentAttempts < 2) {
+                    currentAttempts++;
+                    dispatchOp(drv, currentOp);
+                    return;
+                }
+                currentOp = null;
+                currentAttempts = 0;
+            }
+            while (!queue.isEmpty()) {
+                Op next = queue.poll();
+                if (!ctx.world().isLoaded(next.pos())) {
+                    continue;
+                }
+                BlockState cur = ctx.world().getBlockState(next.pos());
+                if (next.clear()) {
+                    if (cur.isAir() || cur.getDestroySpeed(ctx.world(), next.pos()) < 0) continue;
+                } else {
+                    if (!cur.isAir() && !cur.canBeReplaced()) continue;
+                }
+                currentOp = next;
+                currentAttempts = 1;
+                dispatchOp(drv, next);
+                return;
+            }
+            active = false;
+        }
+
+        private void dispatchOp(BuilderDriver drv, Op op) {
+            if (op.clear()) {
+                drv.startMineAt(op.pos());
+            } else {
+                drv.startExactPlace(op.pos(), op.blockId());
+            }
+        }
+
         @Override
-        public void build(String name, baritone.api.schematic.ISchematic schematic, Vec3i origin) {}
+        public void build(String name, baritone.api.schematic.ISchematic schematic, Vec3i origin) {
+            queue.clear();
+            currentOp = null;
+            currentAttempts = 0;
+            if (schematic == null || origin == null || builderDriver == null) {
+                active = false;
+                return;
+            }
+            List<BlockState> available = collectAvailableStates();
+            int wx = Math.min(schematic.widthX(), 16);
+            int hy = Math.min(schematic.heightY(), 16);
+            int lz = Math.min(schematic.lengthZ(), 16);
+            for (int dy = 0; dy < hy; dy++) {
+                for (int dx = 0; dx < wx; dx++) {
+                    for (int dz = 0; dz < lz; dz++) {
+                        if (!schematic.inSchematic(dx, dy, dz, null)) continue;
+                        BlockPos wp = new BlockPos(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                        if (!ctx.world().isLoaded(wp)) continue;
+                        BlockState cur = ctx.world().getBlockState(wp);
+                        BlockState desired = schematic.desiredState(dx, dy, dz, cur, available);
+                        if (desired == null || desired.getBlock() == cur.getBlock()) continue;
+                        if (desired.isAir()) {
+                            if (!cur.isAir() && cur.getDestroySpeed(ctx.world(), wp) >= 0) {
+                                queue.add(new Op(wp, "", true));
+                            }
+                        } else {
+                            if (!cur.isAir() && !cur.canBeReplaced() && cur.getDestroySpeed(ctx.world(), wp) >= 0) {
+                                queue.add(new Op(wp, "", true));
+                            }
+                            String blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                                    .getKey(desired.getBlock()).getPath();
+                            queue.add(new Op(wp, blockId, false));
+                        }
+                    }
+                }
+            }
+            if (!queue.isEmpty()) {
+                active = true;
+                pumpQueue();
+            } else {
+                active = false;
+            }
+        }
 
         @Override
         public boolean build(String name, File schematic, Vec3i origin) { return false; }
@@ -584,16 +780,48 @@ public final class HeadlessBaritone implements IPathingHost {
         public void popStack() {}
 
         @Override
-        public boolean isFromAltoclefFinished() { return true; }
+        public boolean isFromAltoclefFinished() { return !isActive(); }
 
         @Override
         public void resume() {}
 
         @Override
-        public void clearArea(BlockPos corner1, BlockPos corner2) {}
+        public void clearArea(BlockPos corner1, BlockPos corner2) {
+            queue.clear();
+            currentOp = null;
+            currentAttempts = 0;
+            if (corner1 == null || corner2 == null || builderDriver == null) {
+                active = false;
+                return;
+            }
+            int minX = Math.min(corner1.getX(), corner2.getX());
+            int minY = Math.min(corner1.getY(), corner2.getY());
+            int minZ = Math.min(corner1.getZ(), corner2.getZ());
+            int maxX = Math.min(minX + 12, Math.max(corner1.getX(), corner2.getX()));
+            int maxY = Math.min(minY + 8, Math.max(corner1.getY(), corner2.getY()));
+            int maxZ = Math.min(minZ + 12, Math.max(corner1.getZ(), corner2.getZ()));
+            for (int y = maxY; y >= minY; y--) {
+                for (int x = minX; x <= maxX; x++) {
+                    for (int z = minZ; z <= maxZ; z++) {
+                        BlockPos bp = new BlockPos(x, y, z);
+                        if (!ctx.world().isLoaded(bp)) continue;
+                        BlockState st = ctx.world().getBlockState(bp);
+                        if (!st.isAir() && !st.canBeReplaced() && st.getDestroySpeed(ctx.world(), bp) >= 0) {
+                            queue.add(new Op(bp, "", true));
+                        }
+                    }
+                }
+            }
+            if (!queue.isEmpty()) {
+                active = true;
+                pumpQueue();
+            } else {
+                active = false;
+            }
+        }
 
         @Override
-        public List<BlockState> getApproxPlaceable() { return List.of(); }
+        public List<BlockState> getApproxPlaceable() { return collectAvailableStates(); }
 
         @Override
         public Optional<Integer> getMinLayer() { return Optional.empty(); }
@@ -602,7 +830,12 @@ public final class HeadlessBaritone implements IPathingHost {
         public Optional<Integer> getMaxLayer() { return Optional.empty(); }
 
         @Override
-        public boolean isActive() { return false; }
+        public boolean isActive() {
+            if (active) {
+                pumpQueue();
+            }
+            return active;
+        }
 
         @Override
         public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
@@ -613,7 +846,18 @@ public final class HeadlessBaritone implements IPathingHost {
         public boolean isTemporary() { return false; }
 
         @Override
-        public void onLostControl() {}
+        public void onLostControl() {
+            if (active || currentOp != null || !queue.isEmpty()) {
+                queue.clear();
+                currentOp = null;
+                currentAttempts = 0;
+                active = false;
+                BuilderDriver drv = builderDriver;
+                if (drv != null) {
+                    drv.cancelBuilderOps();
+                }
+            }
+        }
 
         @Override
         public String displayName0() { return "HeadlessBuilder"; }

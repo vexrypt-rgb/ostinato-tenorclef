@@ -52,6 +52,13 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
 
         double multiplier = 1;
         double foodPotential = CollectFoodTask.calculateFoodPotential(mod);
+        int hunger = mod.getPlayer().getHungerManager().getFoodLevel();
+        if (hunger <= 4 && foodPotential < 6) {
+            return 1200d;
+        }
+        if (hunger <= 8 && foodPotential < 6) {
+            return 600d;
+        }
 
         //prevents from going to the nether without any food
         if (Double.isInfinite(distance) && foodPotential < foodUnits) return 0.1d;

@@ -1,8 +1,10 @@
 package baritone.swarm.center.app;
 
+import baritone.api.competition.FactionId;
 import baritone.swarm.center.feed.BotFeed;
 import baritone.swarm.center.feed.CityTelemetryFeed;
 import baritone.swarm.center.feed.CityVoxelWorld;
+import baritone.swarm.center.feed.CompetitionTelemetryFeed;
 import baritone.swarm.center.feed.SwarmView;
 
 import javax.swing.JComponent;
@@ -53,7 +55,9 @@ public final class CityIsoCanvas extends JComponent {
     private int cutawayY = 56;
     private CityVoxelWorld world = new CityVoxelWorld();
     private CityTelemetryFeed telemetry = CityTelemetryFeed.EMPTY;
+    private CompetitionTelemetryFeed competition = CompetitionTelemetryFeed.EMPTY;
     private SwarmView swarmView = SwarmView.EMPTY;
+    private char activeDimension = 'o';
     private BufferedImage backbuffer;
     private float[] zbuf;
     // Cached terrain frame & z-buffer so live bot ticks & hover repaints take <1ms without re-rastering 36k voxels
@@ -72,6 +76,7 @@ public final class CityIsoCanvas extends JComponent {
     private Mode voxelCacheMode;
     private int voxelCacheCutY = Integer.MIN_VALUE;
     private int voxelCacheFx, voxelCacheFy, voxelCacheFz;
+    private int voxelCacheBotSig;
     private double lastFrameMs;
     private boolean lastFrameCached;
 
@@ -80,7 +85,14 @@ public final class CityIsoCanvas extends JComponent {
     private int hoverX = -1, hoverY = -1;
     private String hoveredBot;
     private String selectedId;
+    private String followedBot;
+    private boolean showGoals = true;
     private Consumer<Inspection> onInspect = i -> {};
+    private Consumer<int[]> onCameraFocus = xyz -> {};
+    private Consumer<Character> onAutoDimSwitch = d -> {};
+    private int lastReportedCamX = Integer.MIN_VALUE;
+    private int lastReportedCamY = Integer.MIN_VALUE;
+    private int lastReportedCamZ = Integer.MIN_VALUE;
 
     // Projected hit targets, rolling motion trails & articulated player animation state
     private final List<BotMarker> lastBots = new ArrayList<>();
@@ -135,8 +147,138 @@ public final class CityIsoCanvas extends JComponent {
 
     private final CameraFrame camFrame = new CameraFrame();
 
-    private record BotMarker(String id, String role, String badge, int colorRgb, String task, int hp, int maxHp,
-                             int ramMb, int sx, int sy, double depth) {}
+    public record GoalSummary(String category, String shortLabel, int colorRgb) {}
+
+    private static final java.util.regex.Pattern PAT_DOUBLE_BRACKET = java.util.regex.Pattern.compile("\\[\\[([^\\]]+)\\]\\]");
+    private static final java.util.regex.Pattern PAT_MINECRAFT_ID = java.util.regex.Pattern.compile("minecraft:([a-z0-9_]+)");
+    private static final java.util.regex.Pattern PAT_BLOCKPOS = java.util.regex.Pattern.compile("BlockPos\\{x=(-?\\d+),\\s*y=(-?\\d+),\\s*z=(-?\\d+)\\}");
+    private static final java.util.regex.Pattern PAT_GETTING_TO_XZ = java.util.regex.Pattern.compile("Getting to \\((-?\\d+),\\s*(-?\\d+)\\)");
+    private static final java.util.regex.Pattern PAT_GOAL_XYZ = java.util.regex.Pattern.compile("x=(-?\\d+),\\s*y=(-?\\d+),\\s*z=(-?\\d+)");
+
+    /** Distills raw TenorClef/Baritone task &amp; route strings into a concise, color-coded goal summary. */
+    public static GoalSummary summarizeGoal(BotFeed bf, CompetitionTelemetryFeed.BotInfo compBot, String task) {
+        String t = task == null ? "" : task;
+        String tl = t.toLowerCase(java.util.Locale.ROOT);
+        String goalStr = bf != null && bf.path() != null ? bf.path().goal() : "";
+        String gl = goalStr.toLowerCase(java.util.Locale.ROOT);
+
+        if (compBot != null && compBot.hasEgg()) {
+            return new GoalSummary("EGG", "EGG CARRIER", 0xFFD54F);
+        }
+        if (tl.startsWith("barter") || tl.contains("trade")) {
+            return new GoalSummary("TRADE", "Barter Trade", 0x00E676);
+        }
+        if (tl.contains("mediat")) {
+            return new GoalSummary("TRADE", "Mediation", 0xFFD54F);
+        }
+        if ((compBot != null && compBot.pvp()) || tl.contains("pvp") || tl.contains("attack") || tl.contains("combat") || tl.contains("hunt")) {
+            return new GoalSummary("PVP", "PVP Combat", 0xFF5252);
+        }
+        if (gl.contains("runaway") || tl.contains("run away") || tl.contains("flee") || tl.contains("escape")) {
+            return new GoalSummary("FLEE", "Evade / Flee", 0xFFA726);
+        }
+        if (tl.contains("end expedition") || tl.contains("beating the game") || tl.contains("ender dragon")
+                || tl.contains("dragon egg") || tl.contains("stronghold") || tl.contains("end city")
+                || tl.contains("end gateway") || tl.contains("blaze") || tl.contains("nether")) {
+            // Strip static wrapper title so sub-phase matching reflects the actual current step
+            String subTl = tl.replace("end expedition (dragon + egg + gateway + elytra)", "");
+            String sub = "Speedrun";
+            if (subTl.contains("dragon egg")) sub = "Get Dragon Egg";
+            else if (subTl.contains("ender dragon") || subTl.contains("kill dragon")) sub = "Slay Dragon";
+            else if (subTl.contains("end city") || subTl.contains("elytra")) sub = "Loot Elytra";
+            else if (subTl.contains("gateway")) sub = "End Gateway";
+            else if (subTl.contains("stronghold") || subTl.contains("end portal")) sub = "Stronghold";
+            else if (subTl.contains("blaze") || subTl.contains("fortress") || subTl.contains("nether")) sub = "Nether Run";
+            else if (subTl.contains("crafting")) sub = "Rush: Craft";
+            else if (subTl.contains("collecting") || subTl.contains("gathering") || subTl.contains("picking up")) sub = "Rush: Gear";
+            else if (subTl.contains("smelt")) sub = "Rush: Smelt";
+            else if (subTl.contains("performing")) sub = "Rush: Act";
+            return new GoalSummary("SPEEDRUN", sub, 0xCE93D8);
+        }
+        if (tl.equals("place") || tl.contains("place ") || tl.contains("build") || tl.contains("schematic") || tl.contains("pedestal")) {
+            return new GoalSummary("BUILD", "Build", 0xFFCA28);
+        }
+        if (tl.startsWith("<mine") || tl.startsWith("<collect") || tl.contains("mine and collect")) {
+            String item = extractItemName(t);
+            return new GoalSummary("MINE", item.isEmpty() ? "Gather" : ("Mine " + item), 0xAED581);
+        }
+        if (tl.contains("craft") || tl.contains("smelt") || tl.contains("furnace") || tl.contains("smoker")) {
+            String item = extractItemName(t);
+            return new GoalSummary("CRAFT", item.isEmpty() ? "Craft" : ("Craft " + item), 0x4DD0E1);
+        }
+        if (tl.contains("mine ") || tl.contains("collect") || tl.contains("loot") || tl.contains("pickup")) {
+            String item = extractItemName(t);
+            return new GoalSummary("MINE", item.isEmpty() ? "Gather" : ("Mine " + item), 0xAED581);
+        }
+        if (tl.contains("getting to") || (bf != null && bf.path() != null && "pathing".equalsIgnoreCase(bf.path().state()))) {
+            java.util.regex.Matcher mXz = PAT_GETTING_TO_XZ.matcher(t);
+            if (mXz.find()) {
+                return new GoalSummary("MOVE", "Go (" + mXz.group(1) + "," + mXz.group(2) + ")", 0x64B5F6);
+            }
+            java.util.regex.Matcher mBp = PAT_BLOCKPOS.matcher(t);
+            if (mBp.find()) {
+                return new GoalSummary("MOVE", "Go (" + mBp.group(1) + "," + mBp.group(3) + ")", 0x64B5F6);
+            }
+            return new GoalSummary("MOVE", "Moving", 0x64B5F6);
+        }
+        if (t.isBlank() || "idle".equalsIgnoreCase(t) || "ready".equalsIgnoreCase(t)) {
+            return new GoalSummary("IDLE", "Ready", 0x90A4AE);
+        }
+        String clean = t.replaceAll("[<>]", "").trim();
+        if (clean.length() > 18) clean = clean.substring(0, 17) + "...";
+        return new GoalSummary("MOVE", clean, 0x80CBC4);
+    }
+
+    private static String extractItemName(String text) {
+        if (text == null || text.isBlank()) return "";
+        java.util.regex.Matcher m = PAT_DOUBLE_BRACKET.matcher(text);
+        if (m.find()) {
+            return shortenItem(m.group(1));
+        }
+        m = PAT_MINECRAFT_ID.matcher(text);
+        if (m.find()) {
+            return shortenItem(m.group(1));
+        }
+        return "";
+    }
+
+    private static String shortenItem(String raw) {
+        String s = raw.trim();
+        int sp = s.indexOf(' ');
+        if (sp > 0) s = s.substring(0, sp);
+        if (s.startsWith("minecraft:")) s = s.substring("minecraft:".length());
+        if (s.length() > 14) s = s.substring(0, 13) + ".";
+        return s;
+    }
+
+    private static int[] resolveGoalTarget(BotFeed bf, String task) {
+        if (bf != null && bf.path() != null && bf.path().goalPos() != null && bf.path().goalPos().length == 3) {
+            return bf.path().goalPos();
+        }
+        String goalStr = bf != null && bf.path() != null ? bf.path().goal() : "";
+        java.util.regex.Matcher m = PAT_BLOCKPOS.matcher(goalStr);
+        if (m.find()) {
+            return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+        }
+        m = PAT_GOAL_XYZ.matcher(goalStr);
+        if (m.find()) {
+            return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+        }
+        if (task != null) {
+            m = PAT_BLOCKPOS.matcher(task);
+            if (m.find()) {
+                return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+            }
+            m = PAT_GETTING_TO_XZ.matcher(task);
+            if (m.find() && bf != null && bf.pos() != null) {
+                return new int[]{Integer.parseInt(m.group(1)), bf.pos().blockY(), Integer.parseInt(m.group(2))};
+            }
+        }
+        return null;
+    }
+
+    private record BotMarker(String id, String role, String badge, int colorRgb, String task, GoalSummary goal,
+                             int hp, int maxHp, int ramMb, int sx, int sy, double depth) {}
 
     private record StructureMarker(CityTelemetryFeed.StructureInfo info, int sx, int sy) {}
 
@@ -179,8 +321,10 @@ public final class CityIsoCanvas extends JComponent {
                 dragging = true;
                 boolean pan = pressButton == MouseEvent.BUTTON2 || (e.getModifiersEx() & MouseEvent.SHIFT_DOWN_MASK) != 0;
                 if (pan) {
+                    followedBot = null;
                     double scale = camera.distance / Math.max(80, getHeight());
                     camera.pan(-dx * scale, dy * scale);
+                    notifyCameraFocus();
                 } else {
                     camera.orbit(dx * 0.01, dy * 0.01);
                 }
@@ -213,6 +357,76 @@ public final class CityIsoCanvas extends JComponent {
         this.onInspect = onInspect == null ? i -> {} : onInspect;
     }
 
+    public void setOnCameraFocus(Consumer<int[]> onCameraFocus) {
+        this.onCameraFocus = onCameraFocus == null ? xyz -> {} : onCameraFocus;
+    }
+
+    public void setOnAutoDimSwitch(Consumer<Character> onAutoDimSwitch) {
+        this.onAutoDimSwitch = onAutoDimSwitch == null ? d -> {} : onAutoDimSwitch;
+    }
+
+    public String followedBot() {
+        return followedBot;
+    }
+
+    public boolean showGoals() {
+        return showGoals;
+    }
+
+    public void setShowGoals(boolean showGoals) {
+        if (this.showGoals != showGoals) {
+            this.showGoals = showGoals;
+            repaint();
+        }
+    }
+
+    /** Tracks the named bot live (moving camera & streaming chunks wherever it goes); null/blank stops following. */
+    public void followBot(String botName) {
+        this.followedBot = (botName == null || botName.isBlank() || "(Free camera)".equals(botName)) ? null : botName;
+        if (this.followedBot != null) {
+            trackFollowedBot(true);
+        }
+        repaint();
+    }
+
+    private void notifyCameraFocus() {
+        int cx = (int) Math.round(camera.targetX);
+        int cy = (int) Math.round(camera.targetY);
+        int cz = (int) Math.round(camera.targetZ);
+        if (lastReportedCamX == Integer.MIN_VALUE
+                || (cx - lastReportedCamX) * (cx - lastReportedCamX) + (cz - lastReportedCamZ) * (cz - lastReportedCamZ) >= 24 * 24
+                || Math.abs(cy - lastReportedCamY) >= 24) {
+            lastReportedCamX = cx;
+            lastReportedCamY = cy;
+            lastReportedCamZ = cz;
+            onCameraFocus.accept(new int[]{cx, cy, cz});
+        }
+    }
+
+    private void trackFollowedBot(boolean snapZoom) {
+        if (followedBot == null || swarmView == null) return;
+        for (SwarmView.BotState bs : swarmView.bots()) {
+            BotFeed bf = bs.feed();
+            if (bf.name().equalsIgnoreCase(followedBot) && bf.pos() != null) {
+                BotFeed.Pos pos = bf.pos();
+                char bDim = pos.dim() == '?' ? 'o' : pos.dim();
+                if (bDim != activeDimension) {
+                    setActiveDimension(bDim);
+                    onAutoDimSwitch.accept(bDim);
+                }
+                camera.targetX = pos.x();
+                camera.targetY = pos.y() + 1.5;
+                camera.targetZ = pos.z();
+                if (snapZoom) {
+                    camera.distance = Math.min(camera.distance, 42.0);
+                    camera.pitch = Math.toRadians(36.0);
+                }
+                notifyCameraFocus();
+                return;
+            }
+        }
+    }
+
     public Mode mode() { return mode; }
 
     public void setMode(Mode next) {
@@ -240,12 +454,26 @@ public final class CityIsoCanvas extends JComponent {
     }
 
     public void resetCamera() {
+        followedBot = null;
         camera.yaw = Math.toRadians(45.0);
-        camera.pitch = Math.toRadians(34.0);
-        camera.distance = 48.0;
-        camera.targetX = telemetry.originX() + 7.5;
-        camera.targetZ = telemetry.originZ() + 7.5;
-        camera.targetY = (mode == Mode.SURFACE ? telemetry.originY() : telemetry.backroomsY()) + 2.0;
+        camera.pitch = Math.toRadians(36.0);
+        camera.distance = 68.0;
+        camera.targetX = telemetry.originX();
+        camera.targetZ = telemetry.originZ();
+        camera.targetY = (mode == Mode.SURFACE ? Math.max(64, telemetry.originY()) : telemetry.backroomsY()) + 2.0;
+        notifyCameraFocus();
+        repaint();
+    }
+
+    /** Moves the 3D camera smoothly onto a named landmark (Citadel, Crimson Base, Cobalt Base). */
+    public void focusCamera(double x, double y, double z, double dist) {
+        followedBot = null;
+        camera.targetX = x;
+        camera.targetY = y;
+        camera.targetZ = z;
+        camera.distance = Math.max(24.0, Math.min(180.0, dist));
+        camera.pitch = Math.toRadians(36.0);
+        notifyCameraFocus();
         repaint();
     }
 
@@ -260,6 +488,11 @@ public final class CityIsoCanvas extends JComponent {
             }
         }
         if (view != null) this.swarmView = view;
+        if (followedBot != null) {
+            trackFollowedBot(false);
+        } else {
+            notifyCameraFocus();
+        }
         repaint();
     }
 
@@ -292,16 +525,33 @@ public final class CityIsoCanvas extends JComponent {
         camFrame.load(camera, w, h);
 
         int minYBound = switch (mode) {
-            case SURFACE -> Math.max(-64, (int) Math.floor(camera.targetY) - 22);
+            case SURFACE -> Math.max(-64, (int) Math.floor(camera.targetY) - 10);
             case BACKROOMS_CUTAWAY, SPLIT_XRAY -> Math.max(-64, cutawayY - 12);
         };
         int maxYBound = switch (mode) {
-            case SURFACE -> Math.min(256, (int) Math.floor(camera.targetY) + 36);
+            case SURFACE -> Math.min(256, (int) Math.floor(camera.targetY) + 44);
             case BACKROOMS_CUTAWAY, SPLIT_XRAY -> cutawayY;
         };
 
         long worldMut = world.mutationVersion();
-        int bgRgb = style.theme.background();
+        int bgRgb = switch (activeDimension) {
+            case 'n' -> 0x261214; // Nether crimson haze
+            case 'e' -> 0x120F1F; // End cosmic indigo
+            default -> 0x1A2436;  // Overworld twilight slate sky
+        };
+        List<int[]> activeBotAnchors = new ArrayList<>();
+        int botSig = 1;
+        for (SwarmView.BotState bs : swarmView.bots()) {
+            BotFeed.Pos bp = bs.feed().pos();
+            if (bp == null) continue;
+            if (bp.dim() != activeDimension && !(activeDimension == 'o' && bp.dim() == '?')) continue;
+            int bsx = bp.blockX() >> 4;
+            int bsy = bp.blockY() >> 4;
+            int bsz = bp.blockZ() >> 4;
+            activeBotAnchors.add(new int[]{bsx, bsy, bsz});
+            botSig = botSig * 31 + ((bsx * 73856093) ^ (bsy * 19349663) ^ (bsz * 83492791));
+        }
+
         boolean lowResDrag = dragging;
         int rw = lowResDrag ? Math.max(160, w / 2) : w;
         int rh = lowResDrag ? Math.max(120, h / 2) : h;
@@ -312,6 +562,7 @@ public final class CityIsoCanvas extends JComponent {
                 && terrainCacheMode == mode
                 && terrainCacheCutY == maxYBound
                 && terrainCacheBg == bgRgb
+                && voxelCacheBotSig == botSig
                 && terrainCamYaw == camera.yaw
                 && terrainCamPitch == camera.pitch
                 && terrainCamDist == camera.distance
@@ -327,15 +578,18 @@ public final class CityIsoCanvas extends JComponent {
                     && voxelCacheMut == worldMut
                     && voxelCacheMode == mode
                     && voxelCacheCutY == maxYBound
+                    && voxelCacheBotSig == botSig
                     && voxelCacheFx == fx && voxelCacheFy == fy && voxelCacheFz == fz;
             if (!voxelsValid) {
                 cachedVoxels = world.visibleVoxels(
-                        minYBound, maxYBound, 36_000,
-                        (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetY), (int) Math.floor(camera.targetZ));
+                        minYBound, maxYBound, 85_000,
+                        (int) Math.floor(camera.targetX), (int) Math.floor(camera.targetY), (int) Math.floor(camera.targetZ),
+                        activeBotAnchors);
                 voxelCacheWorld = world;
                 voxelCacheMut = worldMut;
                 voxelCacheMode = mode;
                 voxelCacheCutY = maxYBound;
+                voxelCacheBotSig = botSig;
                 voxelCacheFx = fx;
                 voxelCacheFy = fy;
                 voxelCacheFz = fz;
@@ -395,7 +649,13 @@ public final class CityIsoCanvas extends JComponent {
         // Draw structure overlays (Split/X-Ray faint surface footprints + Backrooms outlines)
         drawStructures(g, w, h);
 
-        // Draw motion trails & floating role pills above each 3D player model
+        // Draw 3D planned paths, goal target cubes/beacons, trade arcs, and directional arrows
+        if (showGoals) {
+            drawGoals(g, w, h);
+            drawDiplomacyLinks(g, w, h);
+        }
+
+        // Draw motion trails & floating role/goal pills above each 3D player model
         drawBots(g, w, h);
 
         lastFrameMs = (System.nanoTime() - t0) / 1_000_000.0;
@@ -403,6 +663,11 @@ public final class CityIsoCanvas extends JComponent {
 
         // Mode & voxel telemetry badge in top-left corner of canvas
         drawCanvasOverlay(g, cachedVoxels.size(), maxYBound);
+
+        // Compact goal color legend in bottom-left when Goals overlay is active
+        if (showGoals) {
+            drawGoalLegend(g, h);
+        }
 
         // Hover tooltip for bot under cursor
         drawHoverTooltip(g, w, h);
@@ -563,12 +828,56 @@ public final class CityIsoCanvas extends JComponent {
     private static final int[] HAIR_PALETTE = {0x3B2516, 0x1E1A18, 0x6E4826, 0x9E7A3C, 0x522B1E, 0x2F2B36};
     private static final int[] SKIN_PALETTE = {0xE2B48E, 0xD6A27A, 0xEAC39E, 0xC68B63};
 
+    public void setCompetition(CompetitionTelemetryFeed comp) {
+        this.competition = comp == null ? CompetitionTelemetryFeed.EMPTY : comp;
+    }
+
+    public char activeDimension() {
+        return activeDimension;
+    }
+
+    public int loadedSections() {
+        return world == null ? 0 : world.sectionCount();
+    }
+
+    public void setActiveDimension(char dim) {
+        char next = (dim == 'n' || dim == 'e') ? dim : 'o';
+        if (this.activeDimension != next) {
+            this.activeDimension = next;
+            this.botTrails.clear();
+            this.terrainCacheMut = -1L;
+            this.voxelCacheMut = -1L;
+            repaint();
+        }
+    }
+
+    private int resolveBotColorRgb(String botName, CityTelemetryFeed.BotRoleInfo cityInfo) {
+        CompetitionTelemetryFeed.BotInfo cInfo = competition.botInfo(botName);
+        if (cInfo != null && cInfo.colorRgb() != 0) {
+            return cInfo.colorRgb();
+        }
+        FactionId f = FactionId.fromBotName(botName);
+        if (f != null) {
+            return f.rgb();
+        }
+        return cityInfo != null ? cityInfo.colorRgb() : 0x4EA1F3;
+    }
+
+    private static String dimensionName(char dim) {
+        return switch (dim) {
+            case 'n' -> "The Nether";
+            case 'e' -> "The End";
+            default -> "Overworld";
+        };
+    }
+
     private void rasterPlayerModels(int[] pix, float[] zb, int w, int h) {
         double[][] corners = new double[8][3];
         for (SwarmView.BotState bs : swarmView.bots()) {
             BotFeed bf = bs.feed();
             BotFeed.Pos pos = bf.pos();
             if (pos == null) continue;
+            if (pos.dim() != activeDimension && !(activeDimension == 'o' && pos.dim() == '?')) continue;
             if (mode == Mode.BACKROOMS_CUTAWAY && pos.y() > cutawayY + 2) continue;
 
             // Update smooth walking animation & heading from live movement delta
@@ -596,12 +905,14 @@ public final class CityIsoCanvas extends JComponent {
             }
 
             CityTelemetryFeed.BotRoleInfo info = telemetry.botInfo(bf.name());
-            String role = info != null ? info.role() : "WORKER";
-            int roleRgb = info != null ? info.colorRgb() : 0x4EA1F3;
+            CompetitionTelemetryFeed.BotInfo compBot = competition.botInfo(bf.name());
+            String role = compBot != null && !compBot.role().isBlank() ? compBot.role()
+                    : (info != null ? info.role() : "WORKER");
+            int roleRgb = resolveBotColorRgb(bf.name(), info);
             int hash = Math.abs(bf.name().hashCode());
             int skinRgb = SKIN_PALETTE[hash % SKIN_PALETTE.length];
             int hairRgb = HAIR_PALETTE[(hash / 7) % HAIR_PALETTE.length];
-            int pantsRgb = "GUARD".equals(role) ? 0x3A4352 : 0x2B384F;
+            int pantsRgb = "GUARD".equals(role) || role.contains("Hunter") ? 0x3A4352 : 0x2B384F;
             int bootRgb = 0x1E222A;
 
             // Slight 1.35x heroic scale so characters read unmistakably at city overview zoom
@@ -808,22 +1119,33 @@ public final class CityIsoCanvas extends JComponent {
         lastStructures.clear();
         double[] p = new double[3];
         // Surface buildings: solid wireframe in Surface, translucent X-Ray ghost in Split/X-Ray, hidden in pure Cutaway
-        if (mode == Mode.SURFACE || mode == Mode.SPLIT_XRAY) {
-            int alpha = mode == Mode.SPLIT_XRAY ? 115 : 190;
-            g.setStroke(new BasicStroke(mode == Mode.SPLIT_XRAY ? 1.5f : 1.2f));
+        if ((mode == Mode.SURFACE || mode == Mode.SPLIT_XRAY) && activeDimension == 'o') {
+            int alpha = mode == Mode.SPLIT_XRAY ? 75 : 105;
+            g.setStroke(new BasicStroke(1.2f));
             for (CityTelemetryFeed.StructureInfo b : telemetry.buildings()) {
                 boolean selected = b.id().equals(selectedId);
-                Color col = "OPERATIONAL".equalsIgnoreCase(b.stage())
-                        ? new Color(0x5C, 0xC8, 0x8A, selected ? 255 : alpha)
-                        : new Color(0x4E, 0xA1, 0xF3, selected ? 255 : alpha);
-                drawWireBox(g, w, h, b.minX(), b.minY(), b.minZ(), b.maxX() + 1, b.maxY() + 1, b.maxZ() + 1, col);
+                int baseRgb = b.id().startsWith("crimson") ? 0xE53935
+                        : (b.id().startsWith("cobalt") ? 0x2979FF
+                        : (b.id().startsWith("guild") ? 0xFFB300
+                        : ("OPERATIONAL".equalsIgnoreCase(b.stage()) ? 0x5CC88A : 0x4EA1F3)));
+                Color lineCol = new Color((baseRgb >> 16) & 0xFF, (baseRgb >> 8) & 0xFF, baseRgb & 0xFF, selected ? 235 : alpha);
+                drawWireBox(g, w, h, b.minX(), b.minY(), b.minZ(), b.maxX() + 1, b.maxY() + 1, b.maxZ() + 1, lineCol);
                 if (project((b.minX() + b.maxX()) * 0.5, b.maxY() + 1.5, (b.minZ() + b.maxZ()) * 0.5, w, h, p)) {
                     int sx = (int) Math.round(p[0]);
                     int sy = (int) Math.round(p[1]);
                     lastStructures.add(new StructureMarker(b, sx, sy));
+                    int pct = (int) Math.round(b.progressRatio() * 100.0);
+                    String lbl = b.kind() + (pct > 0 && pct < 100 ? (" " + pct + "%") : "");
                     g.setFont(AppStyle.font(Font.BOLD, 10f));
-                    g.setColor(col);
-                    g.drawString(b.kind() + (mode == Mode.SPLIT_XRAY ? " [surface]" : ""), sx - 28, sy);
+                    int tw = g.getFontMetrics().stringWidth(lbl) + 10;
+                    int px = sx - tw / 2;
+                    int py = sy - 11;
+                    g.setColor(new Color(0x10, 0x15, 0x20, 195));
+                    g.fillRoundRect(px, py, tw, 16, 6, 6);
+                    g.setColor(new Color((baseRgb >> 16) & 0xFF, (baseRgb >> 8) & 0xFF, baseRgb & 0xFF, 220));
+                    g.drawRoundRect(px, py, tw, 16, 6, 6);
+                    g.setColor(Color.WHITE);
+                    g.drawString(lbl, px + 5, py + 12);
                 }
             }
         }
@@ -869,6 +1191,244 @@ public final class CityIsoCanvas extends JComponent {
         }
     }
 
+    private void drawGoals(Graphics2D g, int w, int h) {
+        double[] pA = new double[3];
+        double[] pB = new double[3];
+        double[] pTop = new double[3];
+        BasicStroke dashed = new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{5f, 4f}, 0f);
+        BasicStroke dashedBold = new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{6f, 4f}, 0f);
+
+        for (SwarmView.BotState bs : swarmView.bots()) {
+            BotFeed bf = bs.feed();
+            BotFeed.Pos pos = bf.pos();
+            if (pos == null) continue;
+            if (pos.dim() != activeDimension && !(activeDimension == 'o' && pos.dim() == '?')) continue;
+            if (mode == Mode.BACKROOMS_CUTAWAY && pos.y() > cutawayY + 2) continue;
+
+            CityTelemetryFeed.BotRoleInfo info = telemetry.botInfo(bf.name());
+            CompetitionTelemetryFeed.BotInfo compBot = competition.botInfo(bf.name());
+            String task = compBot != null && !compBot.task().isBlank() ? compBot.task()
+                    : (info != null && !info.task().isBlank() ? info.task() : bf.process());
+            GoalSummary gs = summarizeGoal(bf, compBot, task);
+            int factionRgb = resolveBotColorRgb(bf.name(), info);
+            int goalRgb = gs.colorRgb();
+            boolean focus = bf.name().equalsIgnoreCase(followedBot)
+                    || bf.name().equals(selectedId)
+                    || bf.name().equals(hoveredBot);
+
+            // 1. Highlight ground halo for PvP combat or Dragon Egg carrier or followed bot
+            if (focus || "PVP".equals(gs.category()) || "EGG".equals(gs.category())) {
+                int haloRgb = "PVP".equals(gs.category()) ? 0xFF5252
+                        : ("EGG".equals(gs.category()) ? 0xFFD54F : factionRgb);
+                drawGroundRing(g, w, h, pos.x(), pos.y() + 0.08, pos.z(), focus ? 1.35 : 1.15,
+                        new Color((haloRgb >> 16) & 0xFF, (haloRgb >> 8) & 0xFF, haloRgb & 0xFF, focus ? 235 : 195),
+                        focus ? 2.4f : 1.8f);
+            }
+
+            // 2. Planned A* path nodes ribbon (from bot feet along Baritone path waypoints)
+            double lastWx = pos.x(), lastWy = pos.y() + 0.35, lastWz = pos.z();
+            List<int[]> nodes = bf.path() != null ? bf.path().nodes() : List.of();
+            if (!nodes.isEmpty()) {
+                int alpha = focus ? 235 : 145;
+                Color pathCol = new Color((goalRgb >> 16) & 0xFF, (goalRgb >> 8) & 0xFF, goalRgb & 0xFF, alpha);
+                g.setColor(pathCol);
+                g.setStroke(new BasicStroke(focus ? 2.6f : 1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                int prevX = Integer.MIN_VALUE, prevY = Integer.MIN_VALUE;
+                if (project(lastWx, lastWy, lastWz, w, h, pA)) {
+                    prevX = (int) Math.round(pA[0]);
+                    prevY = (int) Math.round(pA[1]);
+                }
+                for (int i = 0; i < nodes.size(); i++) {
+                    int[] n = nodes.get(i);
+                    double nx = n[0] + 0.5, ny = n[1] + 0.35, nz = n[2] + 0.5;
+                    if (project(nx, ny, nz, w, h, pB)) {
+                        int sx = (int) Math.round(pB[0]);
+                        int sy = (int) Math.round(pB[1]);
+                        if (prevX != Integer.MIN_VALUE) {
+                            g.drawLine(prevX, prevY, sx, sy);
+                        }
+                        if (focus || (i % 4 == 0)) {
+                            int r = focus ? 3 : 2;
+                            g.fillOval(sx - r, sy - r, r * 2, r * 2);
+                        }
+                        prevX = sx;
+                        prevY = sy;
+                    }
+                    lastWx = nx;
+                    lastWy = ny;
+                    lastWz = nz;
+                }
+            }
+
+            // 3. Destination goal target cube + vertical beacon + dashed vector line
+            int[] target = resolveGoalTarget(bf, task);
+            if (target != null) {
+                double tx = target[0] + 0.5, ty = target[1] + 0.5, tz = target[2] + 0.5;
+                double dist = Math.hypot(tx - pos.x(), tz - pos.z());
+                boolean showBeacon = focus || dist >= 2.5;
+                if (showBeacon) {
+                    int r = (goalRgb >> 16) & 0xFF, gr = (goalRgb >> 8) & 0xFF, b = goalRgb & 0xFF;
+                    boolean botOnScreen = project(pos.x(), pos.y() + 1.2, pos.z(), w, h, pA);
+                    boolean tgtInFront = project(tx, ty, tz, w, h, pB);
+                    boolean tgtOnScreen = tgtInFront && pB[0] >= -20 && pB[0] <= w + 20 && pB[1] >= -20 && pB[1] <= h + 20;
+
+                    if (tgtOnScreen) {
+                        // Dashed guide vector from path tip to target block
+                        if (project(lastWx, lastWy, lastWz, w, h, pA)) {
+                            g.setStroke(focus ? dashedBold : dashed);
+                            g.setColor(new Color(r, gr, b, focus ? 220 : 130));
+                            g.drawLine((int) Math.round(pA[0]), (int) Math.round(pA[1]),
+                                    (int) Math.round(pB[0]), (int) Math.round(pB[1]));
+                        }
+                        // Glowing 3D destination cube
+                        g.setStroke(new BasicStroke(focus ? 2.0f : 1.3f));
+                        drawWireBox(g, w, h, target[0], target[1], target[2],
+                                target[0] + 1.0, target[1] + 1.0, target[2] + 1.0,
+                                new Color(r, gr, b, focus ? 235 : 165));
+                        // Vertical beacon pillar + diamond tip
+                        if (project(tx, target[1] + 4.8, tz, w, h, pTop)) {
+                            int bx = (int) Math.round(pB[0]), by = (int) Math.round(pB[1]);
+                            int topX = (int) Math.round(pTop[0]), topY = (int) Math.round(pTop[1]);
+                            g.setStroke(new BasicStroke(focus ? 2.0f : 1.2f));
+                            g.setColor(new Color(r, gr, b, focus ? 210 : 120));
+                            g.drawLine(bx, by, topX, topY);
+                            int d = focus ? 5 : 4;
+                            int[] dxp = {topX, topX + d, topX, topX - d};
+                            int[] dyp = {topY - d, topY, topY + d, topY};
+                            g.setColor(new Color(r, gr, b, focus ? 245 : 190));
+                            g.fillPolygon(dxp, dyp, 4);
+                            if (focus || dist >= 8.0) {
+                                String distLbl = bf.name() + " " + gs.shortLabel() + " (" + Math.round(dist) + "m)";
+                                g.setFont(AppStyle.font(Font.BOLD, 9.5f));
+                                int lw = g.getFontMetrics().stringWidth(distLbl) + 8;
+                                int lx = topX - lw / 2;
+                                int ly = topY - 19;
+                                g.setColor(new Color(0x0E, 0x13, 0x1C, focus ? 225 : 175));
+                                g.fillRoundRect(lx, ly, lw, 14, 6, 6);
+                                g.setColor(new Color(r, gr, b, focus ? 235 : 175));
+                                g.setStroke(new BasicStroke(1.0f));
+                                g.drawRoundRect(lx, ly, lw, 14, 6, 6);
+                                g.setColor(Color.WHITE);
+                                g.drawString(distLbl, lx + 4, ly + 10);
+                            }
+                        }
+                    } else if (botOnScreen && dist >= 10.0) {
+                        // Target is offscreen: draw a compact directional heading arrow from the bot
+                        double dirX = tx - pos.x();
+                        double dirZ = tz - pos.z();
+                        double len = Math.max(1e-4, Math.hypot(dirX, dirZ));
+                        double stepX = pos.x() + (dirX / len) * 6.0;
+                        double stepZ = pos.z() + (dirZ / len) * 6.0;
+                        if (project(stepX, pos.y() + 1.2, stepZ, w, h, pTop)) {
+                            double vx = pTop[0] - pA[0];
+                            double vy = pTop[1] - pA[1];
+                            double vlen = Math.hypot(vx, vy);
+                            if (vlen > 2.0) {
+                                double ux = vx / vlen, uy = vy / vlen;
+                                int x0 = (int) Math.round(pA[0] + ux * 12.0);
+                                int y0 = (int) Math.round(pA[1] + uy * 12.0);
+                                int x1 = (int) Math.round(pA[0] + ux * 42.0);
+                                int y1 = (int) Math.round(pA[1] + uy * 42.0);
+                                g.setStroke(focus ? dashedBold : dashed);
+                                g.setColor(new Color(r, gr, b, focus ? 230 : 155));
+                                g.drawLine(x0, y0, x1, y1);
+                                // Arrowhead
+                                int ax1 = (int) Math.round(x1 - ux * 6.0 - uy * 4.0);
+                                int ay1 = (int) Math.round(y1 - uy * 6.0 + ux * 4.0);
+                                int ax2 = (int) Math.round(x1 - ux * 6.0 + uy * 4.0);
+                                int ay2 = (int) Math.round(y1 - uy * 6.0 - ux * 4.0);
+                                g.fillPolygon(new int[]{x1, ax1, ax2}, new int[]{y1, ay1, ay2}, 3);
+                                g.setFont(AppStyle.font(Font.BOLD, 9f));
+                                g.setColor(new Color(r, gr, b, 235));
+                                g.drawString(Math.round(dist) + "m", x1 + 4, y1 + 3);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void drawGroundRing(Graphics2D g, int w, int h, double cx, double cy, double cz,
+                                double radius, Color color, float strokeW) {
+        int segs = 16;
+        int[] xs = new int[segs];
+        int[] ys = new int[segs];
+        double[] p = new double[3];
+        for (int i = 0; i < segs; i++) {
+            double ang = (Math.PI * 2.0 * i) / segs;
+            if (!project(cx + Math.cos(ang) * radius, cy, cz + Math.sin(ang) * radius, w, h, p)) {
+                return;
+            }
+            xs[i] = (int) Math.round(p[0]);
+            ys[i] = (int) Math.round(p[1]);
+        }
+        g.setColor(color);
+        g.setStroke(new BasicStroke(strokeW));
+        g.drawPolygon(xs, ys, segs);
+    }
+
+    private void drawDiplomacyLinks(Graphics2D g, int w, int h) {
+        if (competition == null || competition.diplomacy() == null) return;
+        CompetitionTelemetryFeed.DiplomacyInfo dip = competition.diplomacy();
+        if (dip.activeTrades().isEmpty() && dip.activeMediations().isEmpty()) return;
+
+        java.util.Map<String, BotFeed.Pos> posMap = new java.util.HashMap<>();
+        for (SwarmView.BotState bs : swarmView.bots()) {
+            BotFeed.Pos bp = bs.feed().pos();
+            if (bp != null && (bp.dim() == activeDimension || (activeDimension == 'o' && bp.dim() == '?'))) {
+                posMap.put(bs.name(), bp);
+            }
+        }
+        double[] pA = new double[3], pB = new double[3];
+        BasicStroke tradeStroke = new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{7f, 4f}, 0f);
+        for (CompetitionTelemetryFeed.ActiveTrade tr : dip.activeTrades()) {
+            BotFeed.Pos a = posMap.get(tr.botA());
+            BotFeed.Pos b = posMap.get(tr.botB());
+            if (a == null || b == null) continue;
+            if (!project(a.x(), a.y() + 1.8, a.z(), w, h, pA) || !project(b.x(), b.y() + 1.8, b.z(), w, h, pB)) continue;
+            int x1 = (int) Math.round(pA[0]), y1 = (int) Math.round(pA[1]);
+            int x2 = (int) Math.round(pB[0]), y2 = (int) Math.round(pB[1]);
+            g.setStroke(tradeStroke);
+            g.setColor(new Color(0x00, 0xE6, 0x76, 225));
+            g.drawLine(x1, y1, x2, y2);
+            String lbl = "TRADE: " + tr.offerA() + " <-> " + tr.offerB() + " (" + tr.valueG() + "G)";
+            g.setFont(AppStyle.font(Font.BOLD, 9.5f));
+            int lw = g.getFontMetrics().stringWidth(lbl) + 10;
+            int mx = (x1 + x2) / 2 - lw / 2;
+            int my = (y1 + y2) / 2 - 14;
+            g.setColor(new Color(0x0A, 0x1E, 0x14, 225));
+            g.fillRoundRect(mx, my, lw, 15, 7, 7);
+            g.setColor(new Color(0x00, 0xE6, 0x76, 235));
+            g.setStroke(new BasicStroke(1.2f));
+            g.drawRoundRect(mx, my, lw, 15, 7, 7);
+            g.setColor(Color.WHITE);
+            g.drawString(lbl, mx + 5, my + 11);
+        }
+    }
+
+    private void drawGoalLegend(Graphics2D g, int h) {
+        String[] labels = {"PVP", "Speedrun", "Trade", "Mine", "Craft", "Build", "Move", "Flee"};
+        int[] cols = {0xFF5252, 0xCE93D8, 0x00E676, 0xAED581, 0x4DD0E1, 0xFFCA28, 0x64B5F6, 0xFFA726};
+        int y = h - 30;
+        int x = 10;
+        int totalW = 448;
+        g.setColor(new Color(0x10, 0x15, 0x1F, 195));
+        g.fillRoundRect(x, y, totalW, 22, 8, 8);
+        g.setColor(style.line());
+        g.setStroke(new BasicStroke(1.0f));
+        g.drawRoundRect(x, y, totalW, 22, 8, 8);
+        g.setFont(AppStyle.font(Font.BOLD, 9.5f));
+        int cx = x + 10;
+        for (int i = 0; i < labels.length; i++) {
+            g.setColor(new Color(cols[i]));
+            g.fillOval(cx, y + 7, 8, 8);
+            g.setColor(style.text());
+            g.drawString(labels[i], cx + 11, y + 15);
+            cx += g.getFontMetrics().stringWidth(labels[i]) + 21;
+        }
+    }
+
     private void drawBots(Graphics2D g, int w, int h) {
         lastBots.clear();
         double[] p = new double[3];
@@ -876,6 +1436,7 @@ public final class CityIsoCanvas extends JComponent {
             BotFeed bf = bs.feed();
             BotFeed.Pos pos = bf.pos();
             if (pos == null) continue;
+            if (pos.dim() != activeDimension && !(activeDimension == 'o' && pos.dim() == '?')) continue;
             // Record rolling world-space motion trail so moving bots are immediately visible
             java.util.ArrayDeque<double[]> trail = botTrails.computeIfAbsent(bf.name(), k -> new java.util.ArrayDeque<>());
             double[] lastPt = trail.peekLast();
@@ -891,10 +1452,17 @@ public final class CityIsoCanvas extends JComponent {
             if (!project(pos.x(), pos.y() + 3.1, pos.z(), w, h, p)) continue;
 
             CityTelemetryFeed.BotRoleInfo info = telemetry.botInfo(bf.name());
-            String role = info != null ? info.role() : "WORKER";
-            String badge = info != null ? info.badge() : "W";
-            int rgb = info != null ? info.colorRgb() : 0x4EA1F3;
-            String task = info != null && !info.task().isBlank() ? info.task() : bf.process();
+            CompetitionTelemetryFeed.BotInfo compBot = competition.botInfo(bf.name());
+            String dimTag = "[" + CompetitionTelemetryFeed.dimBadge(pos.dim()) + "]";
+            String role = compBot != null && !compBot.role().isBlank() ? compBot.role()
+                    : (info != null ? info.role() : "WORKER");
+            String rawBadge = compBot != null && !compBot.badge().isBlank()
+                    ? (dimTag + " " + compBot.badge() + (compBot.hasEgg() ? " *EGG" : ""))
+                    : (info != null ? info.badge() : dimTag);
+            int rgb = resolveBotColorRgb(bf.name(), info);
+            String task = compBot != null && !compBot.task().isBlank() ? compBot.task()
+                    : (info != null && !info.task().isBlank() ? info.task() : bf.process());
+            GoalSummary gs = summarizeGoal(bf, compBot, task);
             int ramMb = bf.perf() != null ? bf.perf().ramUsedMb() : 0;
 
             // Draw translucent breadcrumb trail on ground behind moving bot
@@ -919,25 +1487,42 @@ public final class CityIsoCanvas extends JComponent {
                     step++;
                 }
             }
-            lastBots.add(new BotMarker(bf.name(), role, badge, rgb, task, bf.health(), bf.maxHealth(),
+            lastBots.add(new BotMarker(bf.name(), role, rawBadge, rgb, task, gs, bf.health(), bf.maxHealth(),
                     ramMb, (int) Math.round(p[0]), (int) Math.round(p[1]), p[2]));
         }
         lastBots.sort(Comparator.comparingDouble(BotMarker::depth).reversed());
-        g.setFont(AppStyle.font(Font.BOLD, 9.5f));
         for (BotMarker m : lastBots) {
-            boolean sel = m.id.equals(selectedId) || m.id.equals(hoveredBot);
-            String label = sel ? (m.badge + " " + m.id) : m.badge;
+            boolean sel = m.id.equals(selectedId) || m.id.equals(hoveredBot) || m.id.equalsIgnoreCase(followedBot);
+            g.setFont(AppStyle.font(Font.BOLD, 9.5f));
+            String label = showGoals ? m.id : (sel ? (m.badge + " " + m.id) : m.badge);
             int tw = Math.max(16, g.getFontMetrics().stringWidth(label) + 10);
             int th = 16;
             int px = m.sx - tw / 2;
-            int py = m.sy - th / 2;
-            g.setColor(new Color(0x10, 0x14, 0x1C, sel ? 225 : 175));
+            int py = m.sy - th / 2 - (showGoals ? 8 : 0);
+            g.setColor(new Color(0x10, 0x14, 0x1C, sel ? 235 : 185));
             g.fillRoundRect(px, py, tw, th, 8, 8);
             g.setColor(sel ? Color.WHITE : new Color(m.colorRgb));
             g.setStroke(new BasicStroke(sel ? 1.8f : 1.2f));
             g.drawRoundRect(px, py, tw, th, 8, 8);
             g.setColor(Color.WHITE);
             g.drawString(label, px + 5, py + 12);
+
+            // Color-coded live goal tag directly below the bot's name pill
+            if (showGoals && m.goal != null) {
+                g.setFont(AppStyle.font(Font.BOLD, 8.8f));
+                String gl = m.goal.shortLabel();
+                int gw = g.getFontMetrics().stringWidth(gl) + 8;
+                int gx = m.sx - gw / 2;
+                int gy = py + th + 2;
+                int grgb = m.goal.colorRgb();
+                g.setColor(new Color(0x0C, 0x10, 0x18, sel ? 230 : 185));
+                g.fillRoundRect(gx, gy, gw, 13, 6, 6);
+                g.setColor(new Color((grgb >> 16) & 0xFF, (grgb >> 8) & 0xFF, grgb & 0xFF, sel ? 245 : 195));
+                g.setStroke(new BasicStroke(1.0f));
+                g.drawRoundRect(gx, gy, gw, 13, 6, 6);
+                g.setColor(new Color(grgb));
+                g.drawString(gl, gx + 4, gy + 10);
+            }
         }
     }
 
@@ -949,7 +1534,8 @@ public final class CityIsoCanvas extends JComponent {
         g.setFont(AppStyle.font(Font.BOLD, 11f));
         g.setColor(style.text());
         String perf = String.format(java.util.Locale.ROOT, "%.1fms%s", lastFrameMs, lastFrameCached ? " cached" : "");
-        g.drawString("Mode: " + mode.label + (mode == Mode.SURFACE ? "" : " (Y <= " + maxYBound + ")") + "  [" + perf + "]", 18, 27);
+        g.drawString("Dim: " + dimensionName(activeDimension) + " | " + mode.label
+                + (mode == Mode.SURFACE ? "" : " (Y <= " + maxYBound + ")") + " [" + perf + "]", 18, 27);
         g.setFont(AppStyle.font(Font.PLAIN, 10f));
         g.setColor(style.muted());
         g.drawString("Voxels: " + renderedVoxels + " | Sections: " + world.sectionCount()

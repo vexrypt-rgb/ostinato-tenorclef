@@ -32,6 +32,57 @@ public final class HeadlessTeams {
 
     private final Map<String, Team> teams = new ConcurrentHashMap<>();
     private final Map<String, Team> byMember = new ConcurrentHashMap<>();
+    private final Set<String> neutralTeams = ConcurrentHashMap.newKeySet();
+    private volatile int[] sanctuaryBounds; // [minX, minZ, maxX, maxZ] in Overworld, or null
+
+    /** Configures team names (e.g. {@code guild}) that are neutral and never targeted in PvP. */
+    public void setNeutralTeams(Collection<String> names) {
+        neutralTeams.clear();
+        if (names != null) {
+            for (String n : names) {
+                if (n != null && !n.isBlank()) {
+                    neutralTeams.add(n.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        }
+    }
+
+    public boolean isNeutralTeam(String teamName) {
+        return teamName != null && !teamName.isBlank()
+                && neutralTeams.contains(teamName.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    public boolean isNeutralPlayer(String player) {
+        return isNeutralTeam(teamOf(player));
+    }
+
+    /** Configures an Overworld sanctuary X/Z rectangle where PvP is suppressed. Pass null-equivalent (maxX < minX) to clear. */
+    public void setSanctuaryBounds(int minX, int minZ, int maxX, int maxZ) {
+        if (maxX < minX || maxZ < minZ) {
+            this.sanctuaryBounds = null;
+        } else {
+            this.sanctuaryBounds = new int[]{minX, minZ, maxX, maxZ};
+        }
+    }
+
+    public boolean isInsideSanctuary(char dimensionChar, double x, double z) {
+        int[] box = this.sanctuaryBounds;
+        if (box == null || dimensionChar != 'o') {
+            return false;
+        }
+        return x >= box[0] && x <= box[2] && z >= box[1] && z <= box[3];
+    }
+
+    /** True if {@code self} must not attack {@code other} (same team, either neutral, or in Overworld sanctuary). */
+    public boolean isProtectedFromPvp(String self, String other, char dim, double selfX, double selfZ, double otherX, double otherZ) {
+        if (sameTeam(self, other)) {
+            return true;
+        }
+        if (isNeutralPlayer(self) || isNeutralPlayer(other)) {
+            return true;
+        }
+        return isInsideSanctuary(dim, selfX, selfZ) || isInsideSanctuary(dim, otherX, otherZ);
+    }
 
     /** True when {@code packet} was a team packet. Follows the client's order: team first, then its parameters, then members. */
     public boolean handle(Object packet) {

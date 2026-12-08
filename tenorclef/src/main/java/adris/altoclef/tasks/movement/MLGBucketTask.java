@@ -195,7 +195,7 @@ public class MLGBucketTask extends Task {
         }
 
         IPlayerContext ctx = mod.getClientBaritone().getPlayerContext();
-        Optional<Rotation> reachable = RotationUtils.reachableCenter(ctx.player(), toPlaceOn, ctx.playerController().getBlockReachDistance(), false);
+        Optional<Rotation> reachable = RotationUtils.reachableCenter(ctx.entity(), toPlaceOn, ctx.playerController().getBlockReachDistance(), false);
         Debug.logHarness("MLG y=" + String.format("%.2f", mod.getPlayer().getY()) + " vy=" + String.format("%.2f", mod.getPlayer().getVelocity().y)
                 + " target=" + toPlaceOn.toShortString() + " block=" + mod.getWorld().getBlockState(toPlaceOn).getBlock()
                 + " reachable=" + reachable.isPresent() + " water=" + mod.getItemStorage().hasItem(Items.WATER_BUCKET));

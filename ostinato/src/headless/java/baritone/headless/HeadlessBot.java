@@ -165,6 +165,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private volatile int lastFood = 20;
     private volatile float lastSaturation = 5.0f;
     private volatile int lastAirSupply = 300;
+    private volatile float lastExpProgress = 0.0f;
+    private volatile int lastTotalExp = 0;
+    private volatile int lastExpLevel = 0;
     // Ostinato: the PLAY codec needs datapack registries that Bootstrap does not create. The
     // built-in access is a placeholder until configuration has delivered the real registry data.
     private volatile RegistryAccess.Frozen registryAccess;
@@ -189,6 +192,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
     private final ConcurrentLinkedQueue<String> pathingLines = new ConcurrentLinkedQueue<>();
     // Ostinato: our own attribute snapshots, applied on the tick thread (ClientPacketListener.handleUpdateAttributes).
     private final ConcurrentLinkedQueue<ClientboundUpdateAttributesPacket> pendingAttributes = new ConcurrentLinkedQueue<>();
+    // Vanilla advancements synced from ClientboundUpdateAdvancementsPacket (path -> "TYPE|Title")
+    private final java.util.concurrent.ConcurrentHashMap<String, String> advancementMeta = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, net.minecraft.advancements.AdvancementRequirements> advancementReqs = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, String> completedAdvancements = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile Consumer<String> chatCommands;
     // Ostinato: Grim Post flags a block-place (or slot change) that arrives while
     // sentFlying is still set and then sees the answering pong before the tick's
@@ -403,16 +410,133 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
 
     @Override
     public void queueBreakBlock(int x, int y, int z) {
-        HeadlessLiveDriver current = live;
-        if (current != null) {
-            pathingLines.add("goto " + x + " " + y + " " + z);
-        }
+        pathingLines.add("mine_at " + x + " " + y + " " + z);
     }
 
     @Override
     public boolean isDriverBusy() {
         HeadlessLiveDriver current = live;
         return current != null && (current.controlsMovement() || current.baritone().getPathingBehavior().planning());
+    }
+
+    @Override
+    public String teamName() {
+        return teams.teamOf(username);
+    }
+
+    @Override
+    public String teamOf(String playerName) {
+        return teams.teamOf(playerName);
+    }
+
+    @Override
+    public void setNeutralTeams(java.util.Collection<String> teamNames) {
+        teams.setNeutralTeams(teamNames);
+    }
+
+    @Override
+    public void setSanctuaryBounds(int minX, int minZ, int maxX, int maxZ) {
+        teams.setSanctuaryBounds(minX, minZ, maxX, maxZ);
+    }
+
+    @Override
+    public void startPvp(String targetSpec) {
+        String spec = (targetSpec == null || targetSpec.isBlank()) ? "@players" : targetSpec.trim();
+        pathingLines.add("pvp " + spec);
+    }
+
+    @Override
+    public void stopPvp() {
+        pathingLines.add("pvp @stop");
+    }
+
+    @Override
+    public boolean isPvpActive() {
+        HeadlessLiveDriver current = live;
+        return current != null && current.pvpActive();
+    }
+
+    @Override
+    public int experienceLevel() {
+        HeadlessPlayer body = inventory.player();
+        return body != null ? body.experienceLevel : lastExpLevel;
+    }
+
+    @Override
+    public void publishCompetitionTelemetry(String json) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc != null) {
+            fc.setCompetitionTelemetryJson(json);
+        }
+    }
+
+    @Override
+    public void selectMerchantTrade(int offerIndex) {
+        inventory.selectTrade(offerIndex);
+    }
+
+    @Override
+    public double[] fleetBotPosition(String targetBot) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc == null || targetBot == null) {
+            return null;
+        }
+        HeadlessFleetController.ManagedBot mb = fc.getBot(targetBot);
+        if (mb == null || !mb.bot().isConnected() || !mb.bot().spawnKnown()) {
+            return null;
+        }
+        return new double[]{mb.bot().x(), mb.bot().y(), mb.bot().z()};
+    }
+
+    @Override
+    public char fleetBotDimension(String targetBot) {
+        HeadlessFleetController fc = this.fleetController;
+        if (fc == null || targetBot == null) {
+            return '?';
+        }
+        HeadlessFleetController.ManagedBot mb = fc.getBot(targetBot);
+        return mb == null ? '?' : mb.bot().dimensionChar();
+    }
+
+    @Override
+    public int deathCount() {
+        return deaths.get();
+    }
+
+    @Override
+    public void attackEntity(Entity target) {
+        HeadlessLiveDriver current = live;
+        if (current == null || target == null || target.isRemoved()) {
+            return;
+        }
+        current.controller().syncHeldItem();
+        send(new net.minecraft.network.protocol.game.ServerboundAttackPacket(target.getId()));
+        send(net.minecraft.network.protocol.game.ServerboundPunchPacket.INSTANCE);
+        current.player().resetAttackStrengthTicker();
+    }
+
+    @Override
+    public void useHeldItem() {
+        HeadlessLiveDriver current = live;
+        if (current == null) {
+            return;
+        }
+        current.controller().syncHeldItem();
+        current.controller().useHeldItem(net.minecraft.world.InteractionHand.MAIN_HAND, yRot, xRot);
+    }
+
+    @Override
+    public void dropHeldItem(boolean all) {
+        HeadlessLiveDriver current = live;
+        if (current == null) {
+            return;
+        }
+        current.controller().dropHeld(all);
+    }
+
+    @Override
+    public java.util.Map<String, String> completedAdvancements() {
+        return java.util.Map.copyOf(completedAdvancements);
     }
 
     public HeadlessSwarmLink swarmLink() {
@@ -562,6 +686,49 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             event("ignored " + p.getClass().getSimpleName());
             return;
         }
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket advPkt) {
+            if (advPkt.shouldReset()) {
+                advancementMeta.clear();
+                advancementReqs.clear();
+                completedAdvancements.clear();
+            }
+            for (var pa : advPkt.added()) {
+                var holder = pa.advancement();
+                if (holder == null) continue;
+                String path = holder.id().getPath();
+                if (path.startsWith("recipes/")) continue;
+                var adv = holder.value();
+                if (adv.isRoot() || adv.display().isEmpty()) continue;
+                var disp = adv.display().get();
+                String type = disp.type() != null ? disp.type().name() : "TASK";
+                String title = disp.title() != null ? disp.title().getString() : path;
+                advancementMeta.put(path, type + "|" + title);
+                advancementReqs.put(path, adv.requirements());
+            }
+            for (var removed : advPkt.removed()) {
+                String path = removed.getPath();
+                advancementMeta.remove(path);
+                advancementReqs.remove(path);
+                completedAdvancements.remove(path);
+            }
+            for (var entry : advPkt.progress().entrySet()) {
+                String path = entry.getKey().getPath();
+                if (path.startsWith("recipes/")) continue;
+                var prog = entry.getValue();
+                if (prog == null) continue;
+                var req = advancementReqs.get(path);
+                if (req != null) {
+                    prog.update(req);
+                }
+                if (prog.isDone()) {
+                    String meta = advancementMeta.get(path);
+                    if (meta != null) {
+                        completedAdvancements.put(path, meta);
+                    }
+                }
+            }
+            return;
+        }
         if (p instanceof ClientboundSystemChatPacket) {
             String text = ((ClientboundSystemChatPacket) p).content().getString();
             event("chat: " + text);
@@ -644,11 +811,18 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             respawnClickTick = -1L;
             awaitingRespawn = false;
             dimension = login.commonPlayerSpawnInfo().dimension().identifier().toString();
+            int minY = -64;
+            int height = 384;
             try {
-                chunks.setDimension(login.commonPlayerSpawnInfo().dimensionType().value().minY(),
-                        login.commonPlayerSpawnInfo().dimensionType().value().height());
+                minY = login.commonPlayerSpawnInfo().dimensionType().value().minY();
+                height = login.commonPlayerSpawnInfo().dimensionType().value().height();
+                chunks.setDimension(minY, height);
             } catch (RuntimeException e) {
                 event("dimension type not resolvable, keeping -64/384 default: " + e);
+            }
+            HeadlessLevel loginLevel = hostLevel;
+            if (loginLevel != null) {
+                loginLevel.setDimension(dimension, minY, height);
             }
             spawnKnown = false;
             loadedSent = false;
@@ -716,9 +890,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         if (p instanceof ClientboundSetChunkCacheCenterPacket) {
             chunkCenterX = ((ClientboundSetChunkCacheCenterPacket) p).getX();
             chunkCenterZ = ((ClientboundSetChunkCacheCenterPacket) p).getZ();
-            // Keep +2 chunk retention margin over server viewDistance so local pruning never creates
+            // Keep +4 chunk retention margin over server viewDistance so local pruning never creates
             // unloaded black-hole chunks that the server still thinks the client holds.
-            int keepRadius = chunkRadius >= 0 ? chunkRadius + 2 : -1;
+            int keepRadius = chunkRadius >= 0 ? chunkRadius + 4 : -1;
             int dropped = chunks.retainAround(chunkCenterX, chunkCenterZ, keepRadius);
             if (dropped > 0) {
                 event("chunk center " + chunkCenterX + "," + chunkCenterZ
@@ -729,7 +903,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         }
         if (p instanceof ClientboundSetChunkCacheRadiusPacket) {
             chunkRadius = chunks.effectiveRetentionRadius(((ClientboundSetChunkCacheRadiusPacket) p).getRadius());
-            int keepRadius = chunkRadius >= 0 ? chunkRadius + 2 : -1;
+            int keepRadius = chunkRadius >= 0 ? chunkRadius + 4 : -1;
             int dropped = chunks.retainAround(chunkCenterX, chunkCenterZ, keepRadius);
             event("chunk radius " + chunkRadius
                     + (dropped > 0 ? " dropped=" + dropped + " remain=" + chunks.chunkCount() : ""));
@@ -749,11 +923,20 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             // received (Grim GroundSpoof "claimed false" on the arena's post-respawn teleport, Phase 5 scale-grim4).
             if (!newDimension.equals(dimension)) {
                 chunks.clear();
+                entities.clear();
+                int minY = newDimension.contains("overworld") ? -64 : 0;
+                int height = newDimension.contains("overworld") ? 384 : 256;
                 try {
-                    chunks.setDimension(respawn.commonPlayerSpawnInfo().dimensionType().value().minY(),
-                            respawn.commonPlayerSpawnInfo().dimensionType().value().height());
+                    minY = respawn.commonPlayerSpawnInfo().dimensionType().value().minY();
+                    height = respawn.commonPlayerSpawnInfo().dimensionType().value().height();
+                    chunks.setDimension(minY, height);
                 } catch (RuntimeException e) {
-                    event("dimension type not resolvable, keeping the previous height: " + e);
+                    chunks.setDimension(minY, height);
+                    event("dimension type not resolvable, using fallback " + minY + "/" + height + ": " + e);
+                }
+                HeadlessLevel lvl = hostLevel;
+                if (lvl != null) {
+                    lvl.setDimension(newDimension, minY, height);
                 }
             }
             dimension = newDimension;
@@ -862,9 +1045,35 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
             }
             return;
         }
-        if (p instanceof net.minecraft.network.protocol.game.ClientboundGameEventPacket gameEvent
-                && gameEvent.getEvent() == net.minecraft.network.protocol.game.ClientboundGameEventPacket.IMMEDIATE_RESPAWN) {
-            showDeathScreen = gameEvent.getParam() == 0.0f; // ClientPacketListener.handleGameEvent
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundGameEventPacket gameEvent) {
+            if (gameEvent.getEvent() == net.minecraft.network.protocol.game.ClientboundGameEventPacket.IMMEDIATE_RESPAWN) {
+                showDeathScreen = gameEvent.getParam() == 0.0f; // ClientPacketListener.handleGameEvent
+                return;
+            }
+            if (gameEvent.getEvent() == net.minecraft.network.protocol.game.ClientboundGameEventPacket.WIN_GAME) {
+                // Entering the End exit portal sends WIN_GAME; send PERFORM_RESPAWN to skip credits and return to Overworld.
+                send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+                event("WIN_GAME received (param=" + gameEvent.getParam() + "); sent PERFORM_RESPAWN");
+                return;
+            }
+        }
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundSetTimePacket time) {
+            HeadlessLevel lvl = hostLevel;
+            if (lvl != null) {
+                lvl.handleSetTime(time.gameTime(), time.clockUpdates());
+            }
+            return;
+        }
+        if (p instanceof net.minecraft.network.protocol.game.ClientboundSetExperiencePacket exp) {
+            lastExpProgress = exp.getExperienceProgress();
+            lastTotalExp = exp.getTotalExperience();
+            lastExpLevel = exp.getExperienceLevel();
+            HeadlessPlayer body = inventory.player();
+            if (body != null) {
+                body.experienceProgress = lastExpProgress;
+                body.totalExperience = lastTotalExp;
+                body.experienceLevel = lastExpLevel;
+            }
             return;
         }
         if (p instanceof ClientboundUpdateAttributesPacket attrs) {
@@ -909,8 +1118,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 }
             }
         }
-        // Ostinato: while a fight is on, packets about this bot's own player (effects, cooldowns, absorption, hurt)
-        if (entities.mirror() && HeadlessSelfMirror.handle(inventory.player(), p, playerId)) {
+        // Ostinato: always apply packets about this bot's own player (effects, cooldowns, absorption, hurt, use-item end)
+        // so survival tasks, buckets, shields, potions, and pearls see accurate vanilla state even outside #pvp.
+        if (HeadlessSelfMirror.handle(inventory.player(), p, playerId)) {
             return;
         }
         if (entities.handle(p, playerId)) {
@@ -1437,7 +1647,7 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 if (state != State.PLAY || !spawnKnown) {
                     throw new IllegalStateException("pathing host requires a spawned play session");
                 }
-                HeadlessLevel level = HeadlessLevel.create(chunks, registryAccess);
+                HeadlessLevel level = HeadlessLevel.create(chunks, registryAccess, dimension);
                 level.bindEntityTracker(entities);
                 level.setDifficulty(difficulty, difficultyLocked);
                 hostLevel = level;
@@ -1451,6 +1661,9 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
                 player.getFoodData().setFoodLevel(lastFood);
                 player.getFoodData().setSaturation(lastSaturation);
                 player.setAirSupply(lastAirSupply);
+                player.experienceProgress = lastExpProgress;
+                player.totalExperience = lastTotalExp;
+                player.experienceLevel = lastExpLevel;
                 inventory.bind(player);
                 HeadlessLiveDriver created = new HeadlessLiveDriver(this, player, level);
                 if (swarmLink != null) {
@@ -1864,6 +2077,10 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
 
     int lastAirSupply() {
         return lastAirSupply;
+    }
+
+    boolean hasActiveAgent() {
+        return agent != null;
     }
 
     public int food() {

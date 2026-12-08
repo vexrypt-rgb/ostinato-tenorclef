@@ -136,6 +136,17 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
         attack(e -> e instanceof Enemy, "hostiles");
     }
 
+    /** Hostile mobs safe to engage directly in survival (excludes Creepers, Ender Dragon, and neutral Endermen/Piglins). */
+    public void attackSurvivalMobs() {
+        attack(e -> {
+            if (!(e instanceof Enemy)) return false;
+            String id = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
+            return !id.equals("creeper") && !id.equals("enderman")
+                    && !id.equals("zombified_piglin") && !id.equals("piglin")
+                    && !id.equals("ender_dragon");
+        }, "mobs");
+    }
+
     private boolean matches(LivingEntity e) {
         // Ostinato: never a teammate (a host without teams, the client, answers false: unchanged there)
         if (teammate(e)) return false;

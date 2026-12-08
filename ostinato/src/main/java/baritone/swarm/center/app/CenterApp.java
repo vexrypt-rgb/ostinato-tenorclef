@@ -138,6 +138,8 @@ public final class CenterApp {
             }
             if (liveHeadless != null) {
                 shell.setOnScaleFleet(liveHeadless::scaleFleet);
+                shell.setOnCityDimensionChange(liveHeadless::setActiveDimension);
+                shell.setOnCityCameraFocus(xyz -> liveHeadless.setCameraFocus(xyz[0], xyz[1], xyz[2]));
                 shell.setAcademyHandlers(
                         planJson -> liveHeadless.startAcademy(planJson, body -> SwingUtilities.invokeLater(() -> shell.academyView().reply(body))),
                         abort -> liveHeadless.stopAcademy(abort, body -> SwingUtilities.invokeLater(() -> shell.academyView().reply(body))));
@@ -151,6 +153,7 @@ public final class CenterApp {
                     shell.update(view, read);
                     if (liveHeadless != null) {
                         shell.updateCity(liveHeadless.cityWorld(), liveHeadless.cityTelemetry(), view);
+                        shell.updateCompetition(liveHeadless.competitionTelemetry());
                         shell.updateAcademy(liveHeadless.academyTelemetry(), view);
                     }
                     probe.after(shell, view);
@@ -688,6 +691,7 @@ public final class CenterApp {
         private String state;
         private int shot;
         private long nextMap;
+        private boolean cityWorldSnapped;
 
         Probe(Logger logger, Path shots) {
             this.logger = logger;
@@ -700,6 +704,10 @@ public final class CenterApp {
                 state = now;
                 logger.line("state " + now);
                 snap(shell, shell.shown().wire() + "-" + shell.themeName());
+            } else if (!cityWorldSnapped && shell.shown() == CenterLayout.CITY
+                    && shell.cityView() != null && shell.cityView().canvas().loadedSections() > 0) {
+                cityWorldSnapped = true;
+                snap(shell, "city-" + shell.themeName() + "-world");
             }
             if (shell.shown() != CenterLayout.MAP || view.readAtMs() < nextMap) {
                 return;

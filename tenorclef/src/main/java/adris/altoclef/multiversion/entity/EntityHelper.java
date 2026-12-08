@@ -13,8 +13,18 @@ public class EntityHelper {
 
     //#if MC >= 12100
     public static boolean isInNetherPortal(Entity entity) {
-       return (entity.portalManager != null && ((PortalManagerAccessor)entity.portalManager).accessPortal() instanceof NetherPortalBlock && entity.portalManager.isInPortal())
-               || entity.getPortalCooldown() > 0;
+        if (entity.getPortalCooldown() > 0) {
+            return true;
+        }
+        if (entity.portalManager == null || !entity.portalManager.isInPortal()) {
+            return false;
+        }
+        if (entity.portalManager instanceof PortalManagerAccessor acc) {
+            return acc.accessPortal() instanceof NetherPortalBlock;
+        }
+        // Headless fallback (no Fabric Mixins): check if standing in a Nether Portal block
+        var w = adris.altoclef.headless.BotClientBridge.world();
+        return w != null && w.getBlockState(entity.getBlockPos()).getBlock() instanceof NetherPortalBlock;
     }
     //#endif
 

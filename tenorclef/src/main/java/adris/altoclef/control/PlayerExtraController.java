@@ -52,8 +52,12 @@ public class PlayerExtraController {
         // "eating" and a zombie killed the bot. Let the bite finish unless the target is hostile.
         if (mod.getFoodChain().isTryingToEat() && !(entity instanceof net.minecraft.entity.mob.HostileEntity)) return;
         if (inRange(entity)) {
-            mod.getController().attackEntity(mod.getPlayer(), entity);
-            mod.getPlayer().swingHand(Hand.MAIN_HAND);
+            if (adris.altoclef.headless.BotClientBridge.isHeadless()) {
+                adris.altoclef.headless.BotClientBridge.attackEntity(entity);
+            } else {
+                mod.getController().attackEntity(mod.getPlayer(), entity);
+                mod.getPlayer().swingHand(Hand.MAIN_HAND);
+            }
         }
     }
 }

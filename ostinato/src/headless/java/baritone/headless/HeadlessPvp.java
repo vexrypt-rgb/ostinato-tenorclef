@@ -77,6 +77,12 @@ final class HeadlessPvp {
         begin();
     }
 
+    /** Non-creeper survival hostiles (skeletons, zombies, spiders, blazes, wither skeletons, shulkers, etc.). */
+    void startSurvivalMobs() {
+        process().attackSurvivalMobs();
+        begin();
+    }
+
     void cancel() {
         if (running && built() != null) {
             built().onLostControl();

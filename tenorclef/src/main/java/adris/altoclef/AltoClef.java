@@ -350,10 +350,25 @@ public class AltoClef implements ModInitializer {
         runEnqueuedPostInits();
     }
 
+    private long lastHeadlessErrLogMs = 0L;
+
     public void onHeadlessTick() {
-        onClientTick();
+        try {
+            onClientTick();
+        } catch (Throwable t) {
+            long now = System.currentTimeMillis();
+            if (now - lastHeadlessErrLogMs >= 5000L) {
+                lastHeadlessErrLogMs = now;
+                StackTraceElement[] st = t.getStackTrace();
+                String loc = st.length > 0 ? st[0].toString() : "unknown";
+                String loc2 = st.length > 1 ? " <- " + st[1] : "";
+                System.err.println("[HeadlessTickErr " + BotClientBridge.botIdOrNull() + "] "
+                        + t.getClass().getSimpleName() + ": " + t.getMessage() + " at " + loc + loc2);
+            }
+        }
         try {
             adris.altoclef.commands.CityCommand.tickCoordinator(this);
+            adris.altoclef.commands.CompetitionCommand.tickCoordinator(this);
         } catch (Throwable ignored) {
         }
     }
@@ -535,7 +550,10 @@ public class AltoClef implements ModInitializer {
         getExtraBaritoneSettings().canWalkOnEndPortal(false);
         getClientBaritoneSettings().freeLook.value = false;
         getClientBaritoneSettings().overshootTraverse.value = false;
-        getClientBaritoneSettings().allowOvershootDiagonalDescend.value = true;
+        getClientBaritoneSettings().allowOvershootDiagonalDescend.value = false;
+        // Eliminate fatal cliff/ravine drops in headless survival (never plan 20-block MLG leaps or lethal ledges)
+        getClientBaritoneSettings().allowWaterBucketFall.value = false;
+        getClientBaritoneSettings().maxFallHeightNoWater.value = 2;
         getClientBaritoneSettings().allowInventory.value = true;
         getClientBaritoneSettings().allowParkour.value = false;
         // S295: Ostinato sprintJump (on by default since 86b1c6ae) took "Wrong Y coordinate" from ~5 to 650-1800

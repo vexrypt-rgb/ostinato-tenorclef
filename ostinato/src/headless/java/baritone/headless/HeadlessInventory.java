@@ -22,6 +22,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundPlaceGhostRecipePacket;
 import net.minecraft.network.protocol.game.ClientboundRecipeBookAddPacket;
@@ -31,6 +32,8 @@ import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundPlaceRecipePacket;
+import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
+import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.util.HashOps;
 import net.minecraft.world.entity.player.Inventory;
@@ -185,6 +188,20 @@ public final class HeadlessInventory {
         placeRecipePackets++;
     }
 
+    /** Selects a merchant trade index on an open {@link MerchantMenu} and notifies the server. */
+    public void selectTrade(int offerIndex) {
+        if (player == null || bot == null || offerIndex < 0) {
+            return;
+        }
+        synchronized (player.getInventory()) {
+            if (player.containerMenu instanceof MerchantMenu merchantMenu) {
+                merchantMenu.setSelectionHint(offerIndex);
+                merchantMenu.tryMoveItems(offerIndex);
+                bot.send(new ServerboundSelectTradePacket(offerIndex));
+            }
+        }
+    }
+
     public void closeContainer() {
         if (player == null || bot == null) {
             return;
@@ -299,6 +316,7 @@ public final class HeadlessInventory {
         return packet instanceof ClientboundContainerSetContentPacket
                 || packet instanceof ClientboundContainerSetSlotPacket
                 || packet instanceof ClientboundContainerSetDataPacket
+                || packet instanceof ClientboundMerchantOffersPacket
                 || packet instanceof ClientboundSetHeldSlotPacket
                 || packet instanceof ClientboundSetPlayerInventoryPacket
                 || packet instanceof ClientboundOpenScreenPacket
@@ -326,6 +344,9 @@ public final class HeadlessInventory {
             if (packet instanceof ClientboundContainerSetDataPacket data) {
                 return applyData(data);
             }
+            if (packet instanceof ClientboundMerchantOffersPacket offers) {
+                return applyMerchantOffers(offers);
+            }
             if (packet instanceof ClientboundSetHeldSlotPacket held) {
                 if (Inventory.isHotbarSlot(held.slot())) {
                     player.getInventory().setSelectedSlot(held.slot());
@@ -336,6 +357,19 @@ public final class HeadlessInventory {
                 applyRawSlot(inv.slot(), inv.contents().copy());
                 return true;
             }
+        }
+        return false;
+    }
+
+    private boolean applyMerchantOffers(ClientboundMerchantOffersPacket offers) {
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu instanceof MerchantMenu merchant && menu.containerId == offers.getContainerId()) {
+            merchant.setOffers(offers.getOffers());
+            merchant.setXp(offers.getVillagerXp());
+            merchant.setMerchantLevel(offers.getVillagerLevel());
+            merchant.setShowProgressBar(offers.showProgress());
+            merchant.setCanRestock(offers.canRestock());
+            return true;
         }
         return false;
     }

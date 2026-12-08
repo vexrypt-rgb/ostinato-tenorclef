@@ -24,10 +24,10 @@ import java.util.Map;
  */
 public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldDiffListener {
 
-    public static final int MAX_SECTIONS = 512;
-    public static final int MAX_DIFFS = 32_768;
+    public static final int MAX_SECTIONS = 16_384;
+    public static final int MAX_DIFFS = 65_536;
     public static final int DEFAULT_MIN_Y = -64;
-    public static final int DEFAULT_MAX_Y = 160;
+    public static final int DEFAULT_MAX_Y = 256;
 
     private static final short AIR_ID = 0;
 
@@ -123,13 +123,10 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
             if (worldY0 + 15 < DEFAULT_MIN_Y || worldY0 > DEFAULT_MAX_Y) {
                 continue;
             }
-            if (focusSet) {
-                int dx = Math.abs(cx - focusSx);
-                int dz = Math.abs(cz - focusSz);
-                int dy = sy - focusSy;
-                if (dx > 6 || dz > 6 || dy < -2 || dy > 2) {
-                    continue;
-                }
+            // Keep surface + shallow caves + towers (Y=32..191) across the ENTIRE world wherever any bot roams
+            // (never drop chunks horizontally by distance from spawn!), skipping deep underground stone Y<32.
+            if (focusSet && (sy < 2 || sy > 11)) {
+                continue;
             }
             ingestSection(cx, sy, cz, pc);
         }
@@ -160,41 +157,40 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
             }
             long key = sectionKey(sx, sy, sz);
             Section existing = sections.get(key);
-            if (existing == null) {
-                if (focusSet && sections.size() >= maxSections) {
-                    int incDist = sectionDistSq(sx, sy, sz);
-                    long farthestKey = -1L;
-                    int farthestDist = -1;
-                    for (Map.Entry<Long, Section> e : sections.entrySet()) {
-                        Section cand = e.getValue();
-                        int d = sectionDistSq(cand.sx, cand.sy, cand.sz);
-                        if (d > farthestDist) {
-                            farthestDist = d;
-                            farthestKey = e.getKey();
-                        }
-                    }
-                    if (incDist >= farthestDist) {
-                        return; // Keep closer city/Backrooms sections instead of churning outer chunks
-                    }
-                    if (farthestKey != -1L) {
-                        sections.remove(farthestKey);
-                        evictedSections++;
-                    }
-                }
+            boolean wasNew = (existing == null);
+            if (wasNew) {
                 existing = new Section(sx, sy, sz);
                 putSectionWithLru(key, existing);
             }
-            int wx0 = sx << 4;
-            int wy0 = sy << 4;
-            int wz0 = sz << 4;
-            for (int idx = 0; idx < 4096; idx++) {
-                short next = scratch[idx];
-                if (existing.blocks[idx] != next) {
-                    existing.blocks[idx] = next;
-                    int ly = (idx >> 8) & 15;
-                    int lz = (idx >> 4) & 15;
-                    int lx = idx & 15;
-                    recordDiff(wx0 + lx, wy0 + ly, wz0 + lz, next);
+            if (wasNew) {
+                System.arraycopy(scratch, 0, existing.blocks, 0, 4096);
+                seq++;
+            } else {
+                int changed = 0;
+                for (int idx = 0; idx < 4096; idx++) {
+                    if (existing.blocks[idx] != scratch[idx]) {
+                        changed++;
+                    }
+                }
+                if (changed > 0) {
+                    if (changed <= 128) {
+                        int wx0 = sx << 4;
+                        int wy0 = sy << 4;
+                        int wz0 = sz << 4;
+                        for (int idx = 0; idx < 4096; idx++) {
+                            short next = scratch[idx];
+                            if (existing.blocks[idx] != next) {
+                                existing.blocks[idx] = next;
+                                int ly = (idx >> 8) & 15;
+                                int lz = (idx >> 4) & 15;
+                                int lx = idx & 15;
+                                recordDiff(wx0 + lx, wy0 + ly, wz0 + lz, next);
+                            }
+                        }
+                    } else {
+                        System.arraycopy(scratch, 0, existing.blocks, 0, 4096);
+                        seq++;
+                    }
                 }
             }
             existing.nonAirCount = nonAir;
@@ -246,56 +242,219 @@ public final class HeadlessWorldDiffTracker implements HeadlessChunkStore.WorldD
         }
     }
 
-    /** Full bounded snapshot JSON for {@code GET /center/world/snapshot}. */
+    /** Full bounded snapshot JSON for {@code GET /center/world/snapshot} (direct tests). */
     public synchronized JsonObject snapshotJson(int maxSectionsOut) {
-        int cap = maxSectionsOut <= 0 ? maxSections : Math.min(maxSectionsOut, maxSections);
-        JsonObject root = new JsonObject();
-        root.addProperty("seq", seq);
-        root.addProperty("sectionCount", sections.size());
-        root.addProperty("evictedSections", evictedSections);
-        JsonArray pal = new JsonArray();
-        for (String name : idToName) {
-            pal.add(name);
-        }
-        root.add("palette", pal);
+        return com.google.gson.JsonParser.parseString(snapshotJsonString(maxSectionsOut, null, null, null)).getAsJsonObject();
+    }
 
-        JsonArray secArr = new JsonArray();
-        // Emit sections closest to focus (or most recently touched when focus is unset) up to cap
-        List<Section> list = new ArrayList<>(sections.values());
-        if (focusSet) {
-            list.sort((a, b) -> {
-                int da = sectionDistSq(a.sx, a.sy, a.sz);
-                int db = sectionDistSq(b.sx, b.sy, b.sz);
+    public synchronized String snapshotJsonString(int maxSectionsOut) {
+        return snapshotJsonString(maxSectionsOut, null, null, null);
+    }
+
+    public synchronized String snapshotJsonString(int maxSectionsOut, Integer camWorldX, Integer camWorldY, Integer camWorldZ) {
+        return snapshotJsonString(maxSectionsOut, camWorldX, camWorldY, camWorldZ, List.of());
+    }
+
+    /**
+     * Zero-Gson streaming JSON serializer for {@code GET /center/world/snapshot}.
+     * Combines camera-centered surface sections around {@code (camX, camY, camZ)} WITH live 3x3 chunk
+     * islands around every active bot in {@code botSectionAnchors} so far-out bots always render terrain
+     * under their feet even when the camera is zoomed out at spawn.
+     */
+    public synchronized String snapshotJsonString(int maxSectionsOut, Integer camWorldX, Integer camWorldY, Integer camWorldZ,
+                                                  List<int[]> botSectionAnchors) {
+        int cap = maxSectionsOut <= 0 ? maxSections : Math.min(maxSectionsOut, maxSections);
+        boolean[] opaque = new boolean[idToName.size()];
+        boolean[] water = new boolean[idToName.size()];
+        for (int i = 1; i < idToName.size(); i++) {
+            String n = idToName.get(i);
+            if ("water".equals(n)) {
+                water[i] = true;
+            } else if (!isNonOpaqueBlock(n)) {
+                opaque[i] = true;
+            }
+        }
+        final boolean hasAnchor = (camWorldX != null && camWorldZ != null) || focusSet;
+        final int anchorSx = camWorldX != null ? (camWorldX >> 4) : focusSx;
+        final int anchorSy = camWorldY != null ? (camWorldY >> 4) : (focusSet ? focusSy : 4);
+        final int anchorSz = camWorldZ != null ? (camWorldZ >> 4) : focusSz;
+
+        // 1. Reserve up to 45% of snapshot slots round-robin for active bots' live surface islands,
+        // prioritizing the FARTHEST bots from the camera first (near-camera bots are already covered by step 2).
+        List<Section> selected = new ArrayList<>(Math.min(cap, sections.size()));
+        java.util.HashSet<Long> seenKeys = new java.util.HashSet<>();
+        if (botSectionAnchors != null && !botSectionAnchors.isEmpty()) {
+            List<int[]> sortedAnchors = new ArrayList<>(botSectionAnchors);
+            sortedAnchors.sort((a, b) -> {
+                if (a == null || a.length < 3) return 1;
+                if (b == null || b.length < 3) return -1;
+                int da = (a[0] - anchorSx) * (a[0] - anchorSx) + (a[2] - anchorSz) * (a[2] - anchorSz);
+                int db = (b[0] - anchorSx) * (b[0] - anchorSx) + (b[2] - anchorSz) * (b[2] - anchorSz);
+                return Integer.compare(db, da); // farthest bots first!
+            });
+            int botBudget = Math.min(cap * 45 / 100, Math.max(64, sortedAnchors.size() * 10));
+            int[][] ringOffsets = {
+                    {0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+                    {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+            };
+            outer:
+            for (int[] off : ringOffsets) {
+                for (int dy : new int[]{0, 1, -1}) {
+                    for (int[] a : sortedAnchors) {
+                        if (selected.size() >= botBudget) break outer;
+                        if (a == null || a.length < 3) continue;
+                        int sx = a[0] + off[0];
+                        int sy = a[1] + dy;
+                        int sz = a[2] + off[1];
+                        long k = sectionKey(sx, sy, sz);
+                        if (!seenKeys.contains(k)) {
+                            Section s = sections.get(k);
+                            if (s != null && s.nonAirCount > 0) {
+                                seenKeys.add(k);
+                                selected.add(s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Fill remaining slots with surface-band sections closest to camera focus
+        List<Section> remaining = new ArrayList<>(sections.size());
+        for (Map.Entry<Long, Section> e : sections.entrySet()) {
+            if (!seenKeys.contains(e.getKey()) && e.getValue().nonAirCount > 0) {
+                remaining.add(e.getValue());
+            }
+        }
+        if (hasAnchor) {
+            remaining.sort((a, b) -> {
+                int aBand = (a.sy >= anchorSy - 1 && a.sy <= anchorSy + 1) ? 0 : 1;
+                int bBand = (b.sy >= anchorSy - 1 && b.sy <= anchorSy + 1) ? 0 : 1;
+                if (aBand != bBand) return Integer.compare(aBand, bBand);
+                int dxa = a.sx - anchorSx, dza = a.sz - anchorSz;
+                int dxb = b.sx - anchorSx, dzb = b.sz - anchorSz;
+                int ha = dxa * dxa + dza * dza;
+                int hb = dxb * dxb + dzb * dzb;
+                if (ha != hb) return Integer.compare(ha, hb);
+                int dya = a.sy - anchorSy, dyb = b.sy - anchorSy;
+                int da = ha + dya * dya * 4;
+                int db = hb + dyb * dyb * 4;
                 if (da != db) return Integer.compare(da, db);
                 return Long.compare(b.touchedSeq, a.touchedSeq);
             });
         } else {
-            list.sort((a, b) -> Long.compare(b.touchedSeq, a.touchedSeq));
+            remaining.sort((a, b) -> Long.compare(b.touchedSeq, a.touchedSeq));
         }
+        for (Section s : remaining) {
+            if (selected.size() >= cap) break;
+            selected.add(s);
+        }
+        List<Section> list = selected;
+
+        StringBuilder sb = new StringBuilder(65536);
+        sb.append("{\"seq\":").append(seq)
+                .append(",\"sectionCount\":").append(sections.size())
+                .append(",\"evictedSections\":").append(evictedSections)
+                .append(",\"palette\":[");
+        for (int i = 0; i < idToName.size(); i++) {
+            if (i > 0) sb.append(',');
+            appendJsonString(sb, idToName.get(i));
+        }
+        sb.append("],\"sections\":[");
         int limit = Math.min(cap, list.size());
+        int emittedSections = 0;
         for (int i = 0; i < limit; i++) {
             Section s = list.get(i);
             if (s.nonAirCount == 0) {
                 continue;
             }
-            JsonObject so = new JsonObject();
-            so.addProperty("sx", s.sx);
-            so.addProperty("sy", s.sy);
-            so.addProperty("sz", s.sz);
-            // Compact flat int triples [localIdx, blockId, ...] for non-air blocks only
-            JsonArray cells = new JsonArray();
-            for (int idx = 0; idx < 4096; idx++) {
-                short id = s.blocks[idx];
-                if (id != AIR_ID) {
-                    cells.add(idx);
-                    cells.add(id);
+            short[] b = s.blocks;
+            Section sPx = sections.get(sectionKey(s.sx + 1, s.sy, s.sz));
+            Section sNx = sections.get(sectionKey(s.sx - 1, s.sy, s.sz));
+            Section sPy = sections.get(sectionKey(s.sx, s.sy + 1, s.sz));
+            Section sNy = sections.get(sectionKey(s.sx, s.sy - 1, s.sz));
+            Section sPz = sections.get(sectionKey(s.sx, s.sy, s.sz + 1));
+            Section sNz = sections.get(sectionKey(s.sx, s.sy, s.sz - 1));
+            short[] bPx = sPx != null ? sPx.blocks : null;
+            short[] bNx = sNx != null ? sNx.blocks : null;
+            short[] bPy = sPy != null ? sPy.blocks : null;
+            short[] bNy = sNy != null ? sNy.blocks : null;
+            short[] bPz = sPz != null ? sPz.blocks : null;
+            short[] bNz = sNz != null ? sNz.blocks : null;
+
+            int secStartLen = sb.length();
+            if (emittedSections > 0) sb.append(',');
+            sb.append("{\"sx\":").append(s.sx)
+                    .append(",\"sy\":").append(s.sy)
+                    .append(",\"sz\":").append(s.sz)
+                    .append(",\"c\":[");
+            boolean firstCell = true;
+            for (int ly = 0; ly < 16; ly++) {
+                int yOff = ly << 8;
+                for (int lz = 0; lz < 16; lz++) {
+                    int zOff = lz << 4;
+                    int yzOff = yOff | zOff;
+                    for (int lx = 0; lx < 16; lx++) {
+                        int idx = yzOff | lx;
+                        short id = b[idx];
+                        if (id == AIR_ID) {
+                            continue;
+                        }
+                        if (opaque[id] || water[id]) {
+                            short nPx = lx < 15 ? b[idx + 1] : (bPx != null ? bPx[yzOff] : 0);
+                            short nNx = lx > 0 ? b[idx - 1] : (bNx != null ? bNx[yzOff | 15] : 0);
+                            short nPz = lz < 15 ? b[idx + 16] : (bPz != null ? bPz[yOff | lx] : 0);
+                            short nNz = lz > 0 ? b[idx - 16] : (bNz != null ? bNz[yOff | (15 << 4) | lx] : 0);
+                            short nPy = ly < 15 ? b[idx + 256] : (bPy != null ? bPy[zOff | lx] : 0);
+                            short nNy = ly > 0 ? b[idx - 256] : (bNy != null ? bNy[(15 << 8) | zOff | lx] : 0);
+                            if (opaque[id]) {
+                                if (opaque[nPx] && opaque[nNx] && opaque[nPz] && opaque[nNz]
+                                        && opaque[nPy] && opaque[nNy]) {
+                                    continue;
+                                }
+                            } else {
+                                if ((water[nPx] || opaque[nPx]) && (water[nNx] || opaque[nNx])
+                                        && (water[nPz] || opaque[nPz]) && (water[nNz] || opaque[nNz])
+                                        && (water[nPy] || opaque[nPy]) && (water[nNy] || opaque[nNy])) {
+                                    continue;
+                                }
+                            }
+                        }
+                        if (!firstCell) sb.append(',');
+                        firstCell = false;
+                        sb.append(idx).append(',').append(id);
+                    }
                 }
             }
-            so.add("c", cells);
-            secArr.add(so);
+            if (firstCell) {
+                sb.setLength(secStartLen); // Entirely buried underground section: omit cleanly
+            } else {
+                sb.append("]}");
+                emittedSections++;
+            }
         }
-        root.add("sections", secArr);
-        return root;
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static boolean isNonOpaqueBlock(String n) {
+        return n.contains("glass") || n.contains("fence") || n.contains("torch")
+                || n.contains("lantern") || n.contains("ladder") || n.contains("slab")
+                || n.contains("stairs") || n.contains("trapdoor") || n.contains("door")
+                || n.contains("grass") || n.contains("flower")
+                || n.equals("water") || n.equals("ice") || n.contains("carpet")
+                || n.contains("rail") || n.contains("sign") || n.contains("vine")
+                || n.contains("bush") || n.contains("fern") || n.contains("snow");
+    }
+
+    private static void appendJsonString(StringBuilder sb, String s) {
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') sb.append('\\');
+            sb.append(c);
+        }
+        sb.append('"');
     }
 
     /** Incremental block diffs since {@code sinceSeq} for {@code GET /center/world/diffs?since=<seq>}. */

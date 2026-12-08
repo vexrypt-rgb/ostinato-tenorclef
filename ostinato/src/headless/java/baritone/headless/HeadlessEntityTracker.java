@@ -223,18 +223,23 @@ public final class HeadlessEntityTracker {
     }
 
     /**
-     * One client tick of every remote living entity, when the mirror is on. A client does this in
-     * {@code ClientLevel.tickEntities}. An entity that throws is skipped for the rest of its life and counted.
+     * One client tick of every remote living entity when the mirror is on, plus always ticking
+     * {@link net.minecraft.world.entity.boss.enderdragon.EnderDragon} so its multi-part hitboxes
+     * ({@code head}, {@code getSubEntities()}) stay updated in survival End fights.
      */
     public void tick() {
         Level level = boundLevel;
-        if (!mirror || level == null) {
+        if (level == null) {
             return;
         }
+        boolean fullMirror = mirror;
         Runnable body = () -> {
             for (Tracked tracked : entities.values()) {
                 Entity e = tracked.entity;
                 if (e == null || e.isRemoved() || tracked.tickFailed || !(e instanceof net.minecraft.world.entity.LivingEntity)) {
+                    continue;
+                }
+                if (!fullMirror && !(e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)) {
                     continue;
                 }
                 try {

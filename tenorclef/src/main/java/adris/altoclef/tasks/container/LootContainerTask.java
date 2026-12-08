@@ -8,6 +8,7 @@ import adris.altoclef.trackers.storage.ContainerType;
 import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.Slot;
+import adris.altoclef.util.time.TimerGame;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.slot.SlotActionType;
@@ -23,6 +24,7 @@ public class LootContainerTask extends Task {
     public final BlockPos chest;
     public final List<Item> targets = new ArrayList<>();
     private final Predicate<ItemStack> check;
+    private final TimerGame openTimeout = new TimerGame(15);
     private boolean weDoneHere = false;
 
     public LootContainerTask(BlockPos chestPos, List<Item> items) {
@@ -40,6 +42,7 @@ public class LootContainerTask extends Task {
     @Override
     protected void onStart() {
         AltoClef mod = AltoClef.getInstance();
+        openTimeout.reset();
 
         mod.getBehaviour().push();
         for (Item item : targets) {
@@ -56,9 +59,15 @@ public class LootContainerTask extends Task {
             return null;
         }
         if (!ContainerType.screenHandlerMatches(ContainerType.CHEST)) {
+            if (openTimeout.elapsed()) {
+                AltoClef.getInstance().getBlockScanner().requestBlockUnreachable(chest, 0);
+                weDoneHere = true;
+                return null;
+            }
             setDebugState("Interact with container");
             return new InteractWithBlockTask(chest);
         }
+        openTimeout.reset();
         AltoClef mod = AltoClef.getInstance();
 
         ItemStack cursor = StorageHelper.getItemStackInCursorSlot();
@@ -75,6 +84,7 @@ public class LootContainerTask extends Task {
         }
         Optional<Slot> optimal = getAMatchingSlot(mod);
         if (optimal.isEmpty()) {
+            mod.getBlockScanner().requestBlockUnreachable(chest, 0);
             weDoneHere = true;
             return null;
         }

@@ -104,9 +104,11 @@ public class CraftingRecipeTracker extends Tracker{
         if (!shouldRebuild) return;
 
         // rebuild once we are in game
-        if (!AltoClef.inGame()) return;
+        if (!AltoClef.inGame() || adris.altoclef.headless.BotClientBridge.isHeadless()) return;
 
-        ClientPlayNetworkHandler networkHandler =  MinecraftClient.getInstance().getNetworkHandler();
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null) return;
+        ClientPlayNetworkHandler networkHandler = mc.getNetworkHandler();
         if (networkHandler == null) return;
 
         //#if MC >= 12102

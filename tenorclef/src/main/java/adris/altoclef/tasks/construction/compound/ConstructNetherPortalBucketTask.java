@@ -114,8 +114,9 @@ public class ConstructNetherPortalBucketTask extends Task {
     private Task lakeWander;
     private final MovementProgressChecker progressChecker = new MovementProgressChecker();
     private final TimeoutWanderTask wanderTask = new TimeoutWanderTask(5);
-    // Stored here to cache lava blacklist
+    // Stored here to cache liquid blacklists
     private final Task collectLavaTask = TaskCatalogue.getItemTask(Items.LAVA_BUCKET, 1);
+    private final Task collectWaterTask = TaskCatalogue.getItemTask(Items.WATER_BUCKET, 1);
     private final TimerGame refreshTimer = new TimerGame(11);
     // Stall recovery while crafting/collecting the 2nd bucket (or first if EarlyOverworld skipped)
     private final TimerGame bucketAcquireTimer = new TimerGame(75);
@@ -150,6 +151,7 @@ public class ConstructNetherPortalBucketTask extends Task {
     private long pinnedLakeSeenMs = 0;
     private java.lang.ref.WeakReference<Object> pinnedWorld = new java.lang.ref.WeakReference<>(null);
     private Task getToLakeTask = null;
+    private long getToLakeStartMs = 0L;
     private BlockPos currentDestroyTarget = null;
 
     private boolean firstSearch = false;
@@ -354,7 +356,7 @@ public class ConstructNetherPortalBucketTask extends Task {
             if (!mod.getItemStorage().hasItem(Items.WATER_BUCKET)) {
                 setDebugState("Getting water");
                 progressChecker.reset();
-                return TaskCatalogue.getItemTask(Items.WATER_BUCKET, 1);
+                return collectWaterTask;
             }
 
             boolean foundSpot = false;
@@ -389,12 +391,24 @@ public class ConstructNetherPortalBucketTask extends Task {
                         // Ostinato: S308. Drop the pin too, or we walk back onto a lake we just rejected.
                         if (pinnedLake != null && BlockPosVer.isWithinDistance(pinnedLake, lavaPos, 16)) pinnedLake = null;
                     } else {
-                        portalOrigin = foundPortalRegion.add(PORTAL_ORIGIN_RELATIVE_TO_REGION);
-                        portalLakePos = lavaPos;
-                        foundSpot = true;
+                        BlockPos candidateOrigin = foundPortalRegion.add(PORTAL_ORIGIN_RELATIVE_TO_REGION);
+                        // Reject portal sites sitting directly underneath an ocean floor (e.g. y=48 under y=62 water),
+                        // otherwise the bot floats endlessly at y=61 trying to dive down to portalOrigin.
+                        boolean underOcean = candidateOrigin.getY() < 60
+                                && mod.getWorld().getBlockState(new BlockPos(candidateOrigin.getX(), 62, candidateOrigin.getZ())).getBlock() == Blocks.WATER;
+                        if (underOcean) {
+                            Debug.logWarning("Skipping ocean-floor portal site at " + candidateOrigin.toShortString());
+                            unportalableLakes.add(lavaPos);
+                            if (pinnedLake != null && BlockPosVer.isWithinDistance(pinnedLake, lavaPos, 16)) pinnedLake = null;
+                        } else {
+                            portalOrigin = candidateOrigin;
+                            portalLakePos = lavaPos;
+                            foundSpot = true;
 
-                        getToLakeTask = new GetWithinRangeOfBlockTask(portalOrigin,7);
-                        return getToLakeTask;
+                            getToLakeTask = new GetWithinRangeOfBlockTask(portalOrigin, 7);
+                            getToLakeStartMs = System.currentTimeMillis();
+                            return getToLakeTask;
+                        }
                     }
                 } else {
                     Debug.logMessage("(lava lake not found)");
@@ -432,8 +446,24 @@ public class ConstructNetherPortalBucketTask extends Task {
             }
         }
 
-        if (BeatMinecraftTask.isTaskRunning(mod,getToLakeTask)) {
-            return getToLakeTask;
+        if (BeatMinecraftTask.isTaskRunning(mod, getToLakeTask)) {
+            if (System.currentTimeMillis() - getToLakeStartMs < 35_000L) {
+                return getToLakeTask;
+            }
+            Debug.logWarning("getToLakeTask stalled 35s trying to reach "
+                    + (portalOrigin != null ? portalOrigin.toShortString() : "portal") + " - blacklisting lake and relocating");
+            if (portalLakePos != null) {
+                unportalableLakes.add(portalLakePos);
+                mod.getBlockScanner().requestBlockUnreachable(portalLakePos, 0);
+            }
+            if (portalOrigin != null) {
+                unportalableLakes.add(portalOrigin);
+            }
+            getToLakeTask = null;
+            portalOrigin = null;
+            portalLakePos = null;
+            mod.getClientBaritone().getPathingBehavior().forceCancel();
+            return relocateLava(mod, mod.getPlayer().getBlockPos());
         }
 
         // We have a portal, now build it.

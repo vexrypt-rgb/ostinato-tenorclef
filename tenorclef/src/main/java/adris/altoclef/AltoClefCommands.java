@@ -92,7 +92,8 @@ public class AltoClefCommands {
                 new RanchCommand(),
                 new RoadCommand(),
                 new SpawnProofCommand(),
-                new CityCommand()
+                new CityCommand(),
+                new CompetitionCommand()
         );
     }
 }

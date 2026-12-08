@@ -94,10 +94,13 @@ public final class HeadlessFleetController {
     private final Map<String, Deque<ExecutionEntry>> executions = new ConcurrentHashMap<>();
     private final HeadlessSwarmBus swarmBus = new HeadlessSwarmBus();
     private final HeadlessWorldDiffTracker worldDiffs = new HeadlessWorldDiffTracker();
+    private final HeadlessWorldDiffTracker netherWorldDiffs = new HeadlessWorldDiffTracker(2048, HeadlessWorldDiffTracker.MAX_DIFFS);
+    private final HeadlessWorldDiffTracker endWorldDiffs = new HeadlessWorldDiffTracker(2048, HeadlessWorldDiffTracker.MAX_DIFFS);
     private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
     private final AtomicLong centerSeq = new AtomicLong();
     private final long startedAtMs = System.currentTimeMillis();
     private volatile String cityTelemetryJson = "";
+    private volatile String competitionTelemetryJson = "";
     private volatile int targetBotCount = 0;
     private volatile String scalePrefix = "CityBot";
     private final java.util.concurrent.atomic.AtomicInteger scaleNameCounter = new java.util.concurrent.atomic.AtomicInteger(1);
@@ -189,7 +192,18 @@ public final class HeadlessFleetController {
         SpawnedBot spawned = spawner.create(account, context, host, port);
         HeadlessBot bot = spawned.bot();
         bot.attachFleetController(this);
-        bot.chunks().setDiffListener(worldDiffs);
+        bot.chunks().setDiffListener(new HeadlessChunkStore.WorldDiffListener() {
+            @Override
+            public void onChunkLoaded(int cx, int cz, int minSection,
+                                      net.minecraft.world.level.chunk.PalettedContainer<net.minecraft.world.level.block.state.BlockState>[] sections) {
+                worldDiffsFor(bot.dimensionChar()).onChunkLoaded(cx, cz, minSection, sections);
+            }
+
+            @Override
+            public void onBlockChanged(int x, int y, int z, net.minecraft.world.level.block.state.BlockState state) {
+                worldDiffsFor(bot.dimensionChar()).onBlockChanged(x, y, z, state);
+            }
+        });
         HeadlessSwarmLink swarmLink = swarmBus.register(id, this);
         bot.attachSwarmLink(swarmLink);
         if (agentFactory != null) {
@@ -294,6 +308,75 @@ public final class HeadlessFleetController {
 
     public HeadlessWorldDiffTracker worldDiffs() {
         return worldDiffs;
+    }
+
+    /** Returns the bounded voxel/diff tracker for a specific dimension ({@code 'o'}, {@code 'n'}, or {@code 'e'}). */
+    public HeadlessWorldDiffTracker worldDiffsFor(char dim) {
+        return switch (dim) {
+            case 'n' -> netherWorldDiffs;
+            case 'e' -> endWorldDiffs;
+            default -> worldDiffs;
+        };
+    }
+
+    /** Returns live section coordinates {@code [sx, sy, sz]} of every connected bot currently in {@code dim}. */
+    public List<int[]> activeBotSectionAnchors(char dim) {
+        List<int[]> out = new ArrayList<>();
+        for (ManagedBot entry : bots.values()) {
+            HeadlessBot bot = entry.bot();
+            if (bot == null || !bot.isConnected()) continue;
+            if (bot.dimensionChar() != dim) continue;
+            int sx = ((int) Math.floor(bot.x())) >> 4;
+            int sy = ((int) Math.floor(bot.y())) >> 4;
+            int sz = ((int) Math.floor(bot.z())) >> 4;
+            out.add(new int[]{sx, sy, sz});
+        }
+        return out;
+    }
+
+    public static char parseDimParam(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return 'o';
+        }
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        if (low.startsWith("n") || low.contains("nether")) {
+            return 'n';
+        }
+        if (low.startsWith("e") || low.contains("end")) {
+            return 'e';
+        }
+        return 'o';
+    }
+
+    public void setCompetitionTelemetryJson(String json) {
+        this.competitionTelemetryJson = json == null ? "" : json;
+    }
+
+    public String competitionTelemetryJson() {
+        return competitionTelemetryJson;
+    }
+
+    public JsonObject competitionStatusJson() {
+        JsonObject root = new JsonObject();
+        Runtime rt = Runtime.getRuntime();
+        double usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0);
+        root.addProperty("currentBots", bots.size());
+        root.addProperty("ramUsedMb", Math.round(usedMb * 10.0) / 10.0);
+        root.addProperty("tpsX10", scheduler.tpsX10());
+        JsonObject seqByDim = new JsonObject();
+        seqByDim.addProperty("o", worldDiffs.currentSeq());
+        seqByDim.addProperty("n", netherWorldDiffs.currentSeq());
+        seqByDim.addProperty("e", endWorldDiffs.currentSeq());
+        root.add("worldSeqByDim", seqByDim);
+        String raw = competitionTelemetryJson;
+        if (raw != null && !raw.isBlank()) {
+            try {
+                root.add("telemetry", JsonParser.parseString(raw));
+            } catch (RuntimeException ignored) {
+                root.addProperty("telemetryRaw", raw);
+            }
+        }
+        return root;
     }
 
     public int targetBotCount() {
@@ -448,6 +531,11 @@ public final class HeadlessFleetController {
         root.addProperty("ramPerBotMb", count > 0 ? Math.round((usedMb / count) * 100.0) / 100.0 : 0.0);
         root.addProperty("worldSeq", worldDiffs.currentSeq());
         root.addProperty("worldSections", worldDiffs.sectionCount());
+        JsonObject seqByDim = new JsonObject();
+        seqByDim.addProperty("o", worldDiffs.currentSeq());
+        seqByDim.addProperty("n", netherWorldDiffs.currentSeq());
+        seqByDim.addProperty("e", endWorldDiffs.currentSeq());
+        root.add("worldSeqByDim", seqByDim);
         String raw = cityTelemetryJson;
         if (raw != null && !raw.isBlank()) {
             try {
@@ -795,6 +883,7 @@ public final class HeadlessFleetController {
         CoordinatorFeed coord = swarmBus.toCoordinatorFeed(hostBot, now, seq, defaultHost + ":" + defaultPort);
         root.add("coordinator", JsonParser.parseString(coord.toJson()));
         root.add("city", cityStatusJson());
+        root.add("competition", competitionStatusJson());
         return root;
     }
 

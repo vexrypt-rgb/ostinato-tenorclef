@@ -37,9 +37,22 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
     private final Map<HeadlessEndpoint, EndpointState> states = new LinkedHashMap<>();
     private final ConcurrentHashMap<String, HeadlessEndpoint> botOwners = new ConcurrentHashMap<>();
     private final CityVoxelWorld cityWorld = new CityVoxelWorld();
+    private final CityVoxelWorld netherWorld = new CityVoxelWorld();
+    private final CityVoxelWorld endWorld = new CityVoxelWorld();
+    private volatile char activeDimension = 'o';
     private volatile CityTelemetryFeed cityTelemetry = CityTelemetryFeed.EMPTY;
+    private volatile CompetitionTelemetryFeed competitionTelemetry = CompetitionTelemetryFeed.EMPTY;
     private volatile AcademyTelemetryFeed academyTelemetry = AcademyTelemetryFeed.EMPTY;
     private volatile boolean worldInitialized = false;
+    private volatile boolean netherInitialized = false;
+    private volatile boolean endInitialized = false;
+    private final AtomicBoolean worldFetchInFlight = new AtomicBoolean(false);
+    private volatile long nextWorldRetryMs = 0L;
+    private volatile int camFocusX = 0;
+    private volatile int camFocusY = 66;
+    private volatile int camFocusZ = 0;
+    private volatile boolean cameraRegionDirty = false;
+    private volatile long lastRegionMergeAtMs = 0L;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private static final class EndpointState {
@@ -73,11 +86,48 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
     }
 
     public CityVoxelWorld cityWorld() {
-        return cityWorld;
+        return cityWorldFor(activeDimension);
+    }
+
+    public CityVoxelWorld cityWorldFor(char dim) {
+        return switch (dim) {
+            case 'n' -> netherWorld;
+            case 'e' -> endWorld;
+            default -> cityWorld;
+        };
+    }
+
+    public char activeDimension() {
+        return activeDimension;
+    }
+
+    public void setActiveDimension(char dim) {
+        char next = (dim == 'n' || dim == 'e') ? dim : 'o';
+        if (this.activeDimension != next) {
+            this.activeDimension = next;
+            this.cameraRegionDirty = true;
+        }
+    }
+
+    /** Updates the live camera focus so chunks stream around wherever the user pans or follows a bot. */
+    public void setCameraFocus(int worldX, int worldY, int worldZ) {
+        int dx = worldX - this.camFocusX;
+        int dy = worldY - this.camFocusY;
+        int dz = worldZ - this.camFocusZ;
+        if (dx * dx + dz * dz >= 24 * 24 || Math.abs(dy) >= 24) {
+            this.camFocusX = worldX;
+            this.camFocusY = worldY;
+            this.camFocusZ = worldZ;
+            this.cameraRegionDirty = true;
+        }
     }
 
     public CityTelemetryFeed cityTelemetry() {
         return cityTelemetry;
+    }
+
+    public CompetitionTelemetryFeed competitionTelemetry() {
+        return competitionTelemetry;
     }
 
     /** Ostinato: the combat academy as the last snapshot reported it ({@link AcademyTelemetryFeed#EMPTY}: none has run). */
@@ -207,12 +257,29 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
                 if (academyMap != null) {
                     academyTelemetry = AcademyTelemetryFeed.fromAcademyObject(academyMap);
                 }
+                Map<String, Object> compMap = Json.obj(root, "competition");
+                if (compMap != null) {
+                    competitionTelemetry = CompetitionTelemetryFeed.fromCompetitionObject(compMap);
+                }
                 Map<String, Object> cityMap = Json.obj(root, "city");
                 if (cityMap != null) {
                     CityTelemetryFeed parsedCity = CityTelemetryFeed.fromCityObject(cityMap);
                     cityTelemetry = parsedCity;
-                    if (!closed.get() && parsedCity.worldSeq() > cityWorld.seq()) {
-                        pollWorldDiffs(ep);
+                }
+                if (!closed.get()) {
+                    char dim = activeDimension;
+                    long serverSeq = competitionTelemetry.worldSeqFor(dim);
+                    if (dim == 'o' && serverSeq == 0L) {
+                        serverSeq = cityTelemetry.worldSeq();
+                    }
+                    long localSeq = cityWorldFor(dim).seq();
+                    if (serverSeq > 0L && serverSeq < localSeq) {
+                        // Fleet restarted with a fresh lower seq: force immediate world resync
+                        setDimInitialized(dim, false);
+                        cameraRegionDirty = true;
+                    }
+                    if (cameraRegionDirty || serverSeq > localSeq || serverSeq < localSeq) {
+                        pollWorldDiffs(ep, dim);
                     }
                 }
             } catch (IllegalArgumentException e) {
@@ -251,34 +318,87 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
         }
     }
 
-    private void pollWorldDiffs(HeadlessEndpoint ep) {
-        try {
-            if (!worldInitialized) {
-                HttpRequest req = HttpRequest.newBuilder(ep.httpUri("/center/world/snapshot"))
-                        .timeout(Duration.ofMillis(1500))
-                        .GET()
-                        .build();
-                HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-                if (resp.statusCode() == 200 && resp.body() != null && !resp.body().isBlank()) {
-                    cityWorld.ingestSnapshotJson(resp.body());
-                    worldInitialized = true;
-                }
-                return;
-            }
-            HttpRequest req = HttpRequest.newBuilder(ep.httpUri("/center/world/diffs?since=" + cityWorld.seq()))
-                    .timeout(Duration.ofMillis(1200))
+    private void pollWorldDiffs(HeadlessEndpoint ep, char dim) {
+        long now = clock.getAsLong();
+        if (now < nextWorldRetryMs || !worldFetchInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        CityVoxelWorld targetWorld = cityWorldFor(dim);
+        boolean initialized = switch (dim) {
+            case 'n' -> netherInitialized;
+            case 'e' -> endInitialized;
+            default -> worldInitialized;
+        };
+        final int cx = camFocusX;
+        final int cy = camFocusY;
+        final int cz = camFocusZ;
+        boolean regionRefresh = cameraRegionDirty || (initialized && now - lastRegionMergeAtMs >= 2500L);
+        if (!initialized || regionRefresh) {
+            final boolean replace = !initialized;
+            int maxSec = replace ? 420 : 320;
+            cameraRegionDirty = false;
+            String url = "/center/world/snapshot?dim=" + dim
+                    + "&maxSections=" + maxSec
+                    + "&cx=" + cx + "&cy=" + cy + "&cz=" + cz;
+            HttpRequest req = HttpRequest.newBuilder(ep.httpUri(url))
+                    .timeout(Duration.ofMillis(8000))
                     .GET()
                     .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200 && resp.body() != null && !resp.body().isBlank()) {
-                boolean needReset = cityWorld.ingestDiffsJson(resp.body());
-                if (needReset) {
-                    worldInitialized = false;
+            http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((resp, err) -> {
+                try {
+                    if (err == null && resp != null && resp.statusCode() == 200
+                            && resp.body() != null && !resp.body().isBlank()) {
+                        if (replace) {
+                            targetWorld.ingestSnapshotJson(resp.body());
+                            setDimInitialized(dim, true);
+                        } else {
+                            targetWorld.mergeSnapshotJson(resp.body());
+                        }
+                        lastRegionMergeAtMs = clock.getAsLong();
+                        nextWorldRetryMs = 0L;
+                    } else {
+                        nextWorldRetryMs = clock.getAsLong() + 1500L;
+                    }
+                } catch (RuntimeException ignored) {
+                    nextWorldRetryMs = clock.getAsLong() + 1500L;
+                } finally {
+                    worldFetchInFlight.set(false);
                 }
+            });
+            return;
+        }
+        HttpRequest req = HttpRequest.newBuilder(ep.httpUri("/center/world/diffs?dim=" + dim + "&since=" + targetWorld.seq()))
+                .timeout(Duration.ofMillis(2000))
+                .GET()
+                .build();
+        http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((resp, err) -> {
+            try {
+                if (err == null && resp != null && resp.statusCode() == 200
+                        && resp.body() != null && !resp.body().isBlank()) {
+                    boolean needReset = targetWorld.ingestDiffsJson(resp.body());
+                    if (needReset) {
+                        // Gentle camera-centered merge instead of wiping sections on reset
+                        cameraRegionDirty = true;
+                        nextWorldRetryMs = clock.getAsLong() + 1000L;
+                    } else {
+                        nextWorldRetryMs = 0L;
+                    }
+                } else {
+                    nextWorldRetryMs = clock.getAsLong() + 1000L;
+                }
+            } catch (RuntimeException ignored) {
+                nextWorldRetryMs = clock.getAsLong() + 1000L;
+            } finally {
+                worldFetchInFlight.set(false);
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException ignored) {
+        });
+    }
+
+    private void setDimInitialized(char dim, boolean value) {
+        switch (dim) {
+            case 'n' -> netherInitialized = value;
+            case 'e' -> endInitialized = value;
+            default -> worldInitialized = value;
         }
     }
 

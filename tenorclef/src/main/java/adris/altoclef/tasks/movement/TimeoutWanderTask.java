@@ -66,6 +66,9 @@ public class TimeoutWanderTask extends Task implements ITaskRequiresGrounded {
     private Task _unstuckTask = null;
     private int failCounter;
     private double _wanderDistanceExtension;
+    private final TimerGame noPathFallbackTimer = new TimerGame(5);
+    private double fallbackAngleRad = Double.NaN;
+    private boolean usingFallbackGoal = false;
 
     public TimeoutWanderTask(float distanceToWander, boolean increaseRange) {
         this.distanceToWander = distanceToWander;
@@ -147,6 +150,8 @@ public class TimeoutWanderTask extends Task implements ITaskRequiresGrounded {
         origin = mod.getPlayer().getPos();
         progressChecker.reset();
         stuckCheck.reset();
+        noPathFallbackTimer.reset();
+        usingFallbackGoal = false;
         failCounter = 0;
         ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
         if (!cursorStack.isEmpty()) {
@@ -171,6 +176,7 @@ public class TimeoutWanderTask extends Task implements ITaskRequiresGrounded {
 
         if (mod.getClientBaritone().getPathingBehavior().isPathing()) {
             progressChecker.reset();
+            noPathFallbackTimer.reset();
         }
         if (WorldHelper.isInNetherPortal()) {
             if (!mod.getClientBaritone().getPathingBehavior().isPathing()) {
@@ -230,14 +236,59 @@ public class TimeoutWanderTask extends Task implements ITaskRequiresGrounded {
                 }
             }
         }
-        if (!mod.getClientBaritone().getExploreProcess().isActive()) {
-            mod.getClientBaritone().getExploreProcess().explore((int) origin.getX(), (int) origin.getZ());
+        // If floating in water with no path for 5s (e.g. ocean/river during lava search), escape to dry shore first!
+        if (mod.getPlayer().isTouchingWater()
+                && !mod.getClientBaritone().getPathingBehavior().isPathing()
+                && noPathFallbackTimer.elapsed()) {
+            noPathFallbackTimer.reset();
+            progressChecker.reset();
+            setDebugState("Escaping water during wander");
+            return new GetOutOfWaterTask();
+        }
+        if (!usingFallbackGoal) {
+            if (!mod.getClientBaritone().getExploreProcess().isActive()) {
+                mod.getClientBaritone().getExploreProcess().explore((int) origin.getX(), (int) origin.getZ());
+            }
+            if (!mod.getClientBaritone().getPathingBehavior().isPathing() && noPathFallbackTimer.elapsed()) {
+                // ExploreProcess paused on uncached region or produced no path -> drive a concrete directional GoalXZ walk!
+                mod.getClientBaritone().getExploreProcess().onLostControl();
+                usingFallbackGoal = true;
+                if (Double.isNaN(fallbackAngleRad)) {
+                    fallbackAngleRad = (System.identityHashCode(this) * 0.6180339887) % (Math.PI * 2.0);
+                } else {
+                    fallbackAngleRad += 1.27;
+                }
+                int tx = (int) Math.round(mod.getPlayer().getX() + Math.cos(fallbackAngleRad) * 96.0);
+                int tz = (int) Math.round(mod.getPlayer().getZ() + Math.sin(fallbackAngleRad) * 96.0);
+                mod.getClientBaritone().getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalXZ(tx, tz));
+                noPathFallbackTimer.reset();
+                progressChecker.reset();
+                setDebugState("Exploring -> (" + tx + ", " + tz + ")");
+            }
+        } else {
+            if (!mod.getClientBaritone().getCustomGoalProcess().isActive()
+                    || (!mod.getClientBaritone().getPathingBehavior().isPathing() && noPathFallbackTimer.elapsed())) {
+                fallbackAngleRad += 1.27;
+                int tx = (int) Math.round(mod.getPlayer().getX() + Math.cos(fallbackAngleRad) * 96.0);
+                int tz = (int) Math.round(mod.getPlayer().getZ() + Math.sin(fallbackAngleRad) * 96.0);
+                mod.getClientBaritone().getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalXZ(tx, tz));
+                noPathFallbackTimer.reset();
+                progressChecker.reset();
+                setDebugState("Exploring -> (" + tx + ", " + tz + ")");
+            }
         }
         if (!progressChecker.check(mod)) {
             progressChecker.reset();
             if (!_forceExplore) {
                 failCounter++;
                 Debug.logMessage("Failed exploring.");
+            }
+            if (usingFallbackGoal) {
+                fallbackAngleRad += 1.27;
+                int tx = (int) Math.round(mod.getPlayer().getX() + Math.cos(fallbackAngleRad) * 96.0);
+                int tz = (int) Math.round(mod.getPlayer().getZ() + Math.sin(fallbackAngleRad) * 96.0);
+                mod.getClientBaritone().getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalXZ(tx, tz));
+                noPathFallbackTimer.reset();
             }
         }
         return null;

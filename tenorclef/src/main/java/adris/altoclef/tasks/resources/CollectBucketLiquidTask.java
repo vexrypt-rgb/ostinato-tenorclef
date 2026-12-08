@@ -52,6 +52,9 @@ public class CollectBucketLiquidTask extends ResourceTask {
     private Task escapeWaterTask = null;
     private int wetBobTicks = 0;
     private static final int WET_BOB_BLACKLIST_TICKS = 3 * 20 * 8;
+    private BlockPos stallTargetPos = null;
+    private BlockPos stallPlayerPos = null;
+    private long stallMovedAtMs = 0L;
 
     public CollectBucketLiquidTask(String liquidName, Item filledBucket, int targetCount, Block toCollect) {
         super(filledBucket, targetCount);
@@ -186,6 +189,25 @@ public class CollectBucketLiquidTask extends ResourceTask {
             //Debug.logMessage("TEST: " + RayTraceUtils.fluidHandling);
 
             return new DoToClosestBlockTask(blockPos -> {
+                // Position-stall watchdog: if we stay within <2.5 blocks for 15s targeting the same liquid source
+                // (e.g. cave water directly below us that Baritone refuses to dig straight down to), blacklist it!
+                long nowMs = System.currentTimeMillis();
+                BlockPos pNow = mod.getPlayer().getBlockPos();
+                if (stallPlayerPos == null || stallTargetPos == null || !stallTargetPos.equals(blockPos)
+                        || !BlockPosVer.isWithinDistance(pNow, stallPlayerPos, 2.5)) {
+                    stallTargetPos = blockPos;
+                    stallPlayerPos = pNow;
+                    stallMovedAtMs = nowMs;
+                } else if (nowMs - stallMovedAtMs >= 15_000L) {
+                    Debug.logMessage("CollectBucket: stalled 15s targeting " + blockPos.toShortString() + ", blacklisting.");
+                    blacklist.add(blockPos);
+                    mod.getBlockScanner().requestBlockUnreachable(blockPos);
+                    mod.getClientBaritone().getPathingBehavior().forceCancel();
+                    stallTargetPos = null;
+                    stallMovedAtMs = nowMs;
+                    return new TimeoutWanderTask(12);
+                }
+
                 boolean playerWet = false;
                 boolean playerGround = false;
                 try {

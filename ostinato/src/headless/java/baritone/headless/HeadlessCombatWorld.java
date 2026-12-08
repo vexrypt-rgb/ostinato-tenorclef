@@ -57,10 +57,17 @@ final class HeadlessCombatWorld implements ICombatWorld {
         return bot.fleetTuning();
     }
 
-    /** Same scoreboard team as this bot, from the mirrored team packets (HeadlessTeams). */
+    /** Same scoreboard team, neutral team (e.g. Guild), or inside Overworld sanctuary bounds. */
     @Override
     public boolean isTeammate(net.minecraft.world.entity.Entity entity) {
-        return entity instanceof net.minecraft.world.entity.player.Player p
-                && bot.teams().sameTeam(bot.username(), p.getGameProfile().name());
+        if (!(entity instanceof net.minecraft.world.entity.player.Player p)) {
+            return false;
+        }
+        return bot.teams().isProtectedFromPvp(
+                bot.username(),
+                p.getGameProfile().name(),
+                bot.dimensionChar(),
+                bot.x(), bot.z(),
+                p.getX(), p.getZ());
     }
 }

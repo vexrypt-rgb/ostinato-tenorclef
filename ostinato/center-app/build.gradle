@@ -46,6 +46,7 @@ def shared = [
         'baritone/api/swarm/protocol/ExecutionState.java',
         'baritone/api/swarm/protocol/ObservationState.java',
         'baritone/api/city/**',
+        'baritone/api/competition/**',
 ]
 
 sourceSets {
