@@ -41,6 +41,10 @@ public class CraftItemPriorityTask extends PriorityTask{
 
     @Override
     public Task getTask(AltoClef mod) {
+        if (recipeTarget == null || recipeTarget.getRecipe() == null) {
+            return recipeTarget == null ? null
+                    : adris.altoclef.TaskCatalogue.getItemTask(recipeTarget.getOutputItem(), recipeTarget.getTargetCount());
+        }
         if (recipeTarget.getRecipe().isBig()) {
             return new CraftInTableTask(recipeTarget);
         }

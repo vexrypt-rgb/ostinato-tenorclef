@@ -73,6 +73,13 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private boolean placeHeldItem;
     /** Optional target block name for schematic placement (enables auto-approach &amp; matching hotbar selection). */
     private String placeWantBlock = "";
+    /** When true, schematic placement requires an exact match for {@link #placeWantBlock} (no architectural fallback). */
+    private boolean strictPlaceWant;
+    private int agentRightClickCooldown;
+    private boolean agentUsingItem;
+    private int agentUsingTicks;
+    private int agentUsingSlot = -1;
+    private boolean agentClickRightBeforePath;
     // Ostinato: stay crouched across a partial-path A* wait and while hanging off a
     // placed 1-wide block. Clearing sneak on SUCCESS drops the bot into the gap.
     private boolean bridgeHold;
@@ -85,6 +92,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private HeadlessMovement movement;
     /** The sim's y at the previous sync, for the fall distance. */
     private double lastSyncY = Double.NaN;
+    /** Local vanilla air-supply mirror (decremented every tick eyes are in water, restored +4/tick when clear). */
+    private int localAirSupply = 300;
     // Ostinato: one UseItemOn per dest until the prediction is rejected or the movement advances.
     private BlockPos sentPlaceDest;
     // Ostinato: the click is chosen before physics and sent after it, so UseItemOn
@@ -122,6 +131,36 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         bot.chunks().setChangeListener(physics);
         host.setPredictivePhysics(physics);
         craft = new HeadlessCraft(bot, player, controller, host, this);
+        host.setBuilderDriver(new HeadlessBaritone.BuilderDriver() {
+            @Override
+            public void startExactPlace(BlockPos pos, String blockId) {
+                placeExact(pos.getX(), pos.getY(), pos.getZ(), blockId);
+            }
+
+            @Override
+            public void startMineAt(BlockPos pos) {
+                mineAt(pos.getX(), pos.getY(), pos.getZ());
+            }
+
+            @Override
+            public void cancelBuilderOps() {
+                if (placing != null || mining != null) {
+                    placing = null;
+                    mining = null;
+                    placeWantBlock = "";
+                    strictPlaceWant = false;
+                    placeStatus = "idle";
+                    miningStatus = "idle";
+                    host.getPathingBehavior().cancelEverything();
+                    input.clearAllKeys();
+                }
+            }
+
+            @Override
+            public boolean isBuilderBusy() {
+                return placing != null || mining != null;
+            }
+        });
     }
 
     /**
@@ -282,6 +321,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         bot.entities().setMirror(true);
         if ("@hostiles".equals(name)) {
             pvp.startHostiles();
+        } else if ("@mobs".equals(name)) {
+            pvp.startSurvivalMobs();
         } else {
             pvp.start("@players".equals(name) ? null : name);
         }
@@ -289,6 +330,10 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
 
     HeadlessPvp pvpGlue() {
         return pvp;
+    }
+
+    boolean pvpActive() {
+        return pvp.active();
     }
 
     // Ostinato: fight matching monsters (or a type like "zombie") until none remain.
@@ -392,6 +437,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         placeAttempts = 0;
         placeHeldItem = false;
         placeWantBlock = "";
+        strictPlaceWant = false;
+        agentUsingItem = false;
         pendingPlaceLook = null;
         pendingPlaceWant = null;
         sentPlaceDest = null;
@@ -414,6 +461,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         placeAttempts = 0;
         placeHeldItem = false;
         placeWantBlock = "";
+        strictPlaceWant = false;
+        agentUsingItem = false;
         pendingPlaceLook = null;
         pendingPlaceWant = null;
         sentPlaceDest = null;
@@ -432,6 +481,14 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     }
 
     void place(int x, int y, int z, String wantBlock) {
+        placeInternal(x, y, z, wantBlock, false);
+    }
+
+    void placeExact(int x, int y, int z, String wantBlock) {
+        placeInternal(x, y, z, wantBlock, true);
+    }
+
+    private void placeInternal(int x, int y, int z, String wantBlock, boolean strict) {
         if (placing != null && placing.getX() == x && placing.getY() == y && placing.getZ() == z) {
             return; // Keep active approach/aim/click in flight rather than restarting every poll
         }
@@ -442,6 +499,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         placeAttempts = 0;
         placeAimed = false;
         placeWantBlock = wantBlock == null ? "" : wantBlock.trim();
+        strictPlaceWant = strict;
         placeStatus = "placing " + placing;
     }
 
@@ -525,12 +583,18 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             look.restoreRawPose(agentYaw, agentPitch);
         }
         controller.tickPendingPlace();
+        controller.syncHeldItem();
         bot.applyAttributeUpdates(player);
-        // Ostinato: Player is never ticked, so the vanilla attack-strength ticker must advance here. During a fight the
-        // self tick (HeadlessSelfMirror.tick, which runs the vanilla Player.tick) advances it, once: not both.
+        // Ostinato: during #pvp / @mobs fights, pvpTickBody runs the full vanilla HeadlessSelfMirror.tick(player).
+        // Outside combat, advance only the O(1) timers (zero physics/collision/entity-push overhead across 22 bots).
         boolean pvpOn = pvp.active();
         if (!pvpOn) {
             player.tickAttackStrength();
+            player.tickCount++;
+            player.getCooldowns().tick();
+            if (player.hurtTime > 0) {
+                player.hurtTime--;
+            }
         }
         if (combat.active()) {
             combat.tick();
@@ -543,7 +607,45 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         }
         boolean owns = host.getPathingBehavior().isPathing() || mining != null || placing != null
                 || combat.active() || pvpOn || craft.active();
+        // Snapshot TenorClef's CLICK_RIGHT before PathExecutor.tick() calls input.clearAllKeys(),
+        // so FoodChain / consumable item use can eat cleanly without PathExecutor swapping to a pickaxe.
+        agentClickRightBeforePath = down(Input.CLICK_RIGHT);
+        if (agentUsingItem && agentUsingSlot >= 0 && agentUsingSlot != player.getInventory().getSelectedSlot()) {
+            player.stopUsingItem();
+            agentUsingItem = false;
+            agentUsingTicks = 0;
+            agentUsingSlot = -1;
+        }
+        ItemStack preHeld = player.getMainHandItem();
+        boolean holdingEdibleWhilePaused = AltoClefSettings.getInstance().isInteractionPaused()
+                && !pvpOn && !combat.active()
+                && !preHeld.isEmpty()
+                && preHeld.has(net.minecraft.core.component.DataComponents.FOOD)
+                && preHeld.getUseDuration(player) > 0
+                && player.getFoodData().getFoodLevel() < 20;
+        boolean eatingFoodPaused = holdingEdibleWhilePaused
+                && (agentClickRightBeforePath || agentUsingItem);
+        if (eatingFoodPaused) {
+            controller.resetBlockRemoving();
+            if (!agentUsingItem) {
+                controller.processRightClick(player, level, InteractionHand.MAIN_HAND);
+                agentUsingItem = true;
+                agentUsingTicks = 0;
+                agentUsingSlot = player.getInventory().getSelectedSlot();
+            } else if (++agentUsingTicks >= 36) {
+                player.stopUsingItem();
+                agentUsingItem = false;
+                agentUsingTicks = 0;
+                agentUsingSlot = -1;
+            }
+            boolean tread = movement.sim().inWater() && (movement.sim().eyesInWater() || player.getAirSupply() < 240);
+            return new HeadlessMovement.Step(1, player.getYRot(), player.getXRot(),
+                    0, 0, false, tread, false, "eat");
+        }
         if (!owns) {
+            if (agentRightClickCooldown > 0) {
+                agentRightClickCooldown--;
+            }
             Rotation desiredLook = new Rotation(player.getYRot(), player.getXRot());
             boolean lookUpdated = look.consumeUpdated();
             if (down(Input.CLICK_LEFT)) {
@@ -559,6 +661,47 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 }
             } else {
                 controller.resetBlockRemoving();
+                if (down(Input.CLICK_RIGHT)) {
+                    if (agentUsingItem) {
+                        if (!player.isUsingItem() || ++agentUsingTicks > 40) {
+                            agentUsingItem = false;
+                            agentUsingTicks = 0;
+                        }
+                    } else if (agentRightClickCooldown <= 0) {
+                        boolean lookReady = movement.lookMatchesLastSent(desiredLook.getYaw(), desiredLook.getPitch())
+                                || Float.isNaN(movement.lastSentYaw());
+                        if (lookReady) {
+                            HitResult hit = context.objectMouseOver();
+                            if (hit instanceof BlockHitResult bhit && hit.getType() == HitResult.Type.BLOCK) {
+                                BlockState clicked = level.getBlockState(bhit.getBlockPos());
+                                boolean interactive = !player.isShiftKeyDown()
+                                        && HeadlessPlayerController.isInteractiveBlock(clicked.getBlock());
+                                InteractionResult res = controller.processRightClickBlock(
+                                        player, level, InteractionHand.MAIN_HAND, bhit);
+                                agentRightClickCooldown = 4;
+                                if (!interactive && res == InteractionResult.PASS && !player.getMainHandItem().isEmpty()) {
+                                    controller.processRightClick(player, level, InteractionHand.MAIN_HAND);
+                                    if (player.isUsingItem()) {
+                                        agentUsingItem = true;
+                                        agentUsingTicks = 0;
+                                    }
+                                }
+                            } else if (!player.getMainHandItem().isEmpty()) {
+                                controller.processRightClick(player, level, InteractionHand.MAIN_HAND);
+                                agentRightClickCooldown = 4;
+                                if (player.isUsingItem()) {
+                                    agentUsingItem = true;
+                                    agentUsingTicks = 0;
+                                }
+                            }
+                        }
+                    }
+                } else if (agentUsingItem) {
+                    controller.releaseUseItem();
+                    player.stopUsingItem();
+                    agentUsingItem = false;
+                    agentUsingTicks = 0;
+                }
             }
             if (input.hasForcedInput() || lookUpdated) {
                 boolean treadWater = movement.sim().inWater() && (movement.sim().eyesInWater() || player.getAirSupply() < 180);
@@ -617,15 +760,15 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 tickPlaceCommand();
                 // While approaching target via Baritone pathing (e.g. MovementPillar/MovementDownward), let pathing break/pillar!
                 if (placing != null && host.getPathingBehavior().isPathing()) {
-                    tickAttack();
-                    tickUse();
+                    boolean breaking = tickAttack();
+                    tickUse(breaking);
                 }
             }
             else if (combat.active() || pvpOn || craft.active()) {
                 // Look is already on the player; do not left-click blocks during combat or container use.
             } else {
-                tickAttack();
-                tickUse();
+                boolean breaking = tickAttack();
+                tickUse(breaking);
             }
             // Ostinato: a place aim taken this tick must go out on this tick's
             // movement packet. Step used to keep the pre-tickUse look, so the
@@ -634,16 +777,31 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 desiredLook = new Rotation(player.getYRot(), player.getXRot());
                 look.updateTarget(pendingPlaceLook, true);
                 desiredLook = new Rotation(player.getYRot(), player.getXRot());
+            } else if (armedPlace != null && restoredSentLook) {
+                // Keep the already-on-wire look through flushPlaceAfterPhysics() so MovementPillar's
+                // per-tick rising-eye pitch nudge does not trigger hold look-not-on-wire at jump apex.
+                desiredLook = new Rotation(player.getYRot(), player.getXRot());
             } else if ((placing != null || mining != null) && !host.getPathingBehavior().isPathing()) {
                 desiredLook = new Rotation(player.getYRot(), player.getXRot());
             } else if (restoredSentLook) {
                 look.restoreRawPose(desiredLook.getYaw(), desiredLook.getPitch());
             }
             holdSneakIfHanging(movement);
-            boolean lowAirInWater = movement.sim().inWater()
-                    && (player.getAirSupply() < 150 || (movement.sim().eyesInWater() && !down(Input.SNEAK)));
-            boolean jumpInput = down(Input.JUMP) || lowAirInWater;
-            boolean sneakInput = down(Input.SNEAK) && !(movement.sim().inWater() && player.getAirSupply() < 150);
+            // Respect Baritone's MovementSwim jump/sneak controls faithfully — never override SNEAK
+            // with JUMP when swimming under a cave ceiling or roof lip (that pins bots to the roof).
+            boolean jumpInput = down(Input.JUMP);
+            boolean sneakInput = down(Input.SNEAK);
+            if (movement.sim().inWater() && (movement.sim().eyesInWater() || player.getAirSupply() < 220)) {
+                BlockPos overhead1 = player.blockPosition().above(1);
+                BlockPos overhead2 = player.blockPosition().above(2);
+                boolean openAbove = level.getBlockState(overhead1).getCollisionShape(level, overhead1).isEmpty()
+                        && level.getBlockState(overhead2).getCollisionShape(level, overhead2).isEmpty();
+                if (openAbove) {
+                    // Keep head above water surface while swimming horizontally so bots never sink and drown!
+                    sneakInput = false;
+                    jumpInput = true;
+                }
+            }
             String why = placing != null ? "place" : craft.active() ? "craft" : combat.active() ? "combat" : pvpOn ? "pvp" : "pathing";
             return new HeadlessMovement.Step(1, desiredLook.getYaw(), desiredLook.getPitch(),
                     key(Input.MOVE_FORWARD) - key(Input.MOVE_BACK), key(Input.MOVE_LEFT) - key(Input.MOVE_RIGHT),
@@ -667,8 +825,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
      * the following tick, after the look packet has gone out. Re-apply that look
      * before the click so this tick's movement update cannot wipe it.
      */
-    private void tickUse() {
-        if (down(Input.CLICK_LEFT)) {
+    private void tickUse(boolean activelyBreaking) {
+        if (activelyBreaking) {
             pendingPlaceLook = null;
             pendingPlaceWant = null;
             return;
@@ -680,6 +838,11 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             return;
         }
         Set<BlockPos> want = intendedPlaces();
+        if (down(Input.CLICK_LEFT) && want.isEmpty()) {
+            pendingPlaceLook = null;
+            pendingPlaceWant = null;
+            return;
+        }
         releaseSentPlaceIfLayerAdvanced(want);
         if (isActiveMovementPillar() && !want.isEmpty()) {
             // While standing inside the pillar cell on the ground, MovementPillar already aims down and jumps;
@@ -735,13 +898,40 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         // above the top) is two ticks early and Grim reports Simulation
         // 0.075444 then 0.076891. A bare CLICK_RIGHT here would also spam
         // UseItemOn every tick on the top of the block we just placed.
+        boolean wantAgentRight = down(Input.CLICK_RIGHT) || agentClickRightBeforePath;
+        if (!wantAgentRight) {
+            if (agentUsingItem) {
+                controller.releaseUseItem();
+                player.stopUsingItem();
+                agentUsingItem = false;
+                agentUsingTicks = 0;
+            }
+            return;
+        }
+        if (placing == null && want.isEmpty()) {
+            // Allow TenorClef FoodChain / shield / consumable use while pathing (including BlockItem foods like sweet berries).
+            ItemStack held = player.getMainHandItem();
+            boolean isFood = !held.isEmpty() && held.has(net.minecraft.core.component.DataComponents.FOOD);
+            if (!held.isEmpty() && (isFood || !(held.getItem() instanceof BlockItem)) && held.getUseDuration(player) > 0) {
+                if (agentUsingItem) {
+                    if (!player.isUsingItem() || ++agentUsingTicks > 40) {
+                        agentUsingItem = false;
+                        agentUsingTicks = 0;
+                    }
+                } else {
+                    controller.processRightClick(player, level, InteractionHand.MAIN_HAND);
+                    if (player.isUsingItem()) {
+                        agentUsingItem = true;
+                        agentUsingTicks = 0;
+                    }
+                }
+            }
+            return;
+        }
         if (!down(Input.CLICK_RIGHT)) {
             return;
         }
         if (!(hit instanceof BlockHitResult block) || hit.getType() != HitResult.Type.BLOCK) {
-            return;
-        }
-        if (placing == null && want.isEmpty()) {
             return;
         }
         if (placing == null && !placesInto(block, want)) {
@@ -772,6 +962,11 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             return;
         }
         BlockPos dest = placeDest(block);
+        if (placing == null && dest != null
+                && !(player.getMainHandItem().getItem() instanceof BlockItem)
+                && !(player.getOffhandItem().getItem() instanceof BlockItem)) {
+            host.selectThrowawayForLocation(true, dest.getX(), dest.getY(), dest.getZ());
+        }
         logPlaceGate("send UseItemOn", dest);
         if (controller.processRightClickBlock(player, level, InteractionHand.MAIN_HAND, block) == InteractionResult.SUCCESS) {
             markSentPlace(dest);
@@ -784,7 +979,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
 
     private void tickPlaceCommand() {
         BlockPos target = placing;
-        if (controller.placeConfirmed(target)) {
+        if (controller.placeConfirmed(target) && level.isLoaded(target) && !level.getBlockState(target).canBeReplaced()) {
             finishPlace("placed " + target.toShortString());
             return;
         }
@@ -953,28 +1148,36 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 controller.syncHeldItem();
                 return true;
             }
-            if (woodFallback < 0 && isArchitecturalBlockId(id)) {
+            if (!strictPlaceWant && woodFallback < 0 && isArchitecturalBlockId(id)) {
                 woodFallback = slot;
             }
+        }
+        // Swap exact desired block from main backpack (slots 9..35) into hotbar via vanilla ContainerClick SWAP
+        HeadlessInventory hi = bot.inventory();
+        if (hi != null && !hi.isMenuOpen()) {
+            int exactSrc = hi.findSlot(stack -> !stack.isEmpty() && stack.getItem() instanceof BlockItem
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals(want), true);
+            if (exactSrc >= 0) {
+                int dest = pickSwapHotbarSlot(inv);
+                hi.click(exactSrc, dest, net.minecraft.world.inventory.ContainerInput.SWAP);
+                inv.setSelectedSlot(dest);
+                controller.syncHeldItem();
+                return true;
+            }
+        }
+        if (strictPlaceWant) {
+            return false;
         }
         if (woodFallback >= 0) {
             inv.setSelectedSlot(woodFallback);
             controller.syncHeldItem();
             return true;
         }
-        // Swap from main backpack (slots 9..35) into hotbar via vanilla ContainerClick SWAP
-        HeadlessInventory hi = bot.inventory();
         if (hi != null && !hi.isMenuOpen()) {
             int src = hi.findSlot(stack -> !stack.isEmpty() && stack.getItem() instanceof BlockItem
                     && isArchitecturalBlockId(BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath()), true);
             if (src >= 0) {
-                int dest = 0;
-                for (int i = 0; i < 9; i++) {
-                    if (inv.getItem(i).isEmpty()) {
-                        dest = i;
-                        break;
-                    }
-                }
+                int dest = pickSwapHotbarSlot(inv);
                 hi.click(src, dest, net.minecraft.world.inventory.ContainerInput.SWAP);
                 inv.setSelectedSlot(dest);
                 controller.syncHeldItem();
@@ -984,10 +1187,21 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         return false;
     }
 
+    private static int pickSwapHotbarSlot(Inventory inv) {
+        for (int i = 0; i < 9; i++) {
+            if (inv.getItem(i).isEmpty()) {
+                return i;
+            }
+        }
+        return 8;
+    }
+
     private static boolean isArchitecturalBlockId(String id) {
         return id.endsWith("_planks") || id.endsWith("_log") || id.equals("stone_bricks")
                 || id.equals("cobblestone") || id.equals("sandstone") || id.equals("smooth_sandstone")
-                || id.endsWith("_bricks") || id.endsWith("_slab") || id.endsWith("_stairs");
+                || id.endsWith("_bricks") || id.endsWith("_slab") || id.endsWith("_stairs")
+                || id.equals("cobbled_deepslate") || id.equals("polished_deepslate")
+                || id.equals("cut_copper") || id.equals("lantern") || id.equals("stone") || id.equals("dirt");
     }
 
     private BlockPos findSupport(BlockPos target) {
@@ -1209,6 +1423,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
     private void finishPlace(String result) {
         placing = null;
         placeAimed = false;
+        strictPlaceWant = false;
+        placeWantBlock = "";
         placeStatus = result;
         input.clearAllKeys();
         System.out.println("[HeadlessPlace] " + result);
@@ -1260,12 +1476,12 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
                 finishMining("no line of sight to " + mining);
             }
         } else {
-            tickAttack();
-            tickUse();
+            boolean breaking = tickAttack();
+            tickUse(breaking);
         }
     }
 
-    private void tickAttack() {
+    private boolean tickAttack() {
         HitResult hit = down(Input.CLICK_LEFT) ? context.objectMouseOver() : null;
         if (hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK) {
             // Ostinato: the real client sends no PlayerAction during a 5-block pillar.
@@ -1274,21 +1490,27 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             // path actually listed as toBreak.
             if (ignorePathingBreak(block.getBlockPos())) {
                 controller.resetBlockRemoving();
-                return;
+                return false;
             }
             controller.onPlayerDamageBlock(block.getBlockPos(), block.getDirection());
+            return true;
         } else {
             controller.resetBlockRemoving();
+            return false;
         }
     }
 
-    /** True when this left-click is not aimed at a path toBreak cell. */
+    /** True when this left-click is not aimed at a path toBreak cell (allowing replaceable/instant-break cover like snow/grass). */
     private boolean ignorePathingBreak(BlockPos pos) {
         var exec = host.getPathingBehavior().getCurrent();
         if (!(exec instanceof PathExecutor path)) {
             return false;
         }
-        return !wantHas(path.toBreak(), pos);
+        if (wantHas(path.toBreak(), pos)) {
+            return false;
+        }
+        BlockState st = level.getBlockState(pos);
+        return !(st.canBeReplaced() || st.getDestroySpeed(level, pos) == 0.0f);
     }
 
     private void finishMining(String result) {
@@ -1329,6 +1551,7 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             sentPitch = player.getXRot();
         }
         HeadlessSelfMirror.tick(player);
+        syncFluidState(movement);
         pvp.tick(sentYaw, sentPitch);
         // The keys go out against the look this tick's movement packet carries: vanilla turns the mouse between ticks
         // (Minecraft.runTick: the tick loop, then MouseHandler.handleAccumulatedMovement), so handleKeybinds' pick and
@@ -1384,7 +1607,21 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         player.setSwimming(sim.swimming);
         player.setShiftKeyDown(movement.shift());
         player.setPose(sim.swimming ? Pose.SWIMMING : movement.shift() ? Pose.CROUCHING : Pose.STANDING);
-        player.setAirSupply(bot.lastAirSupply());
+        if (sim.eyesInWater()) {
+            localAirSupply = Math.max(0, localAirSupply - 1);
+        } else {
+            localAirSupply = Math.min(300, localAirSupply + 4);
+        }
+        player.setAirSupply(Math.min(bot.lastAirSupply(), localAirSupply));
+        syncFluidState(movement);
+    }
+
+    private void syncFluidState(HeadlessMovement movement) {
+        PlayerSim sim = movement.sim();
+        boolean inLava = level.getFluidState(BlockPos.containing(sim.x, sim.y + 0.1, sim.z)).is(net.minecraft.tags.FluidTags.LAVA)
+                || level.getFluidState(BlockPos.containing(sim.x, sim.y + 0.9, sim.z)).is(net.minecraft.tags.FluidTags.LAVA);
+        boolean eyesInLava = level.getFluidState(BlockPos.containing(sim.x, sim.y + player.getEyeHeight() - 0.11, sim.z)).is(net.minecraft.tags.FluidTags.LAVA);
+        player.syncFluidState(sim.inWater(), sim.eyesInWater(), inLava, eyesInLava);
     }
 
     @Override
@@ -1438,9 +1675,13 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             logPlaceGate("hold pillar-apex", dest);
             return false;
         }
+        if (controller.awaitingPlace()) {
+            return false;
+        }
         if (sentPlaceDest != null && sentPlaceDest.getX() == dest.getX()
                 && sentPlaceDest.getY() == dest.getY() && sentPlaceDest.getZ() == dest.getZ()
-                && !controller.placeRejected(dest)) {
+                && !controller.placeRejected(dest)
+                && level.isLoaded(dest) && !level.getBlockState(dest).canBeReplaced()) {
             return false;
         }
         return true;
@@ -1467,8 +1708,10 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             return true;
         }
         double above = feet.minY - (dest.getY() + 1.0);
-        double vy = player.getDeltaMovement().y;
-        return above >= 0.20 && above <= 0.30 && vy > -0.02 && vy < 0.05;
+        // Open-air apex is above=0.252, next falling tick is above=0.177 (after-travel vy=-0.152),
+        // and under a 3-high cave ceiling head-bonk is above=0.200. Requiring above >= 0.08 avoids
+        // the 0.001 first-clear tick while allowing every clean apex/post-apex placement.
+        return above >= 0.08 && above <= 0.35;
     }
 
     private BlockPos placeDest(BlockHitResult hit) {
@@ -1484,7 +1727,8 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
         if (dest == null) {
             return;
         }
-        if (controller.awaitingPlace() || controller.placeConfirmed(dest)
+        BlockPos last = controller.lastPlaced();
+        if ((last != null && last.equals(dest) && (controller.awaitingPlace() || controller.placeConfirmed(dest)))
                 || (level.isLoaded(dest) && !level.getBlockState(dest).canBeReplaced())) {
             sentPlaceDest = dest.immutable();
         }
@@ -1495,6 +1739,11 @@ final class HeadlessLiveDriver implements HeadlessMovement.Driver {
             return;
         }
         if (controller.placeRejected(sentPlaceDest)) {
+            sentPlaceDest = null;
+            return;
+        }
+        if (!controller.awaitingPlace() && level.isLoaded(sentPlaceDest)
+                && level.getBlockState(sentPlaceDest).canBeReplaced()) {
             sentPlaceDest = null;
             return;
         }

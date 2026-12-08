@@ -54,7 +54,16 @@ public class KillEnderDragonTask extends Task {
     private final TimerGame lookDownTimer = new TimerGame(0.5);
     private final Task collectBuildMaterialsTask = new CollectBlockByOneTask.CollectEndStoneTask(100);
     private final PunkEnderDragonTask punkTask = new PunkEnderDragonTask();
+    private final boolean enterExitPortalWhenDone;
     private BlockPos exitPortalTop;
+
+    public KillEnderDragonTask() {
+        this(true);
+    }
+
+    public KillEnderDragonTask(boolean enterExitPortalWhenDone) {
+        this.enterExitPortalWhenDone = enterExitPortalWhenDone;
+    }
 
     private static Task getPickupTaskIfAny(AltoClef mod, Item... itemsToPickup) {
         for (Item check : itemsToPickup) {
@@ -122,8 +131,12 @@ public class KillEnderDragonTask extends Task {
             }
         }
 
-        // If there is a portal, enter it.
+        // If there is a portal, enter it (unless caller wants to stay in The End for Dragon Egg / End City).
         if (mod.getBlockScanner().anyFound(Blocks.END_PORTAL)) {
+            if (!enterExitPortalWhenDone) {
+                setDebugState("Ender Dragon slain (staying in End for Egg/Elytra)");
+                return null;
+            }
             setDebugState("Entering portal to beat the game.");
             return new DoToClosestBlockTask(
                     blockPos -> new GetToBlockTask(blockPos.up(), false),

@@ -23,7 +23,13 @@ public class JankCraftingRecipeMapping {
      * Reloads the recipe mapping.
      */
     private static void reloadRecipeMapping() {
+        if (adris.altoclef.headless.BotClientBridge.isHeadless()) {
+            return;
+        }
         MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null) {
+            return;
+        }
 
         // Check if the network handler is available
         if (client.getNetworkHandler() != null) {

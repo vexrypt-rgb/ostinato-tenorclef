@@ -818,19 +818,45 @@ public class StorageHelper {
         return handler.getBrewTime();
     }
 
+    private static java.lang.reflect.Field cachedFurnaceDataField;
+    private static boolean furnaceDataFieldLookedUp;
+
+    private static int readFurnaceLitTicks(AbstractFurnaceScreenHandler handler) {
+        if (handler instanceof AbstractFurnaceScreenHandlerAccessor acc) {
+            return acc.getPropertyDelegate().get(0);
+        }
+        try {
+            if (!furnaceDataFieldLookedUp) {
+                furnaceDataFieldLookedUp = true;
+                for (java.lang.reflect.Field f : AbstractFurnaceScreenHandler.class.getDeclaredFields()) {
+                    if (PropertyDelegate.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        cachedFurnaceDataField = f;
+                        break;
+                    }
+                }
+            }
+            if (cachedFurnaceDataField != null) {
+                PropertyDelegate d = (PropertyDelegate) cachedFurnaceDataField.get(handler);
+                if (d != null) {
+                    return d.get(0);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return handler.isBurning() ? 20 : 0;
+    }
+
     public static double getFurnaceFuel(AbstractFurnaceScreenHandler handler) {
-        PropertyDelegate d = ((AbstractFurnaceScreenHandlerAccessor) handler).getPropertyDelegate();
-        return (double) d.get(0) / 200.0;
+        return (double) readFurnaceLitTicks(handler) / 200.0;
     }
 
     public static double getSmokerFuel(AbstractFurnaceScreenHandler handler) {
-        PropertyDelegate d = ((AbstractFurnaceScreenHandlerAccessor) handler).getPropertyDelegate();
-        return (double) d.get(0) / 200.0;
+        return (double) readFurnaceLitTicks(handler) / 200.0;
     }
 
     public static double getBlastFurnaceFuel(AbstractFurnaceScreenHandler handler) {
-        PropertyDelegate d = ((AbstractFurnaceScreenHandlerAccessor) handler).getPropertyDelegate();
-        return (double) d.get(0) / 200.0;
+        return (double) readFurnaceLitTicks(handler) / 200.0;
     }
 
     public static double getFurnaceFuel() {

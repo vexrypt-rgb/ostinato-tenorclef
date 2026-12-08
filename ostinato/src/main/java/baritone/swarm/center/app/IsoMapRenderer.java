@@ -1,5 +1,6 @@
 package baritone.swarm.center.app;
 
+import baritone.api.competition.FactionId;
 import baritone.swarm.center.TileStatus;
 import baritone.swarm.center.feed.Alerts;
 import baritone.swarm.center.feed.BotFeed;
@@ -630,7 +631,8 @@ final class IsoMapRenderer {
             int hx = (int) Math.round(head[0]);
             int hy = (int) Math.round(head[1]);
 
-            int idRgb = style.theme.identity(b.name());
+            FactionId faction = FactionId.fromBotName(b.name());
+            int idRgb = faction != null ? faction.rgb() : style.theme.identity(b.name());
             Color idColor = new Color(idRgb);
             TileStatus status = Alerts.status(b, view.alertsFor(b.name()));
 

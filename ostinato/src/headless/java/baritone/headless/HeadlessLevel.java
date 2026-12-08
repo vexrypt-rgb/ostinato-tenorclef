@@ -73,10 +73,12 @@ public final class HeadlessLevel extends Level {
     private final HeadlessChunkStore store;
     private final HeadlessChunkSource chunkSource;
     private volatile HeadlessEntityTracker entityTracker;
-    private final Holder<DimensionType> dimensionType;
+    private volatile ResourceKey<Level> currentDimension;
+    private volatile Holder<DimensionType> dimensionType;
     private final RegistryAccess registryAccess;
     private final TickRateManager tickRateManager = new TickRateManager();
     private final Scoreboard scoreboard = new Scoreboard();
+    private final net.minecraft.client.ClientClockManager clockManager = new net.minecraft.client.ClientClockManager();
     // Ostinato: furnace menus read property sets from this on construction. Empty until UpdateRecipes.
     private RecipeAccess recipes = new ClientRecipeContainer(java.util.Map.of(), SelectableRecipe.SingleInputSet.empty());
     private final LevelEntityGetter<Entity> entities = new LevelEntityGetter<>() {
@@ -166,8 +168,45 @@ public final class HeadlessLevel extends Level {
         super(new HeadlessLevelData(), dimension, registryAccess, dimensionType, false, false, 0L, 1);
         this.store = store;
         this.chunkSource = new HeadlessChunkSource(this, store);
+        this.currentDimension = dimension;
         this.dimensionType = dimensionType;
         this.registryAccess = registryAccess;
+    }
+
+    /** Ostinato: resolves a wire dimension identifier (e.g. {@code minecraft:the_nether}) to its vanilla ResourceKey. */
+    public static ResourceKey<Level> resolveDimensionKey(String dimensionId) {
+        if (dimensionId != null) {
+            String low = dimensionId.toLowerCase(java.util.Locale.ROOT);
+            if (low.contains("nether")) {
+                return Level.NETHER;
+            }
+            if (low.contains("end")) {
+                return Level.END;
+            }
+        }
+        return Level.OVERWORLD;
+    }
+
+    private static DimensionType buildDimensionType(ResourceKey<Level> key, int minY, int height) {
+        boolean nether = key == Level.NETHER;
+        boolean end = key == Level.END;
+        DimensionType.Skybox skybox = nether ? DimensionType.Skybox.NONE
+                : (end ? DimensionType.Skybox.END : DimensionType.Skybox.OVERWORLD);
+        double coordScale = nether ? 8.0 : 1.0;
+        return new DimensionType(nether || end, !nether && !end, nether, false, coordScale, minY, height, height,
+                HolderSet.direct(), nether ? 0.1f : 0.0f, new DimensionType.MonsterSettings(ConstantInt.of(0), 0),
+                skybox, CardinalLighting.Type.DEFAULT, EnvironmentAttributeMap.EMPTY,
+                HolderSet.direct(), Optional.empty());
+    }
+
+    /** Updates this headless level's active dimension &amp; Y bounds on cross-dimension respawn without replacing references. */
+    public synchronized void setDimension(String dimensionId, int minY, int height) {
+        ResourceKey<Level> key = resolveDimensionKey(dimensionId);
+        int safeHeight = Math.max(16, height);
+        this.currentDimension = key;
+        this.dimensionType = Holder.direct(buildDimensionType(key, minY, safeHeight));
+        this.chunkViews.clear();
+        this.emptyChunk = null;
     }
 
     /**
@@ -215,13 +254,15 @@ public final class HeadlessLevel extends Level {
      * plain JVM can construct the pathing body after spawn.
      */
     public static HeadlessLevel create(HeadlessChunkStore store, RegistryAccess registryAccess) {
+        return create(store, registryAccess, "minecraft:overworld");
+    }
+
+    public static HeadlessLevel create(HeadlessChunkStore store, RegistryAccess registryAccess, String dimensionId) {
         int minY = store.minSection() << 4;
         int height = store.expectedSections() << 4;
-        DimensionType type = new DimensionType(false, true, false, false, 1.0, minY, height, height,
-                HolderSet.direct(), 0.0f, new DimensionType.MonsterSettings(ConstantInt.of(0), 0),
-                DimensionType.Skybox.OVERWORLD, CardinalLighting.Type.DEFAULT, EnvironmentAttributeMap.EMPTY,
-                HolderSet.direct(), Optional.empty());
-        return new HeadlessLevel(store, Level.OVERWORLD, HeadlessRegistries.forLevel(registryAccess), Holder.direct(type));
+        ResourceKey<Level> key = resolveDimensionKey(dimensionId);
+        DimensionType type = buildDimensionType(key, minY, height);
+        return new HeadlessLevel(store, key, HeadlessRegistries.forLevel(registryAccess), Holder.direct(type));
     }
 
     // ------------------------------------------------------------------ world reads
@@ -380,8 +421,28 @@ public final class HeadlessLevel extends Level {
     }
 
     @Override
+    public ResourceKey<Level> dimension() {
+        return currentDimension;
+    }
+
+    @Override
     public DimensionType dimensionType() {
         return dimensionType.value();
+    }
+
+    @Override
+    public Holder<DimensionType> dimensionTypeRegistration() {
+        return dimensionType;
+    }
+
+    @Override
+    public int getMinY() {
+        return dimensionType.value().minY();
+    }
+
+    @Override
+    public int getHeight() {
+        return dimensionType.value().height();
     }
 
     @Override
@@ -505,7 +566,17 @@ public final class HeadlessLevel extends Level {
 
     @Override
     public ClockManager clockManager() {
-        return null;
+        return clockManager;
+    }
+
+    /** Syncs server world clock updates ({@code ClientboundSetTimePacket}) into this headless level. */
+    public void handleSetTime(long gameTime,
+                              java.util.Map<Holder<net.minecraft.world.clock.WorldClock>, net.minecraft.world.clock.ClockNetworkState> updates) {
+        if (updates != null && !updates.isEmpty()) {
+            clockManager.handleUpdates(gameTime, updates);
+        } else {
+            clockManager.tick(gameTime);
+        }
     }
 
     @Override
@@ -600,7 +671,21 @@ public final class HeadlessLevel extends Level {
 
     @Override
     public Collection<EnderDragonPart> dragonParts() {
-        return List.of();
+        HeadlessEntityTracker tracker = entityTracker;
+        if (tracker == null) {
+            return List.of();
+        }
+        java.util.ArrayList<EnderDragonPart> parts = new java.util.ArrayList<>();
+        for (Entity e : tracker.commonEntities()) {
+            if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon && !dragon.isRemoved()) {
+                for (EnderDragonPart part : dragon.getSubEntities()) {
+                    if (part != null) {
+                        parts.add(part);
+                    }
+                }
+            }
+        }
+        return parts;
     }
 
     /** LevelData with the neutral values of a fresh survival world. */

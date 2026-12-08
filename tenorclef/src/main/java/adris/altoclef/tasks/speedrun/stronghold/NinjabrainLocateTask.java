@@ -119,10 +119,7 @@ public class NinjabrainLocateTask extends Task {
         // Throw upward-ish
         mod.getPlayer().setPitch(-20);
         try {
-            net.minecraft.client.MinecraftClient.getInstance().interactionManager.interactItem(
-                    mod.getPlayer(),
-                    Hand.MAIN_HAND
-            );
+            adris.altoclef.headless.BotClientBridge.interactItem(Hand.MAIN_HAND);
             mod.getPlayer().swingHand(Hand.MAIN_HAND);
         } catch (Exception e) {
             setDebugState("Throw failed: " + e.getMessage());

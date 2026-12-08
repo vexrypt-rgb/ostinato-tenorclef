@@ -1188,9 +1188,13 @@ public class TradeWithVillagerTask extends ResourceTask {
         //#if MC >= 260000
         //$$ handler.setSelectionHint(offerIndex);
         //$$ handler.tryMoveItems(offerIndex);
-        //$$ net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        //$$ if (mc != null && mc.getConnection() != null) {
-        //$$     mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundSelectTradePacket(offerIndex));
+        //$$ if (adris.altoclef.headless.BotClientBridge.isHeadless()) {
+        //$$     adris.altoclef.headless.BotClientBridge.selectMerchantTrade(offerIndex);
+        //$$ } else {
+        //$$     net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        //$$     if (mc != null && mc.getConnection() != null) {
+        //$$         mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundSelectTradePacket(offerIndex));
+        //$$     }
         //$$ }
         //#else
         handler.setRecipeIndex(offerIndex);

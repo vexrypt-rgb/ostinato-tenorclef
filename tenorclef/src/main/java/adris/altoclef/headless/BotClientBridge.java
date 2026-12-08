@@ -340,10 +340,8 @@ public final class BotClientBridge {
         //#if MC >= 260000
         //$$ IHeadlessHost host = hostOrNull();
         //$$ if (host != null) {
-        //$$     // HeadlessPlayerController handles swing/attack on the wire; punch + attack is performed via controller or player
-        //$$     net.minecraft.world.entity.player.Player p = host.player();
-        //$$     if (p != null && target != null) {
-        //$$         p.attack(target);
+        //$$     if (target != null) {
+        //$$         host.attackEntity(target);
         //$$     }
         //$$     return;
         //$$ }
@@ -352,6 +350,159 @@ public final class BotClientBridge {
         if (mc != null && mc.interactionManager != null && mc.player != null && target != null) {
             mc.interactionManager.attackEntity(mc.player, target);
         }
+    }
+
+    public static void useHeldItem() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.useHeldItem();
+        //$$     return;
+        //$$ }
+        //#endif
+        interactItem(Hand.MAIN_HAND);
+    }
+
+    public static String teamName() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.teamName();
+        //$$ }
+        //#endif
+        return null;
+    }
+
+    public static void setNeutralTeams(java.util.Collection<String> teams) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.setNeutralTeams(teams);
+        //$$ }
+        //#endif
+    }
+
+    public static void setSanctuaryBounds(int minX, int minZ, int maxX, int maxZ) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.setSanctuaryBounds(minX, minZ, maxX, maxZ);
+        //$$ }
+        //#endif
+    }
+
+    public static void startPvp(String targetSpec) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.startPvp(targetSpec);
+        //$$ }
+        //#endif
+    }
+
+    public static void stopPvp() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.stopPvp();
+        //$$ }
+        //#endif
+    }
+
+    public static boolean isPvpActive() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.isPvpActive();
+        //$$ }
+        //#endif
+        return false;
+    }
+
+    public static char dimensionChar() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.dimensionChar();
+        //$$ }
+        //#endif
+        return 'o';
+    }
+
+    public static void publishCompetitionTelemetry(String json) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.publishCompetitionTelemetry(json);
+        //$$ }
+        //#endif
+    }
+
+    public static void publishCityTelemetry(String json) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.publishCityTelemetry(json);
+        //$$ }
+        //#endif
+    }
+
+    public static void selectMerchantTrade(int offerIndex) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.selectMerchantTrade(offerIndex);
+        //$$ }
+        //#endif
+    }
+
+    public static void dropHeldItem(boolean all) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     host.dropHeldItem(all);
+        //$$ }
+        //#endif
+    }
+
+    public static java.util.Map<String, String> completedAdvancements() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.completedAdvancements();
+        //$$ }
+        //#endif
+        return java.util.Map.of();
+    }
+
+    public static double[] fleetBotPosition(String botId) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.fleetBotPosition(botId);
+        //$$ }
+        //#endif
+        return null;
+    }
+
+    public static char fleetBotDimension(String botId) {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.fleetBotDimension(botId);
+        //$$ }
+        //#endif
+        return '?';
+    }
+
+    public static int deathCount() {
+        //#if MC >= 260000
+        //$$ IHeadlessHost host = hostOrNull();
+        //$$ if (host != null) {
+        //$$     return host.deathCount();
+        //$$ }
+        //#endif
+        return 0;
     }
 
     public static void setInputOverride(Input input, boolean pressed) {

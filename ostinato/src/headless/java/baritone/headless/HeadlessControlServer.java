@@ -133,7 +133,8 @@ public final class HeadlessControlServer implements AutoCloseable {
                 return;
             }
             String upgrade = req.headers.get("upgrade");
-            if (upgrade != null && "websocket".equalsIgnoreCase(upgrade) && "/ws".equals(req.path)) {
+            if (upgrade != null && "websocket".equalsIgnoreCase(upgrade)
+                    && ("/ws".equals(req.path) || req.path.startsWith("/ws?"))) {
                 handleWebSocket(s, in, out, req);
                 return;
             }
@@ -181,16 +182,25 @@ public final class HeadlessControlServer implements AutoCloseable {
                 return jsonResponse(200, "OK", snapshotJson());
             }
             if ("GET".equals(method) && "/center/world/snapshot".equals(path)) {
-                int maxSec = parseIntParam(params, "maxSections", HeadlessWorldDiffTracker.MAX_SECTIONS);
-                return jsonResponse(200, "OK", fleet.worldDiffs().snapshotJson(maxSec));
+                int maxSec = parseIntParam(params, "maxSections", 420);
+                char dim = HeadlessFleetController.parseDimParam(params.get("dim"));
+                Integer cx = parseOptionalIntParam(params, "cx");
+                Integer cy = parseOptionalIntParam(params, "cy");
+                Integer cz = parseOptionalIntParam(params, "cz");
+                return rawJsonResponse(200, "OK",
+                        fleet.worldDiffsFor(dim).snapshotJsonString(maxSec, cx, cy, cz, fleet.activeBotSectionAnchors(dim)));
             }
             if ("GET".equals(method) && "/center/world/diffs".equals(path)) {
                 long since = parseLongParam(params, "since", 0L);
                 int limit = parseIntParam(params, "limit", 4096);
-                return jsonResponse(200, "OK", fleet.worldDiffs().diffsJson(since, limit));
+                char dim = HeadlessFleetController.parseDimParam(params.get("dim"));
+                return jsonResponse(200, "OK", fleet.worldDiffsFor(dim).diffsJson(since, limit));
             }
             if ("GET".equals(method) && "/city/status".equals(path)) {
                 return jsonResponse(200, "OK", fleet.cityStatusJson());
+            }
+            if ("GET".equals(method) && "/competition/status".equals(path)) {
+                return jsonResponse(200, "OK", fleet.competitionStatusJson());
             }
             if ("POST".equals(method) && "/center/request".equals(path)) {
                 CenterRequest centerReq = parseCenterRequest(bodyStr);
@@ -437,6 +447,16 @@ public final class HeadlessControlServer implements AutoCloseable {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
             return def;
+        }
+    }
+
+    private static Integer parseOptionalIntParam(Map<String, String> params, String key) {
+        String raw = params.get(key);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
@@ -791,8 +811,6 @@ public final class HeadlessControlServer implements AutoCloseable {
         }
         String method = requestLine[0].trim().toUpperCase(Locale.ROOT);
         String target = requestLine[1].trim();
-        int q = target.indexOf('?');
-        String path = q >= 0 ? target.substring(0, q) : target;
         Map<String, String> headers = new HashMap<>();
         for (int i = 1; i < lines.length; i++) {
             int colon = lines[i].indexOf(':');
@@ -802,7 +820,7 @@ public final class HeadlessControlServer implements AutoCloseable {
                 headers.put(k, v);
             }
         }
-        return new HttpRequestHeader(method, path, headers);
+        return new HttpRequestHeader(method, target, headers);
     }
 
     private static byte[] readHttpBody(BufferedInputStream in, Map<String, String> headers) throws IOException {
@@ -833,6 +851,10 @@ public final class HeadlessControlServer implements AutoCloseable {
 
     private static HttpResponse jsonResponse(int status, String text, JsonObject json) {
         return new HttpResponse(status, text, json.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static HttpResponse rawJsonResponse(int status, String text, String json) {
+        return new HttpResponse(status, text, json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static HttpResponse errorResponse(int status, String text, String msg) {

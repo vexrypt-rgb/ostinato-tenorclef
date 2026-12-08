@@ -341,28 +341,53 @@ public class CollectFoodTask extends Task {
                     return currentResourceTask;
                 }
             }
-            // Cooked foods
+            // Land animals FIRST (cows, pigs, sheep, chickens, rabbits) — never swim out to deep ocean fish when land food exists!
             double bestScore = 0;
             Entity bestEntity = null;
             Item bestRawFood = null;
             Predicate<Entity> notBaby = entity -> entity instanceof LivingEntity livingEntity && !livingEntity.isBaby();
 
             for (CookableFoodTarget cookable : COOKABLE_FOODS) {
+                if (cookable.isFish()) continue;
                 if (!mod.getEntityTracker().entityFound(cookable.mobToKill)) continue;
-                Optional<Entity> nearest = mod.getEntityTracker().getClosestEntity(mod.getPlayer().getPos(),notBaby ,cookable.mobToKill);
-                if (nearest.isEmpty()) continue; // ?? This crashed once?
-                // S310: s306t chased fish down to y=11 and got stuck; only hunt fish near the surface.
-                if (cookable.isFish() && nearest.get().getY() < 54) continue;
-                // S355: s354o hunted cod in open ocean and a trident Drowned killed it. No fishing near drowned.
-                if (cookable.isFish() && mod.getEntityTracker().getTrackedEntities(net.minecraft.entity.mob.DrownedEntity.class)
+                Optional<Entity> nearest = mod.getEntityTracker().getClosestEntity(mod.getPlayer().getPos(), notBaby, cookable.mobToKill);
+                if (nearest.isEmpty()) continue;
+                int hungerPerformance = cookable.getCookedUnits();
+                double sqDistance = Math.max(1.0, nearest.get().squaredDistanceTo(mod.getPlayer()));
+                double score = (double) 100 * hungerPerformance / sqDistance;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestEntity = nearest.get();
+                    bestRawFood = cookable.getRaw();
+                }
+            }
+            if (bestEntity != null) {
+                setDebugState("Killing " + bestEntity.getType().getTranslationKey());
+                currentResourceTask = killTaskOrNull(bestEntity, notBaby, bestRawFood);
+                return currentResourceTask;
+            }
+
+            // Sweet berries on dry land BEFORE swimming after ocean fish (instant, safe taiga food!)
+            Task berryPickup = pickupBlockTaskOrNull(mod, Blocks.SWEET_BERRY_BUSH, Items.SWEET_BERRIES, 96);
+            if (berryPickup != null) {
+                setDebugState("Getting sweet berries (land food)");
+                currentResourceTask = berryPickup;
+                return currentResourceTask;
+            }
+
+            // Shallow surface fish ONLY as fallback when no land animals or berries are within 96 blocks
+            for (CookableFoodTarget cookable : COOKABLE_FOODS) {
+                if (!cookable.isFish()) continue;
+                if (!mod.getEntityTracker().entityFound(cookable.mobToKill)) continue;
+                Optional<Entity> nearest = mod.getEntityTracker().getClosestEntity(mod.getPlayer().getPos(), notBaby, cookable.mobToKill);
+                if (nearest.isEmpty()) continue;
+                // Only target fish actually near the water surface (Y >= 60.5) and close (<= 24 blocks) so surface-swimming bots can reach them!
+                if (nearest.get().getY() < 60.5 || nearest.get().squaredDistanceTo(mod.getPlayer()) > 24.0 * 24.0) continue;
+                if (mod.getEntityTracker().getTrackedEntities(net.minecraft.entity.mob.DrownedEntity.class)
                         .stream().anyMatch(d -> d.isAlive() && d.distanceTo(nearest.get()) < 32)) continue;
                 int hungerPerformance = cookable.getCookedUnits();
-                double sqDistance = nearest.get().squaredDistanceTo(mod.getPlayer());
-                double score = (double) 100 * hungerPerformance / (sqDistance);
-                if (cookable.isFish()) {
-                    // S308: swimming after fish is slow; only pick them when no land animal scores higher.
-                    score *= 0.3;
-                }
+                double sqDistance = Math.max(1.0, nearest.get().squaredDistanceTo(mod.getPlayer()));
+                double score = (double) 100 * hungerPerformance / sqDistance * 0.3;
                 if (score > bestScore) {
                     bestScore = score;
                     bestEntity = nearest.get();
@@ -373,14 +398,6 @@ public class CollectFoodTask extends Task {
                 setDebugState("Killing " + bestEntity.getType().getTranslationKey());
                 if (bestEntity instanceof net.minecraft.entity.passive.FishEntity) fishingUntilMs = System.currentTimeMillis() + 3_000;
                 currentResourceTask = killTaskOrNull(bestEntity, notBaby, bestRawFood);
-                return currentResourceTask;
-            }
-
-            // Sweet berries (separate from crops because they should have a lower priority than everything else cause they suck)
-            Task berryPickup = pickupBlockTaskOrNull(mod, Blocks.SWEET_BERRY_BUSH, Items.SWEET_BERRIES, 96);
-            if (berryPickup != null) {
-                setDebugState("Getting sweet berries (no better foods are present)");
-                currentResourceTask = berryPickup;
                 return currentResourceTask;
             }
 

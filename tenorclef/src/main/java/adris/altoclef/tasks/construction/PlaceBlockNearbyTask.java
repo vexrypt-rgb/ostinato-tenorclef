@@ -223,7 +223,7 @@ public class PlaceBlockNearbyTask extends Task {
             }
             Hand hand = Hand.MAIN_HAND;
             if (adris.altoclef.headless.BotClientBridge.interactBlock(hand, (BlockHitResult) mouseOver) == ActionResult.SUCCESS &&
-                    mod.getPlayer().isSneaking()) {
+                    (adris.altoclef.headless.BotClientBridge.isHeadless() || mod.getPlayer().isSneaking())) {
                 mod.getPlayer().swingHand(hand);
                 justPlaced = targetPlace;
                 Debug.logMessage("PRESSED");

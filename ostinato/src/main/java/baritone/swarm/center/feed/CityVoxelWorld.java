@@ -19,7 +19,7 @@ import java.util.Map;
  */
 public final class CityVoxelWorld {
 
-    public static final int DEFAULT_MAX_SECTIONS = 512;
+    public static final int DEFAULT_MAX_SECTIONS = 2400;
     private static final short AIR_ID = 0;
 
     public record Voxel(int x, int y, int z, int rgb, String block, byte faceMask, byte topAo) {
@@ -153,8 +153,21 @@ public final class CityVoxelWorld {
         return (id >= 0 && id < idToName.size()) ? idToName.get(id) : "air";
     }
 
-    /** Ingests a JSON response from {@code GET /center/world/snapshot}. */
-    public synchronized void ingestSnapshotJson(String rawJson) {
+    /** Ingests a JSON response from {@code GET /center/world/snapshot} (replaces world). */
+    public void ingestSnapshotJson(String rawJson) {
+        applySnapshotJson(rawJson, true);
+    }
+
+    /**
+     * Merges a camera-centered {@code GET /center/world/snapshot?cx=&cy=&cz=} into the existing
+     * LRU section cache without clearing already-loaded chunks elsewhere in the world.
+     * Parses JSON outside the monitor lock so the Swing EDT never stalls on paint.
+     */
+    public void mergeSnapshotJson(String rawJson) {
+        applySnapshotJson(rawJson, false);
+    }
+
+    private void applySnapshotJson(String rawJson, boolean replaceAll) {
         if (rawJson == null || rawJson.isBlank()) {
             return;
         }
@@ -163,30 +176,75 @@ public final class CityVoxelWorld {
         if (remotePalette.isEmpty()) {
             return;
         }
-        sections.clear();
-        minX = minY = minZ = Integer.MAX_VALUE;
-        maxX = maxY = maxZ = Integer.MIN_VALUE;
-        for (Map<String, Object> secObj : Json.objs(root, "sections")) {
-            int sx = Json.i32(secObj, "sx", 0);
-            int sy = Json.i32(secObj, "sy", 0);
-            int sz = Json.i32(secObj, "sz", 0);
-            List<Object> cells = listOf(secObj.get("c"));
-            int wx0 = sx << 4;
-            int wy0 = sy << 4;
-            int wz0 = sz << 4;
-            for (int i = 0; i + 1 < cells.size(); i += 2) {
-                int localIdx = toInt(cells.get(i));
-                int remoteId = toInt(cells.get(i + 1));
-                if (remoteId <= 0 || remoteId >= remotePalette.size()) {
+        List<Map<String, Object>> secObjs = Json.objs(root, "sections");
+        long nextSeq = Json.num(root, "seq", 0L);
+
+        synchronized (this) {
+            short[] palMap = new short[remotePalette.size()];
+            for (int i = 0; i < remotePalette.size(); i++) {
+                palMap[i] = internBlock(remotePalette.get(i));
+            }
+            if (replaceAll) {
+                sections.clear();
+                minX = minY = minZ = Integer.MAX_VALUE;
+                maxX = maxY = maxZ = Integer.MIN_VALUE;
+            }
+            boolean anyChanged = replaceAll;
+            for (Map<String, Object> secObj : secObjs) {
+                int sx = Json.i32(secObj, "sx", 0);
+                int sy = Json.i32(secObj, "sy", 0);
+                int sz = Json.i32(secObj, "sz", 0);
+                List<Object> cells = listOf(secObj.get("c"));
+                if (cells.isEmpty()) {
                     continue;
                 }
-                int ly = (localIdx >> 8) & 15;
-                int lz = (localIdx >> 4) & 15;
-                int lx = localIdx & 15;
-                setBlock(wx0 + lx, wy0 + ly, wz0 + lz, remotePalette.get(remoteId));
+                Section sec = new Section(sx, sy, sz);
+                int wx0 = sx << 4;
+                int wy0 = sy << 4;
+                int wz0 = sz << 4;
+                int count = 0;
+                for (int i = 0; i + 1 < cells.size(); i += 2) {
+                    int localIdx = toInt(cells.get(i));
+                    int remoteId = toInt(cells.get(i + 1));
+                    if (localIdx < 0 || localIdx >= 4096 || remoteId <= 0 || remoteId >= palMap.length) {
+                        continue;
+                    }
+                    short localId = palMap[remoteId];
+                    if (localId == AIR_ID) {
+                        continue;
+                    }
+                    if (sec.blocks[localIdx] == AIR_ID) {
+                        count++;
+                    }
+                    sec.blocks[localIdx] = localId;
+                }
+                if (count > 0) {
+                    long key = sectionKey(sx, sy, sz);
+                    Section prev = sections.get(key);
+                    if (prev != null && prev.nonAirCount == count && java.util.Arrays.equals(prev.blocks, sec.blocks)) {
+                        continue; // Identical section: skip invalidating cached meshes
+                    }
+                    sec.nonAirCount = count;
+                    sec.meshDirty = true;
+                    putSectionWithLru(key, sec);
+                    markDirty(sx - 1, sy, sz);
+                    markDirty(sx + 1, sy, sz);
+                    markDirty(sx, sy - 1, sz);
+                    markDirty(sx, sy + 1, sz);
+                    markDirty(sx, sy, sz - 1);
+                    markDirty(sx, sy, sz + 1);
+                    expandBounds(wx0, wy0, wz0);
+                    expandBounds(wx0 + 15, wy0 + 15, wz0 + 15);
+                    anyChanged = true;
+                }
+            }
+            if (nextSeq > this.seq || replaceAll) {
+                this.seq = nextSeq;
+            }
+            if (anyChanged) {
+                this.mutationVersion++;
             }
         }
-        this.seq = Json.num(root, "seq", this.seq);
     }
 
     /**
@@ -233,60 +291,117 @@ public final class CityVoxelWorld {
 
     public synchronized List<Voxel> visibleVoxels(int minYBound, int maxYBound, int maxVoxels,
                                                   int focusWorldX, int focusWorldY, int focusWorldZ) {
+        return visibleVoxels(minYBound, maxYBound, maxVoxels, focusWorldX, focusWorldY, focusWorldZ, List.of());
+    }
+
+    public synchronized List<Voxel> visibleVoxels(int minYBound, int maxYBound, int maxVoxels,
+                                                  int focusWorldX, int focusWorldY, int focusWorldZ,
+                                                  List<int[]> botSectionAnchors) {
         int cap = maxVoxels <= 0 ? 40_000 : maxVoxels;
         int focusSx = focusWorldX >> 4;
         int focusSy = focusWorldY >> 4;
         int focusSz = focusWorldZ >> 4;
-        List<Voxel> out = new ArrayList<>(Math.min(cap, 8192));
-        // Snapshot & prioritize sections closest in 3D to the camera target so central city/Backrooms always render first
-        List<Section> snap = new ArrayList<>(sections.values());
-        snap.sort((a, b) -> {
-            int da = (a.sx - focusSx) * (a.sx - focusSx) + (a.sz - focusSz) * (a.sz - focusSz) + (a.sy - focusSy) * (a.sy - focusSy) * 3;
-            int db = (b.sx - focusSx) * (b.sx - focusSx) + (b.sz - focusSz) * (b.sz - focusSz) + (b.sy - focusSy) * (b.sy - focusSy) * 3;
-            if (da != db) return Integer.compare(da, db);
-            return Integer.compare(b.sy, a.sy);
-        });
-        for (Section s : snap) {
-            if (s.nonAirCount == 0) continue;
-            int wy0 = s.sy << 4;
-            if (wy0 + 15 < minYBound || wy0 > maxYBound) continue;
-            boolean fullyInsideY = wy0 >= minYBound && (wy0 + 15) < maxYBound;
-            if (fullyInsideY) {
-                List<Voxel> mesh = getOrBuildSectionMesh(s);
-                for (int i = 0, n = mesh.size(); i < n; i++) {
-                    out.add(mesh.get(i));
-                    if (out.size() >= cap) {
-                        return out;
-                    }
-                }
-                continue;
-            }
-            int wx0 = s.sx << 4;
-            int wz0 = s.sz << 4;
-            for (int ly = 0; ly < 16; ly++) {
-                int wy = wy0 + ly;
-                if (wy < minYBound || wy > maxYBound) continue;
-                for (int lz = 0; lz < 16; lz++) {
-                    int wz = wz0 + lz;
-                    for (int lx = 0; lx < 16; lx++) {
-                        int idx = (ly << 8) | (lz << 4) | lx;
-                        short id = s.blocks[idx];
-                        if (id == AIR_ID) continue;
-                        int wx = wx0 + lx;
-                        int mask = exposedFaceMask(wx, wy, wz, maxYBound);
-                        if (mask == 0) {
-                            continue;
-                        }
-                        byte ao = (mask & 1) != 0 ? topAmbientOcclusion(wx, wy, wz) : 0;
-                        out.add(new Voxel(wx, wy, wz, idToRgb.get(id), idToName.get(id), (byte) mask, ao));
-                        if (out.size() >= cap) {
-                            return out;
-                        }
+        List<Voxel> out = new ArrayList<>(Math.min(cap, 16384));
+        boolean surfaceBand = minYBound >= 44;
+
+        // 1. Reserve up to 30% of voxel budget for immediate surface islands around every active bot
+        //    so far-away bots ALWAYS have live terrain rendered under their feet even when zoomed out.
+        java.util.HashSet<Long> emittedKeys = new java.util.HashSet<>();
+        if (botSectionAnchors != null && !botSectionAnchors.isEmpty()) {
+            int botVoxelCap = cap * 30 / 100;
+            int[][] nearOffsets = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            botLoop:
+            for (int[] off : nearOffsets) {
+                for (int[] a : botSectionAnchors) {
+                    if (out.size() >= botVoxelCap) break botLoop;
+                    if (a == null || a.length < 3) continue;
+                    int bsx = a[0] + off[0];
+                    int bsz = a[2] + off[1];
+                    for (int dy : new int[]{0, -1, 1}) {
+                        int bsy = a[1] + dy;
+                        int wy0 = bsy << 4;
+                        if (wy0 + 15 < minYBound || wy0 > maxYBound) continue;
+                        long key = sectionKey(bsx, bsy, bsz);
+                        if (!emittedKeys.add(key)) continue;
+                        Section s = sections.get(key);
+                        if (s == null || s.nonAirCount == 0) continue;
+                        appendSectionVoxels(s, minYBound, maxYBound, botVoxelCap, out);
+                        if (out.size() >= botVoxelCap) break botLoop;
                     }
                 }
             }
         }
+
+        // 2. Fill the rest of the voxel budget closest to the camera focus (including sea level sy=3 + surface sy=4..5)
+        List<Section> snap = new ArrayList<>(sections.size());
+        for (Map.Entry<Long, Section> e : sections.entrySet()) {
+            if (!emittedKeys.contains(e.getKey()) && e.getValue().nonAirCount > 0) {
+                snap.add(e.getValue());
+            }
+        }
+        snap.sort((a, b) -> {
+            if (surfaceBand) {
+                int aTier = (a.sy >= focusSy - 1 && a.sy <= focusSy + 1) ? 0 : 1;
+                int bTier = (b.sy >= focusSy - 1 && b.sy <= focusSy + 1) ? 0 : 1;
+                if (aTier != bTier) return Integer.compare(aTier, bTier);
+                int ha = (a.sx - focusSx) * (a.sx - focusSx) + (a.sz - focusSz) * (a.sz - focusSz);
+                int hb = (b.sx - focusSx) * (b.sx - focusSx) + (b.sz - focusSz) * (b.sz - focusSz);
+                if (ha != hb) return Integer.compare(ha, hb);
+                return Integer.compare(b.sy, a.sy);
+            }
+            int da = (a.sx - focusSx) * (a.sx - focusSx) + (a.sz - focusSz) * (a.sz - focusSz) + (a.sy - focusSy) * (a.sy - focusSy) * 2;
+            int db = (b.sx - focusSx) * (b.sx - focusSx) + (b.sz - focusSz) * (b.sz - focusSz) + (b.sy - focusSy) * (b.sy - focusSy) * 2;
+            if (da != db) return Integer.compare(da, db);
+            return Integer.compare(b.sy, a.sy);
+        });
+        for (Section s : snap) {
+            int wy0 = s.sy << 4;
+            if (wy0 + 15 < minYBound || wy0 > maxYBound) continue;
+            appendSectionVoxels(s, minYBound, maxYBound, cap, out);
+            if (out.size() >= cap) {
+                return out;
+            }
+        }
         return out;
+    }
+
+    private void appendSectionVoxels(Section s, int minYBound, int maxYBound, int cap, List<Voxel> out) {
+        int wy0 = s.sy << 4;
+        boolean fullyInsideY = wy0 >= minYBound && (wy0 + 15) < maxYBound;
+        if (fullyInsideY) {
+            List<Voxel> mesh = getOrBuildSectionMesh(s);
+            for (int i = 0, n = mesh.size(); i < n; i++) {
+                out.add(mesh.get(i));
+                if (out.size() >= cap) {
+                    return;
+                }
+            }
+            return;
+        }
+        int wx0 = s.sx << 4;
+        int wz0 = s.sz << 4;
+        for (int ly = 0; ly < 16; ly++) {
+            int wy = wy0 + ly;
+            if (wy < minYBound || wy > maxYBound) continue;
+            for (int lz = 0; lz < 16; lz++) {
+                int wz = wz0 + lz;
+                for (int lx = 0; lx < 16; lx++) {
+                    int idx = (ly << 8) | (lz << 4) | lx;
+                    short id = s.blocks[idx];
+                    if (id == AIR_ID) continue;
+                    int wx = wx0 + lx;
+                    int mask = exposedFaceMask(id, wx, wy, wz, maxYBound);
+                    if (mask == 0) {
+                        continue;
+                    }
+                    byte ao = (mask & 1) != 0 ? topAmbientOcclusion(wx, wy, wz) : 0;
+                    out.add(new Voxel(wx, wy, wz, idToRgb.get(id), idToName.get(id), (byte) mask, ao));
+                    if (out.size() >= cap) {
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     private List<Voxel> getOrBuildSectionMesh(Section s) {
@@ -305,7 +420,7 @@ public final class CityVoxelWorld {
                     short id = s.blocks[(ly << 8) | (lz << 4) | lx];
                     if (id == AIR_ID) continue;
                     int wx = wx0 + lx;
-                    int mask = exposedFaceMask(wx, wy, wz, Integer.MAX_VALUE);
+                    int mask = exposedFaceMask(id, wx, wy, wz, Integer.MAX_VALUE);
                     if (mask == 0) continue;
                     byte ao = (mask & 1) != 0 ? topAmbientOcclusion(wx, wy, wz) : 0;
                     mesh.add(new Voxel(wx, wy, wz, idToRgb.get(id), idToName.get(id), (byte) mask, ao));
@@ -318,15 +433,30 @@ public final class CityVoxelWorld {
     }
 
     /** Bitmask of exposed faces: bit0=+Y, bit1=-Y, bit2=+X, bit3=-X, bit4=+Z, bit5=-Z. */
-    private int exposedFaceMask(int x, int y, int z, int maxYBound) {
+    private int exposedFaceMask(short selfId, int x, int y, int z, int maxYBound) {
+        boolean selfWater = "water".equals(idToName.get(selfId));
         int mask = 0;
-        if (y == maxYBound || !isOpaqueSolid(x, y + 1, z)) mask |= 1;
-        if (!isOpaqueSolid(x, y - 1, z)) mask |= 2;
-        if (!isOpaqueSolid(x + 1, y, z)) mask |= 4;
-        if (!isOpaqueSolid(x - 1, y, z)) mask |= 8;
-        if (!isOpaqueSolid(x, y, z + 1)) mask |= 16;
-        if (!isOpaqueSolid(x, y, z - 1)) mask |= 32;
+        if (y == maxYBound || !occludesNeighbor(selfWater, x, y + 1, z)) mask |= 1;
+        if (!occludesNeighbor(selfWater, x, y - 1, z)) mask |= 2;
+        if (!occludesNeighbor(selfWater, x + 1, y, z)) mask |= 4;
+        if (!occludesNeighbor(selfWater, x - 1, y, z)) mask |= 8;
+        if (!occludesNeighbor(selfWater, x, y, z + 1)) mask |= 16;
+        if (!occludesNeighbor(selfWater, x, y, z - 1)) mask |= 32;
         return mask;
+    }
+
+    private boolean occludesNeighbor(boolean selfWater, int x, int y, int z) {
+        Section sec = sections.get(sectionKey(x >> 4, y >> 4, z >> 4));
+        if (sec == null) return false;
+        short id = sec.blocks[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)];
+        if (id == AIR_ID) return false;
+        String n = idToName.get(id);
+        if (selfWater && "water".equals(n)) {
+            return true; // Cull interior water-to-water faces so rivers render only their clean surface
+        }
+        return !n.contains("glass") && !n.contains("fence") && !n.contains("torch")
+                && !n.contains("lantern") && !n.contains("ladder") && !n.contains("slab")
+                && !n.contains("stairs") && !n.contains("trapdoor") && !n.equals("water");
     }
 
     private byte topAmbientOcclusion(int x, int y, int z) {

@@ -90,7 +90,10 @@ public class InputControls {
 
     public void forceLook(float yaw, float pitch) {
         if (BotClientBridge.isHeadless()) {
-            IBaritone b = BaritoneAPI.getProvider().getPrimaryBaritone();
+            IBaritone b = BotClientBridge.headlessBaritoneOrNull();
+            if (b == null) {
+                b = BaritoneAPI.getProvider().getPrimaryBaritone();
+            }
             if (b != null) {
                 b.getLookBehavior().updateTarget(new Rotation(yaw, pitch), false);
             }

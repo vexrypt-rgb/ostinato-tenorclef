@@ -142,6 +142,12 @@ public class CraftGenericWithRecipeBooksTask extends Task implements ITaskUsesCr
         }
 
         //#if MC >= 260000
+        //$$ // Headless protocol bots have no client LocalPlayer/Minecraft.getInstance(); craft directly via manual grid.
+        //$$ if (adris.altoclef.headless.BotClientBridge.isHeadless()) {
+        //$$     if (manual == null) manual = new CraftGenericManuallyTask(target);
+        //$$     setDebugState("Headless crafting manually: " + target);
+        //$$     return manual;
+        //$$ }
         //$$ // Ostinato: 1.21.2+ recipe book speaks RecipeDisplayId. Find the client recipe-book entry whose result is our
         //$$ // output and send handlePlaceRecipe; if the book has no such entry (not unlocked) or placing yields nothing
         //$$ // for 40 ticks, hand off to the manual 2x2/3x3 craft.

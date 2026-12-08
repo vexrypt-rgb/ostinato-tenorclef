@@ -21,9 +21,49 @@ import net.minecraft.world.level.Level;
 public final class HeadlessPlayer extends Player {
 
     private GameType gameType = GameType.SURVIVAL;
+    private boolean headlessInLava;
+    private boolean headlessEyesInLava;
 
     public HeadlessPlayer(Level level, GameProfile profile) {
         super(level, profile);
+    }
+
+    /**
+     * Ostinato: Entity.tick() never runs on this headless body, so vanilla's wasTouchingWater /
+     * wasEyeInWater / fluidHeight map would otherwise stay false forever, blinding WorldSurvivalChain
+     * (drowning escape + lava escape) and water-aware TenorClef tasks.
+     */
+    public void syncFluidState(boolean inWater, boolean eyesInWater, boolean inLava, boolean eyesInLava) {
+        this.wasTouchingWater = inWater;
+        this.wasEyeInWater = eyesInWater;
+        this.headlessInLava = inLava;
+        this.headlessEyesInLava = eyesInLava;
+    }
+
+    @Override
+    public boolean isInWater() {
+        return this.wasTouchingWater;
+    }
+
+    @Override
+    public boolean isUnderWater() {
+        return this.wasEyeInWater && this.wasTouchingWater;
+    }
+
+    @Override
+    public boolean isEyeInFluid(net.minecraft.tags.TagKey<net.minecraft.world.level.material.Fluid> tag) {
+        if (tag == net.minecraft.tags.FluidTags.WATER) {
+            return this.wasEyeInWater;
+        }
+        if (tag == net.minecraft.tags.FluidTags.LAVA) {
+            return this.headlessEyesInLava;
+        }
+        return super.isEyeInFluid(tag);
+    }
+
+    @Override
+    public boolean isInLava() {
+        return this.headlessInLava;
     }
 
     // ------------------------------------------------------------------ LocalPlayer's item use
@@ -156,7 +196,10 @@ public final class HeadlessPlayer extends Player {
     public void applyServerData(java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> values) {
         java.util.List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> keep = new java.util.ArrayList<>(values.size());
         for (var v : values) {
-            if (v.id() != DATA_SHARED_FLAGS_ID.id() && v.id() != DATA_POSE.id()) {
+            if (v.id() == DATA_SHARED_FLAGS_ID.id() && v.value() instanceof Byte flags) {
+                // Mirror only bit 0 (FLAG_ONFIRE) from server; PlayerSim owns sprinting/sneaking/swimming bits.
+                setSharedFlagOnFire((flags & 1) != 0);
+            } else if (v.id() != DATA_SHARED_FLAGS_ID.id() && v.id() != DATA_POSE.id()) {
                 keep.add(v);
             }
         }

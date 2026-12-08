@@ -144,6 +144,7 @@ public final class HeadlessPlayerController implements IPlayerController {
 
     @Override
     public boolean onPlayerDamageBlock(BlockPos pos, Direction side) {
+        syncHeldItem();
         // Ostinato: never spam START/STOP while waiting for the authoritative chunk update.
         if (awaitingBreak) {
             if (pos.equals(destroyPos)) {
@@ -179,6 +180,7 @@ public final class HeadlessPlayerController implements IPlayerController {
     }
 
     private boolean startDestroyBlock(BlockPos pos, Direction side) {
+        syncHeldItem();
         // Ostinato: repeated clicks continue the existing operation, including its confirmation wait.
         if (awaitingBreak || (destroying && pos.equals(destroyPos))) return onPlayerDamageBlock(pos, side);
         BlockState state = level.getBlockState(pos);
@@ -281,9 +283,10 @@ public final class HeadlessPlayerController implements IPlayerController {
             // do not click that dest again. If the cell is empty once more, a new
             // place is allowed.
             ItemStack held = this.player.getItemInHand(hand);
-            if (!held.isEmpty() && held.getItem() instanceof BlockItem) {
-                BlockPos clicked = result.getBlockPos();
-                BlockState clickedState = level.getBlockState(clicked);
+            BlockPos clicked = result.getBlockPos();
+            BlockState clickedState = level.getBlockState(clicked);
+            boolean interactiveBlock = !this.player.isShiftKeyDown() && isInteractiveBlock(clickedState.getBlock());
+            if (!interactiveBlock && !held.isEmpty() && held.getItem() instanceof BlockItem) {
                 BlockPos dest = clickedState.canBeReplaced() ? clicked : clicked.relative(result.getDirection());
                 if (!level.getBlockState(dest).canBeReplaced()) {
                     return InteractionResult.SUCCESS;
@@ -298,12 +301,39 @@ public final class HeadlessPlayerController implements IPlayerController {
             logUseItemOnAgainstCell(result);
             bot.send(new ServerboundUseItemOnPacket(hand, result, seq));
             placePackets++;
+            if (interactiveBlock) {
+                return InteractionResult.CONSUME;
+            }
             if (predictPlace(hand, result, seq)) {
                 return InteractionResult.SUCCESS;
             }
         }
         // Empty hand still sent the packet (vanilla always does) and lets the other hand try.
         return InteractionResult.PASS;
+    }
+
+    /** True for vanilla blocks that open a container/UI or toggle on non-sneak right click instead of placing against. */
+    static boolean isInteractiveBlock(Block block) {
+        return block instanceof net.minecraft.world.level.block.CraftingTableBlock
+                || block instanceof net.minecraft.world.level.block.AbstractFurnaceBlock
+                || block instanceof net.minecraft.world.level.block.AbstractChestBlock<?>
+                || block instanceof net.minecraft.world.level.block.BarrelBlock
+                || block instanceof net.minecraft.world.level.block.ShulkerBoxBlock
+                || block instanceof net.minecraft.world.level.block.StonecutterBlock
+                || block instanceof net.minecraft.world.level.block.EnchantingTableBlock
+                || block instanceof net.minecraft.world.level.block.AnvilBlock
+                || block instanceof net.minecraft.world.level.block.SmithingTableBlock
+                || block instanceof net.minecraft.world.level.block.CartographyTableBlock
+                || block instanceof net.minecraft.world.level.block.GrindstoneBlock
+                || block instanceof net.minecraft.world.level.block.LoomBlock
+                || block instanceof net.minecraft.world.level.block.BrewingStandBlock
+                || block instanceof net.minecraft.world.level.block.BedBlock
+                || block instanceof net.minecraft.world.level.block.DoorBlock
+                || block instanceof net.minecraft.world.level.block.TrapDoorBlock
+                || block instanceof net.minecraft.world.level.block.FenceGateBlock
+                || block instanceof net.minecraft.world.level.block.ButtonBlock
+                || block instanceof net.minecraft.world.level.block.LeverBlock
+                || block instanceof net.minecraft.world.level.block.DragonEggBlock;
     }
 
     /**
@@ -368,7 +398,13 @@ public final class HeadlessPlayerController implements IPlayerController {
 
     @Override
     public InteractionResult processRightClick(Player player, Level world, InteractionHand hand) {
-        return InteractionResult.PASS;
+        syncHeldItem();
+        useHeldItem(hand, this.player.getYRot(), this.player.getXRot());
+        ItemStack held = this.player.getItemInHand(hand);
+        if (!held.isEmpty() && held.getUseDuration(this.player) > 0) {
+            this.player.startUsingItem(hand);
+        }
+        return InteractionResult.SUCCESS;
     }
 
     /** Called from the live driver once per tick. Advances the place timeout, then re-checks the world. */

@@ -124,4 +124,91 @@ public interface IHeadlessHost {
     default boolean isDriverBusy() {
         return false;
     }
+
+    // ---- Competition, Team-Aware PvP, Multi-Dimension, & Merchant Trading ----
+
+    /** Current scoreboard team name synced from the server (or null if unteamed). */
+    default String teamName() {
+        return null;
+    }
+
+    /** Scoreboard team name of another player (or null if unteamed). */
+    default String teamOf(String playerName) {
+        return null;
+    }
+
+    /** Configures neutral team names (e.g. {@code guild}) that PvP must never target. */
+    default void setNeutralTeams(java.util.Collection<String> teamNames) {
+    }
+
+    /** Configures an Overworld sanctuary rectangle where PvP is suppressed. */
+    default void setSanctuaryBounds(int minX, int minZ, int maxX, int maxZ) {
+    }
+
+    /** Starts native headless PvP targeting ({@code @players}, {@code @hostiles}, or specific player name). */
+    default void startPvp(String targetSpec) {
+    }
+
+    /** Stops native headless PvP targeting. */
+    default void stopPvp() {
+    }
+
+    /** True while native headless PvP is active. */
+    default boolean isPvpActive() {
+        return false;
+    }
+
+    /** Compact dimension character ({@code 'o'} Overworld, {@code 'n'} Nether, {@code 'e'} End). */
+    default char dimensionChar() {
+        return 'o';
+    }
+
+    /** Synced vanilla experience level (from {@code ClientboundSetExperiencePacket}). */
+    default int experienceLevel() {
+        return 0;
+    }
+
+    /** Publishes pure JSON telemetry for the 3-faction Competition &amp; Manhunt HUD in Command Center. */
+    default void publishCompetitionTelemetry(String json) {
+    }
+
+    /** Selects a merchant trade offer index on an open {@code MerchantMenu} via {@code ServerboundSelectTradePacket}. */
+    default void selectMerchantTrade(int offerIndex) {
+    }
+
+    /** Current bot world X/Y/Z snapshot for another fleet member, or null if offline/unknown. */
+    default double[] fleetBotPosition(String targetBot) {
+        return null;
+    }
+
+    /** Compact dimension char for another fleet member ({@code 'o'|'n'|'e'|'?'}). */
+    default char fleetBotDimension(String targetBot) {
+        return '?';
+    }
+
+    /** Total death count observed for this bot. */
+    default int deathCount() {
+        return 0;
+    }
+
+    /** Sends a vanilla entity attack + punch packet for {@code target} after syncing the held slot. */
+    default void attackEntity(Entity target) {
+    }
+
+    /** Sends a vanilla held-item use packet (e.g. throw Ender Pearl, eat food, fire bow) along the current look. */
+    default void useHeldItem() {
+    }
+
+    /** Drops one item (or the full held stack when {@code all} is true) via vanilla {@code DROP_ITEM}. */
+    default void dropHeldItem(boolean all) {
+    }
+
+    /**
+     * Real vanilla advancements completed by this bot (synced from {@code ClientboundUpdateAdvancementsPacket}),
+     * mapping advancement path (e.g. {@code story/enter_the_nether}) to {@code "<TYPE>|<Title>"}
+     * where {@code TYPE} is {@code TASK}, {@code GOAL}, or {@code CHALLENGE}.
+     */
+    default java.util.Map<String, String> completedAdvancements() {
+        return java.util.Map.of();
+    }
 }

@@ -343,7 +343,7 @@ public class InteractWithBlockTask extends Task {
                             + " cursor=" + StorageHelper.getItemStackInCursorSlot()
                             + " reach=" + getCurrentReach().isPresent()
                             + " looking=" + LookHelper.isLookingAt(mod, target)
-                            + " screen=" + adris.altoclef.multiversion.ScreenVer.current(net.minecraft.client.MinecraftClient.getInstance()));
+                            + " screen=" + adris.altoclef.headless.BotClientBridge.currentScreenOrNull());
                 }
                 if (waitingForClickTicks > 10*20) {
                     mod.log("trying to wander");

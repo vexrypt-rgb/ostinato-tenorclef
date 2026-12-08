@@ -210,7 +210,7 @@ public class EnchantItemTask extends Task {
             }
             Debug.logHarness("ENCHANT " + in.getItem() + " offer " + best + " cost " + h.enchantmentPower[best]
                     + " level " + level + " lapis " + lapis);
-            mod.getController().clickButton(h.syncId, best);
+            adris.altoclef.headless.BotClientBridge.clickButton(h.syncId, best);
             needLevel = 0;
             return null;
         }

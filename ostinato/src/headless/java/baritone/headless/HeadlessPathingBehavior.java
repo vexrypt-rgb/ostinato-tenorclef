@@ -7,6 +7,8 @@
 package baritone.headless;
 
 import baritone.Baritone;
+import baritone.api.context.BotContext;
+import baritone.api.context.BotContextScope;
 import baritone.api.pathing.calc.IPath;
 import baritone.api.pathing.movement.IMovement;
 import baritone.api.pathing.goals.Goal;
@@ -19,6 +21,7 @@ import baritone.api.utils.input.Input;
 import baritone.api.utils.PathCalculationResult;
 import baritone.pathing.calc.AStarPathFinder;
 import baritone.pathing.movement.CalculationContext;
+import baritone.pathing.movement.MovementHelper;
 import baritone.pathing.path.PathExecutor;
 import baritone.utils.ToolSet;
 import baritone.utils.pathing.Favoring;
@@ -51,6 +54,10 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
     private volatile String status = "idle";
     private volatile long lastSearchMs = -1L;
     private int executionFailRetries;
+    private BetterBlockPos lastFailedStart;
+    private Goal lastFailedGoal;
+    private int sameGoalFailures;
+    private long lastFailureMs;
 
 
     // Ostinato: same start-retry map and timeout policy as client PathingBehavior.findPathInNewThread.
@@ -59,8 +66,23 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
     private boolean mayEscalate;
     private boolean planAhead;
 
+    private static boolean sameGoal(Goal a, Goal b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        return a.getClass() == b.getClass() && a.toString().equals(b.toString());
+    }
+
     /** Ostinato: queue A*; true means accepted, not that a path has already been found. */
     public boolean gotoGoal(Goal goal) {
+        if (goal != null && sameGoal(this.goal, goal) && (planning() || executor != null)) {
+            return true;
+        }
+        if (goal != null && sameGoalFailures >= 2 && sameGoal(goal, lastFailedGoal)
+                && System.currentTimeMillis() - lastFailureMs < 5000L
+                && computePathStart().equals(lastFailedStart)) {
+            return false;
+        }
         cancelEverything();
         startSearch(goal, false);
         return true;
@@ -74,17 +96,77 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
      * unchanged. A later segment uses planAhead timeouts. A timeout with nodes still
      * open retries from the same start with the client's doubling cap (failureTimeoutMaxMS).
      */
+    /** Mirror of client PathingBehavior.pathStart() plus water-surface snap so A* never starts on an unwalkable edge or bobbing water top. */
+    private BetterBlockPos computePathStart() {
+        var ctx = host.getPlayerContext();
+        BetterBlockPos feet = ctx.playerFeet();
+        if (!MovementHelper.canWalkOn(ctx, feet.below())) {
+            if (ctx.entity().onGround()) {
+                double playerX = ctx.entity().position().x;
+                double playerZ = ctx.entity().position().z;
+                java.util.ArrayList<BetterBlockPos> closest = new java.util.ArrayList<>(9);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        closest.add(new BetterBlockPos(feet.x + dx, feet.y, feet.z + dz));
+                    }
+                }
+                closest.sort(java.util.Comparator.comparingDouble(pos ->
+                        ((pos.x + 0.5D) - playerX) * ((pos.x + 0.5D) - playerX)
+                        + ((pos.z + 0.5D) - playerZ) * ((pos.z + 0.5D) - playerZ)));
+                for (int i = 0; i < 4; i++) {
+                    BetterBlockPos possibleSupport = closest.get(i);
+                    double xDist = Math.abs((possibleSupport.x + 0.5D) - playerX);
+                    double zDist = Math.abs((possibleSupport.z + 0.5D) - playerZ);
+                    if (xDist > 0.8 && zDist > 0.8) {
+                        continue;
+                    }
+                    if (MovementHelper.canWalkOn(ctx, possibleSupport.below())
+                            && MovementHelper.canWalkThrough(ctx, possibleSupport)
+                            && MovementHelper.canWalkThrough(ctx, possibleSupport.above())) {
+                        return possibleSupport;
+                    }
+                }
+            } else {
+                // Midair / bobbing at water surface: check 1..2 blocks below for a valid standing/swimming cell
+                if (MovementHelper.canWalkOn(ctx, feet.below().below())) {
+                    return feet.below();
+                }
+                if (MovementHelper.isWater(ctx, feet.below()) && MovementHelper.canWalkOn(ctx, feet.below(2))) {
+                    return feet.below();
+                }
+            }
+        }
+        return feet;
+    }
+
     private void startSearch(Goal goal, boolean planAhead) {
+        if (goal == null) {
+            cancelEverything();
+            this.finished = true;
+            this.status = "idle";
+            return;
+        }
+        BetterBlockPos start = computePathStart();
+        if (goal.isInGoal(start)) {
+            // Already at goal: do not spin A* or set goal!=null (which falsely reports isPathing()==true
+            // and endlessly resets TenorClef's MovementProgressChecker on stuck interactions/pickups).
+            cancelEverything();
+            this.finished = true;
+            this.status = "arrived";
+            return;
+        }
         this.finished = false;
         this.goal = goal;
         this.planAhead = planAhead;
-        BetterBlockPos start = host.getPlayerContext().playerFeet();
         boolean allowPlace = Baritone.settings().allowPlace.value;
         boolean hasThrowaway = allowPlace && host.hasGenericThrowaway();
         int throwawayCount = host.countGenericThrowaway();
         String hotbar = host.describeHotbar();
-        CalculationContext context = new CalculationContext(host, host.bsi(),
-                new ToolSet(host.getPlayerContext().entity()), hasThrowaway, host.bsi().minY(), host.bsi().height());
+        var searchBsi = host.bsi() instanceof HeadlessBlockStateInterface hbsi
+                ? new HeadlessBlockStateInterface(hbsi.store(), hbsi.minY(), hbsi.height())
+                : host.bsi();
+        CalculationContext context = new CalculationContext(host, searchBsi,
+                new ToolSet(host.getPlayerContext().entity()), hasThrowaway, searchBsi.minY(), searchBsi.height());
         host.setCalculationContext(context);
 
         long primary;
@@ -101,8 +183,12 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
             plannedStarts.clear();
         }
         Long lastHere = plannedStarts.get(start);
-        long failureCap = Math.max(failure, Baritone.settings().failureTimeoutMaxMS.value);
-        if (lastHere != null) {
+        // Cap headless A* escalation so unreachable goals (e.g. treetop logs without throwaway blocks)
+        // fail quickly and let TenorClef blacklist/switch targets instead of stalling 30s per attempt.
+        long failureCap = hasThrowaway
+                ? Math.min(4000L, Math.max(failure, Baritone.settings().failureTimeoutMaxMS.value))
+                : failure;
+        if (lastHere != null && hasThrowaway) {
             failure = Math.min(failureCap, Math.max(failure, Math.min(lastHere, failureCap) * 2));
             if (primary < failure) {
                 System.out.println("[HeadlessPathing] A* retry from " + start + ", allowing the full " + failure + "ms");
@@ -110,7 +196,7 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
             }
         }
         plannedStarts.put(start, primary);
-        mayEscalate = failure < failureCap;
+        mayEscalate = hasThrowaway && failure < failureCap;
 
         finder = new AStarPathFinder(start, start.x, start.y, start.z, goal,
                 new Favoring(null, context), context, 1);
@@ -126,9 +212,13 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
                 + " mayEscalate=" + mayEscalate + " planAhead=" + planAhead
                 + " allowPlace=" + allowPlace + " hasThrowaway=" + hasThrowaway
                 + " throwawayCount=" + throwawayCount + " " + hotbar);
+        final BotContext boundCtx = BotContextScope.currentOrNull();
         pending = planner.submit(() -> {
             long t0 = System.nanoTime();
             try {
+                if (boundCtx != null) {
+                    return BotContextScope.callWith(boundCtx, () -> search.calculate(primaryMs, failureMs));
+                }
                 return search.calculate(primaryMs, failureMs);
             } finally {
                 lastSearchMs = Math.max(0L, (System.nanoTime() - t0) / 1_000_000L);
@@ -184,11 +274,25 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
                     } else {
                         reason = "no path (" + type + ")";
                     }
+                    if (type == PathCalculationResult.Type.FAILURE && goal != null) {
+                        BetterBlockPos feetNow = host.getPlayerContext().playerFeet();
+                        if (feetNow.equals(lastFailedStart) && sameGoal(goal, lastFailedGoal)) {
+                            sameGoalFailures++;
+                        } else {
+                            lastFailedStart = feetNow;
+                            lastFailedGoal = goal;
+                            sameGoalFailures = 1;
+                        }
+                        lastFailureMs = System.currentTimeMillis();
+                    }
                     status = goal != null && goal.isInGoal(host.getPlayerContext().playerFeet()) ? "arrived" : reason;
                     cancelEverything();
                     finished = true;
                     return;
                 }
+                sameGoalFailures = 0;
+                lastFailedStart = null;
+                lastFailedGoal = null;
                 executor = new PathExecutor(host, path.get());
                 status = "executing " + goal;
                 System.out.println("[HeadlessPathing] installed " + describePath(path.get()));
@@ -301,6 +405,12 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
 
     @Override
     public boolean isPathing() {
+        if (executor != null) {
+            return true;
+        }
+        if (goal != null && sameGoalFailures > 0 && sameGoal(goal, lastFailedGoal)) {
+            return false;
+        }
         return goal != null;
     }
 
@@ -317,7 +427,13 @@ public final class HeadlessPathingBehavior implements IPathingBehavior {
         plannedStartsGoal = null;
         mayEscalate = false;
         planAhead = false;
-        host.getInputOverrideHandler().clearAllKeys();
+        var in = host.getInputOverrideHandler();
+        boolean preserveRightClick = baritone.altoclef.AltoClefSettings.getInstance().isInteractionPaused()
+                && in.isInputForcedDown(Input.CLICK_RIGHT);
+        in.clearAllKeys();
+        if (preserveRightClick) {
+            in.setInputForceState(Input.CLICK_RIGHT, true);
+        }
         host.getPlayerContext().playerController().resetBlockRemoving();
         executionFailRetries = 0;
         return was;

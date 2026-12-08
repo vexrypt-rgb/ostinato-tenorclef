@@ -294,11 +294,15 @@ public class PickupDroppedItemTask extends AbstractDoToClosestObjectTask<ItemEnt
                 setGettingPickaxeFirstFlag(false);
             }
         }
-        // Ensure our inventory is free if we're close
-        boolean touching = _mod.getEntityTracker().isCollidingWithPlayer(itemEntity);
+        // Ensure our inventory is free if we're close (GoalFollowEntity stops within ~1-2 blocks, before AABB touch)
+        boolean touching = _mod.getEntityTracker().isCollidingWithPlayer(itemEntity)
+                || itemEntity.squaredDistanceTo(_mod.getPlayer()) <= 9.0;
         if (touching) {
             if (_freeInventoryIfFull) {
                 if (_mod.getItemStorage().getSlotsThatCanFitInPlayerInventory(itemEntity.getStack(), false).isEmpty()) {
+                    if (adris.altoclef.util.helpers.StorageHelper.getGarbageSlot(_mod).isPresent()) {
+                        return new EnsureFreeInventorySlotTask();
+                    }
                     // Phase 6: INVENTORY_FULL → WAIT (free slot) then ABORT
                     RecoveryDecision d = failWithRecovery(FailureReason.INVENTORY_FULL,
                             "No inventory space for drop");

@@ -627,6 +627,24 @@ public final class CenterShell {
         }
     }
 
+    public void updateCompetition(baritone.swarm.center.feed.CompetitionTelemetryFeed competition) {
+        if (city != null) {
+            city.updateCompetition(competition);
+        }
+    }
+
+    public void setOnCityDimensionChange(java.util.function.Consumer<Character> handler) {
+        if (city != null) {
+            city.setOnDimensionChange(handler);
+        }
+    }
+
+    public void setOnCityCameraFocus(java.util.function.Consumer<int[]> handler) {
+        if (city != null) {
+            city.setOnCameraFocus(handler);
+        }
+    }
+
     public void openShortcutForCommand(String label, String command) {
         if (city == null) return;
         pick(CenterLayout.CITY);

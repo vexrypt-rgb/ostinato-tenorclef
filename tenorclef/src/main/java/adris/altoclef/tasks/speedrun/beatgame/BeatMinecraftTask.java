@@ -135,6 +135,7 @@ public class BeatMinecraftTask extends Task {
     private final List<PriorityTask> gatherResources = new LinkedList<>();
     private final TimerGame changedTaskTimer = new TimerGame(3);
     private final TimerGame forcedTaskTimer = new TimerGame(10);
+    private final TimerGame shouldForceCap = new TimerGame(60);
     private final List<BlockPos> blacklistedChests = new LinkedList<>();
     private final TimerGame waterPlacedTimer = new TimerGame(1.5);
     private final TimerGame fortressTimer = new TimerGame(20);
@@ -145,6 +146,7 @@ public class BeatMinecraftTask extends Task {
     private boolean pickupSmoker = false;
     private boolean pickupCrafting = false;
     private Task rePickupTask = null;
+    private final TimerGame rePickupTimeout = new TimerGame(12);
     private Task searchTask = null;
     private boolean hasRods = false;
     private boolean gotToBiome = false;
@@ -173,6 +175,14 @@ public class BeatMinecraftTask extends Task {
     private List<TaskChange> taskChanges = new ArrayList<>();
     private PriorityTask prevLastGather = null;
     private BlockPos biomePos = null;
+    private final Map<PriorityTask, Long> mutedGatherUntilMs = new IdentityHashMap<>();
+    private BlockPos gatherWatchPos = null;
+    private long gatherWatchMovedMs = 0L;
+    private boolean netherPortalPhase = false;
+    private Task relocateWanderTask = null;
+    private long relocateUntilMs = 0L;
+    private long teamPortalMarchStartMs = 0L;
+    private boolean teamPortalAbandoned = false;
 
     public BeatMinecraftTask(AltoClef mod) {
         this.mod = mod;
@@ -225,12 +235,23 @@ public class BeatMinecraftTask extends Task {
                 a -> itemStorage.hasItem(Items.IRON_INGOT)
         ));
 
-        gatherResources.add(new CraftItemPriorityTask(300, mod.getCraftingRecipeTracker().getFirstRecipeTarget(Items.BUCKET, 2),
+        gatherResources.add(new CraftItemPriorityTask(310, getRecipeTarget(Items.BUCKET, 1),
+                a -> itemStorage.getItemCount(Items.IRON_INGOT) >= 3
+                        && !itemStorage.hasItem(Items.BUCKET, Items.WATER_BUCKET, Items.LAVA_BUCKET))
+        );
+
+        gatherResources.add(new CraftItemPriorityTask(300, getRecipeTarget(Items.BUCKET, 2),
                 a -> itemStorage.getItemCount(Items.IRON_INGOT) >= 6)
         );
 
         gatherResources.add(new CraftItemPriorityTask(100, getRecipeTarget(Items.FLINT_AND_STEEL),
                 a -> itemStorage.hasItem(Items.IRON_INGOT) && itemStorage.hasItem(Items.FLINT)
+        ));
+
+        gatherResources.add(new CraftItemPriorityTask(340, getRecipeTarget(Items.IRON_SWORD),
+                a -> itemStorage.getItemCount(Items.IRON_INGOT) >= 2
+                        && !itemStorage.hasItem(Items.IRON_SWORD, Items.DIAMOND_SWORD)
+                        && itemStorage.hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE)
         ));
 
         gatherResources.add(new CraftItemPriorityTask(330, getRecipeTarget(Items.DIAMOND_SWORD), a -> itemStorage.getItemCount(Items.DIAMOND) >= 2 && StorageHelper.miningRequirementMet(MiningRequirement.DIAMOND)));
@@ -483,15 +504,18 @@ public class BeatMinecraftTask extends Task {
 
     // FIXME again, this is stupid.. but without a rewrite I cant use CraftingRecipeTracker due to the fact some recipes arent catalogued :')
     private RecipeTarget getRecipeTarget(Item item) {
-        ResourceTask task = TaskCatalogue.getItemTask(item, 1);
+        return getRecipeTarget(item, 1);
+    }
+
+    private RecipeTarget getRecipeTarget(Item item, int count) {
+        ResourceTask task = TaskCatalogue.getItemTask(item, count);
         if (task instanceof CraftInTableTask craftInTableTask) {
             return craftInTableTask.getRecipeTargets()[0];
         } else if (task instanceof CraftInInventoryTask craftInInventoryTask) {
             return craftInInventoryTask.getRecipeTarget();
         }
 
-        throw new IllegalStateException("Item isn't cataloged");
-        //  return mod.getCraftingRecipeTracker().getFirstRecipeTarget(item, 1);
+        throw new IllegalStateException("Item isn't cataloged: " + item);
     }
 
     private void addPickupImportantItemsTask(AltoClef mod) {
@@ -505,10 +529,15 @@ public class BeatMinecraftTask extends Task {
                 if (item == Items.IRON_PICKAXE && mod1.getItemStorage().hasItem(Items.DIAMOND_PICKAXE)) continue;
 
                 if (!mod1.getItemStorage().hasItem(item) && mod1.getEntityTracker().itemDropped(item)) {
-                    pair.setLeft(new PickupDroppedItemTask(item, 1));
-                    pair.setRight(8000d);
+                    Optional<ItemEntity> drop = mod1.getEntityTracker().getClosestItemDrop(mod1.getPlayer().getPos(), item);
+                    if (drop.isPresent()
+                            && Math.abs(drop.get().getY() - mod1.getPlayer().getY()) <= 10.0
+                            && drop.get().squaredDistanceTo(mod1.getPlayer().getPos()) <= 24.0 * 24.0) {
+                        pair.setLeft(new PickupDroppedItemTask(item, 1));
+                        pair.setRight(8000d);
 
-                    return pair;
+                        return pair;
+                    }
                 }
             }
 
@@ -517,6 +546,9 @@ public class BeatMinecraftTask extends Task {
     }
 
     //TODO add some checks for how many food we already have, how hungry we are etc...
+    private final TimerGame smokerInfinityCap = new TimerGame(45);
+    private boolean wasSmokerLastTask = false;
+
     private void addCookFoodTasks(AltoClef mod) {
         gatherResources.add(new ActionPriorityTask(a -> {
             Pair<Task, Double> pair = new Pair<>(null, Double.NEGATIVE_INFINITY);
@@ -527,7 +559,15 @@ public class BeatMinecraftTask extends Task {
             double priority = rawFoodCount >= 8 ? 450 : rawFoodCount * 25;
 
             if (lastTask instanceof SmeltInSmokerTask) {
-                priority = Double.POSITIVE_INFINITY;
+                if (!wasSmokerLastTask) {
+                    wasSmokerLastTask = true;
+                    smokerInfinityCap.reset();
+                }
+                if (!smokerInfinityCap.elapsed()) {
+                    priority = Double.POSITIVE_INFINITY;
+                }
+            } else {
+                wasSmokerLastTask = false;
             }
 
             if (readyFoodCount > 5 && priority < Double.POSITIVE_INFINITY) {
@@ -577,13 +617,16 @@ public class BeatMinecraftTask extends Task {
 
 
             int count = itemStorage.getItemCount(Items.RAW_IRON);
-            int includedCount = count + itemStorage.getItemCount(Items.IRON_INGOT);
+            int haveIngots = itemStorage.getItemCount(Items.IRON_INGOT);
+            int includedCount = count + haveIngots;
 
             if ((!hasSufficientPickaxe && includedCount >= 3) || (!hasItem(mod, Items.SHIELD) && includedCount >= 1) || includedCount >= neededIron) {
                 int toSmelt = Math.min(includedCount, neededIron);
-                if (toSmelt <= 0) return pair;
+                int rawToSmelt = Math.min(count, Math.max(1, toSmelt - haveIngots));
+                if (rawToSmelt <= 0) return pair;
+                int targetIngots = haveIngots + rawToSmelt;
 
-                pair.setLeft(new SmeltInFurnaceTask(new SmeltTarget(new ItemTarget(Items.IRON_INGOT, toSmelt), new ItemTarget(Items.RAW_IRON, toSmelt))));
+                pair.setLeft(new SmeltInFurnaceTask(new SmeltTarget(new ItemTarget(Items.IRON_INGOT, targetIngots), new ItemTarget(Items.RAW_IRON, rawToSmelt))));
                 pair.setRight(350d);
                 return pair;
             }
@@ -593,8 +636,14 @@ public class BeatMinecraftTask extends Task {
         }, a -> itemStorage.hasItem(Items.RAW_IRON), true, false, false));
 
         gatherResources.add(new ActionPriorityTask(
-                a -> new SmeltInFurnaceTask(new SmeltTarget(new ItemTarget(Items.GOLD_INGOT, 5), new ItemTarget(Items.RAW_GOLD, 5))),
-                () -> 140, a -> itemStorage.getItemCount(Items.RAW_GOLD, Items.GOLD_INGOT) >= 5 && !itemStorage.hasItem(Items.GOLDEN_HELMET),
+                a -> {
+                    int haveGold = itemStorage.getItemCount(Items.GOLD_INGOT);
+                    int rawGold = itemStorage.getItemCount(Items.RAW_GOLD);
+                    int rawToSmelt = Math.min(rawGold, Math.max(1, 5 - haveGold));
+                    int targetGold = haveGold + rawToSmelt;
+                    return new SmeltInFurnaceTask(new SmeltTarget(new ItemTarget(Items.GOLD_INGOT, targetGold), new ItemTarget(Items.RAW_GOLD, rawToSmelt)));
+                },
+                () -> 140, a -> itemStorage.hasItem(Items.RAW_GOLD) && itemStorage.getItemCount(Items.RAW_GOLD, Items.GOLD_INGOT) >= 5 && !itemStorage.hasItem(Items.GOLDEN_HELMET),
                 true, true, false
         ));
 
@@ -620,6 +669,9 @@ public class BeatMinecraftTask extends Task {
 
         gatherResources.add(new ActionPriorityTask(m -> {
             Pair<Task, Double> pair = new Pair<>(null, Double.NEGATIVE_INFINITY);
+            if (lastTask instanceof LootContainerTask loot && loot.isFinished()) {
+                blacklistedChests.add(loot.chest);
+            }
 
             Optional<BlockPos> chest = locateClosestUnopenedChest(mod);
             if (chest.isEmpty()) return pair;
@@ -641,11 +693,24 @@ public class BeatMinecraftTask extends Task {
 
         gatherResources.add(new ResourcePriorityTask(
                 new CollectFoodPriorityCalculator(mod, config.foodUnits),
-                a -> StorageHelper.miningRequirementMet(MiningRequirement.STONE)
-                        && mod.getItemStorage().hasItem(Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD)
+                a -> (StorageHelper.miningRequirementMet(MiningRequirement.STONE)
+                        && mod.getItemStorage().hasItem(Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD, Items.STONE_AXE, Items.IRON_AXE)
+                        || (mod.getPlayer() != null && mod.getPlayer().getHungerManager().getFoodLevel() <= 12))
                         && CollectFoodTask.calculateFoodPotential(mod) < config.foodUnits,
 
                 new CollectFoodTask(config.foodUnits), ItemTarget.of(food.toArray(new Item[]{}))
+        ));
+
+        // Gather quick surface food (once armed with a sword) BEFORE diving into deep caves!
+        // Priority 280 sits below tool/weapon/smelt crafting (300-420) and above distant ore mining.
+        gatherResources.add(new ActionPriorityTask(
+                a -> new Pair<>(new CollectFoodTask(10), 280d),
+                a -> mod.getItemStorage().hasItem(Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD)
+                        && mod.getPlayer() != null
+                        && mod.getPlayer().getBlockY() >= 54
+                        && CollectFoodTask.calculateFoodPotential(mod) < 8
+                        && (mod.getPlayer().getHungerManager().getFoodLevel() <= 14 || StorageHelper.calculateInventoryFoodScore() < 6),
+                false, false, true
         ));
 
         gatherResources.add(new ActionPriorityTask(mod12 -> {
@@ -679,7 +744,8 @@ public class BeatMinecraftTask extends Task {
         gatherResources.add(getOrePriorityTask(Items.COAL, MiningRequirement.STONE, 1050, 250, 5, 4, 7));
         gatherResources.add(getOrePriorityTask(Items.RAW_IRON, MiningRequirement.STONE, 1050, 250, 5, 11, 11));
         gatherResources.add(getOrePriorityTask(Items.RAW_GOLD, MiningRequirement.IRON, 1050, 250, 5, 5, 5));
-        gatherResources.add(getOrePriorityTask(Items.DIAMOND, MiningRequirement.IRON, 1050, 250, 5, 27, 30));
+        // Cap diamond mining at 5..8 (pickaxe + sword) so Vanguards never starve underground hunting 27 diamonds!
+        gatherResources.add(getOrePriorityTask(Items.DIAMOND, MiningRequirement.IRON, 1050, 250, 5, 5, 8));
     }
 
     private PriorityTask getOrePriorityTask(Item item, MiningRequirement requirement, int multiplier, int unneededMultiplier, int unneededThreshold, int minCount, int maxCount) {
@@ -756,7 +822,8 @@ public class BeatMinecraftTask extends Task {
      */
     @Override
     public boolean isFinished() {
-        if (ScreenVer.current(getInstance()) instanceof CreditsScreen) {
+        if (!adris.altoclef.headless.BotClientBridge.isHeadless()
+                && ScreenVer.current(getInstance()) instanceof CreditsScreen) {
             Debug.logInternal("isFinished - Current screen is CreditsScreen");
             return true;
         }
@@ -768,6 +835,33 @@ public class BeatMinecraftTask extends Task {
 
         Debug.logInternal("isFinished - Returning false");
         return false;
+    }
+
+    private boolean isReadyForNetherPortal(AltoClef mod) {
+        ItemStorageTracker s = mod.getItemStorage();
+        boolean hasPick = s.hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE);
+        boolean hasWaterOrBucket = s.hasItem(Items.WATER_BUCKET) || s.hasItem(Items.BUCKET)
+                || s.getItemCount(Items.IRON_INGOT) >= 3;
+        boolean hasIgniter = s.hasItem(Items.FLINT_AND_STEEL)
+                || (s.hasItem(Items.FLINT) && s.hasItem(Items.IRON_INGOT))
+                || s.hasItem(Items.DIAMOND_PICKAXE)
+                || s.getItemCount(Items.IRON_INGOT) >= 4;
+        boolean hasWeapon = s.hasItem(Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD)
+                || s.getItemCount(Items.IRON_INGOT) >= 4;
+        boolean hasDefense = hasItem(mod, Items.SHIELD) || hasItem(mod, Items.DIAMOND_BOOTS)
+                || hasItem(mod, Items.DIAMOND_LEGGINGS) || s.getItemCount(Items.IRON_INGOT) >= 5;
+        boolean hasFoodAndHealth = mod.getPlayer() != null
+                && mod.getPlayer().getHealth() >= 10.0f
+                && (StorageHelper.calculateInventoryFoodScore() >= 6 || mod.getPlayer().getHungerManager().getFoodLevel() >= 9);
+        // If a teammate on our faction already opened & shared a lit Nether Portal, any armed Vanguard with
+        // a pickaxe + weapon + shield + food can march straight into the team portal without building a 2nd one!
+        int[] sharedPortal = adris.altoclef.commands.CompetitionCommand.teamNetherPortalForCurrentBot();
+        if (sharedPortal != null && !teamPortalAbandoned
+                && (hasPick || s.hasItem(Items.STONE_PICKAXE)) && hasWeapon && hasDefense && hasFoodAndHealth) {
+            return true;
+        }
+        // Once a bot holds pickaxe + bucket/3-iron + igniter + weapon + shield/armor + food/HP, head straight to The Nether!
+        return hasPick && hasWaterOrBucket && hasIgniter && hasWeapon && hasDefense && hasFoodAndHealth;
     }
 
     /**
@@ -1028,7 +1122,7 @@ public class BeatMinecraftTask extends Task {
 
         // Find the nearest tracking block position
         return mod.getBlockScanner().getNearestBlock(blockPos -> {
-            if (blacklistedChests.contains(blockPos)) return false;
+            if (blacklistedChests.contains(blockPos) || mod.getBlockScanner().isUnreachable(blockPos)) return false;
 
             boolean isUnopenedChest = WorldHelper.isUnopenedChest(blockPos);
             boolean isWithinDistance = BlockPosVer.isWithinDistance(mod.getPlayer().getBlockPos(), blockPos, 150);
@@ -1547,24 +1641,39 @@ public class BeatMinecraftTask extends Task {
             }
         }
         if (isTaskRunning(mod, rePickupTask)) {
-            return rePickupTask;
+            if (!rePickupTimeout.elapsed()) {
+                return rePickupTask;
+            }
+            rePickupTask = null;
+            pickupFurnace = false;
+            pickupSmoker = false;
+            pickupCrafting = false;
         }
 
 
-        // Portable crafting table.
-        // If we're NOT using our crafting table right now and there's one nearby, grab it.
-        if (!endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && config.rePickupCraftingTable && !itemStorage.hasItem(Items.CRAFTING_TABLE) && !thisOrChildSatisfies(isCraftingTableTask) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos), Blocks.CRAFTING_TABLE) || mod.getEntityTracker().itemDropped(Items.CRAFTING_TABLE)) && pickupCrafting) {
+        // Portable crafting table / smoker / furnace.
+        // Only re-pickup workstations right next to us (<=10 blocks, |dy|<=4) and cap with a 12s timeout
+        // so bots never march across the world or stall on another player's unreachable furnace.
+        Vec3d playerPosNow = mod.getPlayer().getPos();
+        if (!endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && config.rePickupCraftingTable && !itemStorage.hasItem(Items.CRAFTING_TABLE) && !thisOrChildSatisfies(isCraftingTableTask) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos) && blockPos.isWithinDistance(playerPosNow, 10.0) && Math.abs(blockPos.getY() - playerPosNow.y) <= 4.0, Blocks.CRAFTING_TABLE) || mod.getEntityTracker().getClosestItemDrop(playerPosNow, Items.CRAFTING_TABLE).map(e -> e.squaredDistanceTo(playerPosNow) <= 100.0).orElse(false)) && pickupCrafting) {
             setDebugState("Picking up the crafting table while we are at it.");
-            return new MineAndCollectTask(Items.CRAFTING_TABLE, 1, new Block[]{Blocks.CRAFTING_TABLE}, MiningRequirement.HAND);
-        }
-        if (config.rePickupSmoker && !endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && !itemStorage.hasItem(Items.SMOKER) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos), Blocks.SMOKER) || mod.getEntityTracker().itemDropped(Items.SMOKER)) && pickupSmoker) {
-            setDebugState("Picking up the smoker while we are at it.");
-            rePickupTask = new MineAndCollectTask(Items.SMOKER, 1, new Block[]{Blocks.SMOKER}, MiningRequirement.WOOD);
+            rePickupTimeout.reset();
+            rePickupTask = new MineAndCollectTask(Items.CRAFTING_TABLE, 1, new Block[]{Blocks.CRAFTING_TABLE}, MiningRequirement.HAND);
+            pickupCrafting = false;
             return rePickupTask;
         }
-        if (config.rePickupFurnace && !endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && !itemStorage.hasItem(Items.FURNACE) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos), Blocks.FURNACE) || mod.getEntityTracker().itemDropped(Items.FURNACE)) && !goToNetherTask.isActive() && !ranStrongholdLocator && pickupFurnace) {
+        if (config.rePickupSmoker && !endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && !itemStorage.hasItem(Items.SMOKER) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos) && blockPos.isWithinDistance(playerPosNow, 10.0) && Math.abs(blockPos.getY() - playerPosNow.y) <= 4.0, Blocks.SMOKER) || mod.getEntityTracker().getClosestItemDrop(playerPosNow, Items.SMOKER).map(e -> e.squaredDistanceTo(playerPosNow) <= 100.0).orElse(false)) && pickupSmoker) {
+            setDebugState("Picking up the smoker while we are at it.");
+            rePickupTimeout.reset();
+            rePickupTask = new MineAndCollectTask(Items.SMOKER, 1, new Block[]{Blocks.SMOKER}, MiningRequirement.WOOD);
+            pickupSmoker = false;
+            return rePickupTask;
+        }
+        if (config.rePickupFurnace && !endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && !itemStorage.hasItem(Items.FURNACE) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos) && blockPos.isWithinDistance(playerPosNow, 10.0) && Math.abs(blockPos.getY() - playerPosNow.y) <= 4.0, Blocks.FURNACE) || mod.getEntityTracker().getClosestItemDrop(playerPosNow, Items.FURNACE).map(e -> e.squaredDistanceTo(playerPosNow) <= 100.0).orElse(false)) && !goToNetherTask.isActive() && !ranStrongholdLocator && pickupFurnace) {
             setDebugState("Picking up the furnace while we are at it.");
+            rePickupTimeout.reset();
             rePickupTask = new MineAndCollectTask(Items.FURNACE, 1, new Block[]{Blocks.FURNACE}, MiningRequirement.WOOD);
+            pickupFurnace = false;
             return rePickupTask;
         }
         pickupFurnace = false;
@@ -2113,28 +2222,96 @@ public class BeatMinecraftTask extends Task {
         // Get blaze rods + pearls...
         switch (WorldHelper.getCurrentDimension()) {
             case OVERWORLD -> {
+                // If bot died in Overworld and lost its portal kit, exit netherPortalPhase so it cleanly re-gears!
+                boolean hasSharedTeamPortal = !teamPortalAbandoned
+                        && adris.altoclef.commands.CompetitionCommand.teamNetherPortalForCurrentBot() != null;
+                boolean lostKit = !mod.getItemStorage().hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE)
+                        && !mod.getItemStorage().hasItem(Items.WATER_BUCKET, Items.BUCKET, Items.LAVA_BUCKET)
+                        && (!hasSharedTeamPortal || !mod.getItemStorage().hasItem(Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD));
+                if (netherPortalPhase && lostKit) {
+                    netherPortalPhase = false;
+                    lastGather = null;
+                    lastTask = null;
+                }
+
+                // Fast-track to The Nether once the bot legitimately holds a complete survival Nether Portal kit!
+                // Hand directly off to DefaultGoToDimensionTask(NETHER) / ConstructNetherPortalBucketTask, which
+                // handles crafting flint_and_steel / buckets, filling water, surfacing from caves, and casting the portal.
+                if (!netherPortalPhase && isReadyForNetherPortal(mod)) {
+                    netherPortalPhase = true;
+                    lastGather = null;
+                    lastTask = null;
+                }
+
+                // Persistent relocate wander when stuck-gather watchdog muted all eligible tasks (e.g. sunken ocean log)
+                long nowMs = System.currentTimeMillis();
+                if (relocateWanderTask != null && nowMs < relocateUntilMs && !relocateWanderTask.isFinished()) {
+                    setDebugState("Relocating for fresh resources");
+                    return relocateWanderTask;
+                }
+                relocateWanderTask = null;
+
+                // Stuck-gather watchdog: if a bot stays within <5.0 blocks for >55s on one PriorityTask
+                // (e.g., pacing 3 blocks on a distant furnace or unreachable cave ore), mute that task for 90s!
+                BlockPos curPos = mod.getPlayer().getBlockPos();
+                if (gatherWatchPos == null || !BlockPosVer.isWithinDistance(curPos, gatherWatchPos, 5.0)) {
+                    gatherWatchPos = curPos;
+                    gatherWatchMovedMs = nowMs;
+                } else if (!netherPortalPhase && lastGather != null && (nowMs - gatherWatchMovedMs) > 55_000L) {
+                    mutedGatherUntilMs.put(lastGather, nowMs + 90_000L);
+                    lastGather = null;
+                    lastTask = null;
+                    gatherWatchMovedMs = nowMs;
+                    StorageHelper.closeScreen();
+                    mod.getClientBaritone().getPathingBehavior().forceCancel();
+                }
+
                 PriorityTask toGather = null;
                 double maxPriority = 0;
 
-                if (!gatherResources.isEmpty()) {
-                    if (!forcedTaskTimer.elapsed() && isTaskRunning(mod, lastTask) && lastGather != null && lastGather.calculatePriority(mod) > 0) {
+                if (!netherPortalPhase && !gatherResources.isEmpty()) {
+                    Long lastMute = lastGather != null ? mutedGatherUntilMs.get(lastGather) : null;
+                    boolean lastMuted = lastMute != null && nowMs < lastMute;
+                    if (!lastMuted && !forcedTaskTimer.elapsed() && isTaskRunning(mod, lastTask) && lastGather != null && lastGather.calculatePriority(mod) > 0) {
                         return lastTask;
                     }
 
-                    if (!changedTaskTimer.elapsed() && lastTask != null && !lastGather.bypassForceCooldown && isTaskRunning(mod, lastTask)) {
+                    if (!lastMuted && !changedTaskTimer.elapsed() && lastTask != null && !lastGather.bypassForceCooldown && isTaskRunning(mod, lastTask)) {
                         return lastTask;
                     }
-                    if (isTaskRunning(mod, lastTask) && lastGather != null && lastGather.shouldForce()) {
-                        return lastTask;
+                    if (!lastMuted && isTaskRunning(mod, lastTask) && lastGather != null && lastGather.shouldForce() && !shouldForceCap.elapsed()) {
+                        // Never deadlock on SmeltInFurnaceTask after raw_iron is depleted and no furnace is open
+                        boolean smeltDepleted = (lastTask instanceof SmeltInFurnaceTask)
+                                && !mod.getItemStorage().hasItem(Items.RAW_IRON)
+                                && !mod.getItemStorage().hasItem(Items.RAW_GOLD)
+                                && !(mod.getPlayer().currentScreenHandler instanceof net.minecraft.screen.FurnaceScreenHandler)
+                                && shouldForceCap.getDuration() > 15.0;
+                        if (!smeltDepleted) {
+                            return lastTask;
+                        }
                     }
 
+                    boolean anyMuted = false;
                     for (PriorityTask gatherResource : gatherResources) {
+                        Long mutedUntil = mutedGatherUntilMs.get(gatherResource);
+                        if (mutedUntil != null && nowMs < mutedUntil) {
+                            anyMuted = true;
+                            continue;
+                        }
                         double priority = gatherResource.calculatePriority(mod);
 
                         if (priority > maxPriority) {
                             maxPriority = priority;
                             toGather = gatherResource;
                         }
+                    }
+                    // Never fall through to Going to Nether naked just because our only eligible gather task was muted!
+                    if (toGather == null && anyMuted) {
+                        mutedGatherUntilMs.clear();
+                        relocateWanderTask = new TimeoutWanderTask(48);
+                        relocateUntilMs = nowMs + 18_000L;
+                        setDebugState("Relocating for fresh resources");
+                        return relocateWanderTask;
                     }
                 }
                 if (toGather != null) {
@@ -2206,6 +2383,9 @@ public class BeatMinecraftTask extends Task {
                     lastTask = task;
 
                     changedTaskTimer.reset();
+                    if (!sameTask) {
+                        shouldForceCap.reset();
+                    }
                     return task;
                 }
 
@@ -2231,8 +2411,27 @@ public class BeatMinecraftTask extends Task {
                     return TaskCatalogue.getItemTask(Items.WOODEN_PICKAXE, 1);
                 }
 
-                // DO NOT INTERRUPT GOING TO NETHER
-                gatherResources.clear();
+                // DO NOT INTERRUPT GOING TO NETHER (reversible on death via netherPortalPhase!)
+                netherPortalPhase = true;
+
+                // If our team already has a lit Overworld Nether Portal, march straight to it before casting a duplicate!
+                int[] teamPortal = adris.altoclef.commands.CompetitionCommand.teamNetherPortalForCurrentBot();
+                if (teamPortal != null && !teamPortalAbandoned && !mod.getBlockScanner().anyFound(Blocks.NETHER_PORTAL)) {
+                    double distToTeamPortal = Math.hypot(mod.getPlayer().getX() - teamPortal[0], mod.getPlayer().getZ() - teamPortal[2]);
+                    if (distToTeamPortal <= 10.0 && Math.abs(mod.getPlayer().getY() - teamPortal[1]) <= 6.0) {
+                        // Arrived at team portal coords and no portal block found -> it was destroyed, build a fresh one
+                        adris.altoclef.commands.CompetitionCommand.clearTeamNetherPortalForCurrentBot();
+                        teamPortalAbandoned = true;
+                    } else if (distToTeamPortal <= 650.0) {
+                        if (teamPortalMarchStartMs == 0L) teamPortalMarchStartMs = nowMs;
+                        if (nowMs - teamPortalMarchStartMs < 110_000L) {
+                            setDebugState("Marching to Team Nether Portal (" + teamPortal[0] + "," + teamPortal[1] + "," + teamPortal[2] + ")");
+                            return new GetToBlockTask(new BlockPos(teamPortal[0], teamPortal[1], teamPortal[2]), false);
+                        } else {
+                            teamPortalAbandoned = true;
+                        }
+                    }
+                }
 
                 //prevents from getting stuck
                 if (!(lastTask instanceof DefaultGoToDimensionTask)) {

@@ -50,8 +50,36 @@ public class MovementSwim extends Movement {
     /** Ticks per block while sprint-swimming (~5 blocks/s). */
     public static final double SWIM_ONE_BLOCK_COST = 20 / 5.0;
 
+    private static BetterBlockPos[] breakCellsFor(BetterBlockPos src, BetterBlockPos dest) {
+        int dy = dest.y - src.y;
+        if (Math.abs(dest.x - src.x) + Math.abs(dy) + Math.abs(dest.z - src.z) != 1) {
+            return new BetterBlockPos[0];
+        }
+        if (dy < 0) return new BetterBlockPos[]{dest};
+        if (dy > 0) return new BetterBlockPos[]{dest.above()};
+        return new BetterBlockPos[]{dest, dest.above()};
+    }
+
     public MovementSwim(IBaritone baritone, BetterBlockPos src, BetterBlockPos dest) {
+        // Keep positionsToBreak empty so Movement.prepared() never tries to left-click water blocks;
+        // MovementSwim.updateState() handles underwater digging via digCells(), exposed through toBreak() below.
         super(baritone, src, dest, new BetterBlockPos[0]);
+    }
+
+    @Override
+    public java.util.List<BlockPos> toBreak(baritone.utils.BlockStateInterface bsi) {
+        java.util.List<BlockPos> result = new java.util.ArrayList<>();
+        for (BetterBlockPos b : breakCellsFor(src, dest)) {
+            BlockState bs = bsi.get0(b);
+            if (MovementHelper.isWater(bs) && !(bs.getBlock() instanceof net.minecraft.world.level.block.SimpleWaterloggedBlock)) {
+                continue;
+            }
+            if (bs.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() && bs.getFluidState().isEmpty()) {
+                continue;
+            }
+            result.add(b);
+        }
+        return result;
     }
 
     @Override
@@ -138,22 +166,22 @@ public class MovementSwim extends Movement {
     /** A thin sheet of flowing water on a floor (a stream down steps): you wade it, you can't swim up into it. */
     private static boolean shallow(CalculationContext c, int x, int y, int z) {
         net.minecraft.world.level.material.FluidState f = c.get(x, y, z).getFluidState();
-        return !f.isSource() && !f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING) && !water(c, x, y - 1, z);
+        return !f.isEmpty() && !f.isSource() && f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && !f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING) && !water(c, x, y - 1, z);
     }
 
     private boolean falling(BlockPos p) {
         net.minecraft.world.level.material.FluidState f = ctx.world().getFluidState(p);
-        return MovementHelper.isWater(ctx, p) && (f.isSource() || f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING));
+        return !f.isEmpty() && MovementHelper.isWater(ctx, p) && (f.isSource() || (f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)));
     }
 
     private static boolean current(CalculationContext c, int x, int y, int z) {
         net.minecraft.world.level.material.FluidState f = c.get(x, y, z).getFluidState();
-        return !f.isSource() && !f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
+        return !f.isEmpty() && !f.isSource() && f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && !f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
     }
 
     private static boolean falling(CalculationContext c, int x, int y, int z) {
         net.minecraft.world.level.material.FluidState f = c.get(x, y, z).getFluidState();
-        return !f.isEmpty() && !f.isSource() && f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
+        return !f.isEmpty() && !f.isSource() && f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
     }
 
     /** The last source cell asked about, and whether one can swim from it: the planner asks once per direction. */
@@ -327,9 +355,10 @@ public class MovementSwim extends Movement {
                 || (pos.y < feet.y && !MovementHelper.isWater(ctx, new BetterBlockPos(dest.x, feet.y - 1, dest.z))
                     && !ctx.world().getBlockState(new BetterBlockPos(dest.x, feet.y - 1, dest.z)).getCollisionShape(ctx.world(), new BetterBlockPos(dest.x, feet.y - 1, dest.z)).isEmpty());
         if (ctx.entity().horizontalCollision && !step) {
-            // Head against a roof lip over open water: sink under it, jumping only wedges us into the edge.
-            // keep MOVE_FORWARD: without it applySwim never runs and the bot just floats against the lip
+            // Head against a roof lip over open water: duck under it and stop sprint-swim from pushing up into the lip.
             state.setInput(Input.SNEAK, true);
+            state.setInput(Input.SPRINT, false);
+            state.setTarget(new MovementState.MovementTarget(new Rotation(r.getYaw(), Math.max(r.getPitch(), 30f)), false));
         } else if (dest.y >= feet.y && ((ctx.entity().horizontalCollision && step) || pos.y < dest.y - 0.1)) {
             state.setInput(Input.JUMP, true);
         }
