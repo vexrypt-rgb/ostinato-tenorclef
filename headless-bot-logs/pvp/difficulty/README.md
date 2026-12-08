@@ -17,3 +17,9 @@ kits: tune (dataset, shared learner), fights against sword, and evaluation of th
 Results: `../academy/train-1v1-9/README.md`. In short, crystal mirrors end at every difficulty (faster on Hard), but
 sword against crystal on Normal and Hard is a one-shot from the first respawn anchor (iron armour, no Blast Protection),
 so those fight cells measure nothing; leave them out of later Normal and Hard blocks.
+
+## Run 10
+
+`train-1v1-10.json` (from `make-run10.py`): run 9's plan again, with crystal.lt against crystal.ht in place of sword
+against crystal in the Normal and Hard blocks. Same build (`4898683`). The learner is seeded from run 9's last part, and
+each train cell also reads run 9's recorded fights (keepalive `extraTags`), so the model keeps learning from both runs.

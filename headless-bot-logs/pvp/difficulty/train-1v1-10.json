@@ -1,0 +1,2295 @@
+{
+ "runId": "train-1v1-10",
+ "dir": "/home/user/pvp-train/runs",
+ "origin": [
+  1000,
+  -60,
+  1000
+ ],
+ "maxPads": 8,
+ "budgetMs": 3600000,
+ "concurrent": 26,
+ "fill": {
+  "mode": "dataset",
+  "kits": "sword,axe,uhc",
+  "timeoutMs": 120000,
+  "matchesPerPad": 6
+ },
+ "python": "/home/user/pvp-train/bin/python-nice",
+ "kitContexts": true,
+ "difficultyContexts": true,
+ "stages": [
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 80,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 32,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "axe"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "uhc"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "ranked:smp"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "ranked:pot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "ranked:nethpot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "uhc"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "sword",
+     "ranked:mace"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "train",
+   "args": [
+    "--epochs",
+    "20"
+   ],
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 80,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 32,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "ranked:smp"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "ranked:pot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "ranked:nethpot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "uhc",
+     "ranked:smp"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "uhc",
+     "ranked:pot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "uhc",
+     "ranked:nethpot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "axe",
+     "ranked:mace"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "train",
+   "args": [
+    "--epochs",
+    "20"
+   ],
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 80,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 32,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:smp",
+     "ranked:pot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:smp",
+     "ranked:nethpot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:pot",
+     "ranked:nethpot"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 240000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "uhc",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "uhc",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:smp",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:smp",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "uhc",
+     "ranked:mace"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:smp",
+     "ranked:mace"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "train",
+   "args": [
+    "--epochs",
+    "20"
+   ],
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 160,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 80,
+   "timeoutMs": 120000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 32,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:pot",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:pot",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:nethpot",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:nethpot",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:pot",
+     "ranked:mace"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:nethpot",
+     "ranked:mace"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:mace",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:mace",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "train",
+   "args": [
+    "--epochs",
+    "20"
+   ],
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "validate": true,
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "sword",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "axe",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "uhc",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:smp",
+   "matches": 10,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:pot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:nethpot",
+   "matches": 6,
+   "timeoutMs": 240000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:mace",
+   "matches": 6,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "easy"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "normal"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "tune",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 16,
+   "timeoutMs": 600000,
+   "dataset": true,
+   "shared": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.ht",
+     "ranked:crystal.lt"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "fight",
+   "formats": [
+    "1v1"
+   ],
+   "matchups": [
+    [
+     "ranked:crystal.lt",
+     "ranked:crystal.ht"
+    ]
+   ],
+   "matches": 4,
+   "timeoutMs": 600000,
+   "record": true,
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.lt",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  },
+  {
+   "mode": "eval",
+   "formats": [
+    "1v1"
+   ],
+   "kits": "ranked:crystal.ht",
+   "matches": 4,
+   "timeoutMs": 600000,
+   "model": "@trained",
+   "difficulty": "hard"
+  }
+ ]
+}
