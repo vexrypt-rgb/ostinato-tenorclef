@@ -1,0 +1,4 @@
+{"match":2,"format":"1v1","pad":1,"sides":[["G70"],["G75"]],"result":"decided","winner":1,"eliminated":["G70"],"kits":["ranked:crystal.lt","ranked:crystal.lt"],"modelSide":0,"fightMs":148750,"endMs":1796634879682}
+{"match":4,"format":"1v1","pad":3,"sides":[["G30"],["G65"]],"result":"decided","winner":1,"eliminated":["G30"],"kits":["ranked:crystal.lt","ranked:crystal.lt"],"modelSide":0,"fightMs":129756,"endMs":1796634903688}
+{"match":1,"format":"1v1","pad":0,"sides":[["G67"],["G82"]],"result":"decided","winner":1,"eliminated":["G67"],"kits":["ranked:crystal.lt","ranked:crystal.lt"],"modelSide":1,"fightMs":246000,"endMs":1796634907681}
+{"match":3,"format":"1v1","pad":2,"sides":[["G47"],["G48"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:crystal.lt","ranked:crystal.lt"],"modelSide":0,"fightMs":600000,"endMs":1796635364431}

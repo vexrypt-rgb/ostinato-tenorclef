@@ -40,9 +40,11 @@ public final class HeadlessTickScheduler {
     private final AtomicLong errorCount = new AtomicLong();
     private final TickRateMeter tickRate = new TickRateMeter();
     private volatile Thread loopThread;
+    private final int workerThreads;
 
     public HeadlessTickScheduler(int workerThreads) {
         int threads = Math.max(1, workerThreads);
+        this.workerThreads = threads;
         AtomicInteger id = new AtomicInteger(1);
         ThreadFactory factory = r -> {
             Thread t = new Thread(r, "headless-tick-worker-" + id.getAndIncrement());
@@ -99,6 +101,16 @@ public final class HeadlessTickScheduler {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Ostinato: the worker threads ticks fan out to ({@code --tick-threads}). */
+    public int workerThreads() {
+        return workerThreads;
+    }
+
+    /** Ostinato: every tick's work so far, summed (a window's mean is the change in this over the change in ticks). */
+    public long totalTickDurationNanos() {
+        return totalTickDurationNanos.get();
     }
 
     public long tickCount() {

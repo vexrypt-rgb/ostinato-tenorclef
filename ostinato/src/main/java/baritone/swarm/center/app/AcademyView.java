@@ -2,6 +2,7 @@ package baritone.swarm.center.app;
 
 import baritone.swarm.center.CenterLayout;
 import baritone.swarm.center.feed.AcademyTelemetryFeed;
+import baritone.swarm.center.feed.BenchmarkFeed;
 import baritone.swarm.center.feed.Json;
 import baritone.swarm.center.feed.SwarmView;
 
@@ -93,6 +94,13 @@ public final class AcademyView implements LayoutView {
     private final JLabel hudRun, hudFleet, hudCells, hudCurrent, hudModel, hudKitCheck, inspectTitle;
     private final JProgressBar progress;
     private final JPanel inspectBody;
+    private final JSpinner benchFrom, benchTo, benchStep, benchWarmup, benchSample, benchCpu, benchP95;
+    private final JLabel benchHeadline, benchMachine, benchAdvice;
+    private final JPanel benchSteps;
+    private Consumer<String> onBenchmark = s -> {};
+    private Runnable onBenchmarkStop = () -> {};
+    private BenchmarkFeed bench = BenchmarkFeed.EMPTY;
+    private final TrainingShortcutPanel shortcut;
     private Consumer<String> onStart = s -> {};
     private Consumer<Boolean> onStop = b -> {};
     private IntConsumer onScaleFleet;
@@ -154,7 +162,14 @@ public final class AcademyView implements LayoutView {
         toolbar.add(bots);
         toolbar.add(plus);
         toolbar.add(scale);
+        JButton shortcutButton = style.button("Training shortcut");
+        shortcutButton.setName("academy:shortcut");
+        shortcutButton.setToolTipText("Make a Desktop icon that starts a training fleet (bots, tick threads, RAM, fights at once) and this view");
+        toolbar.add(shortcutButton);
         root.add(toolbar, BorderLayout.NORTH);
+        shortcut = new TrainingShortcutPanel(style, s -> onFooterStatus.accept(s));
+        root.add(shortcut.component(), BorderLayout.SOUTH);
+        shortcutButton.addActionListener(e -> shortcut.toggle());
 
         matrix = new MatrixCanvas();
         matrix.setName("academy:matrix");
@@ -186,6 +201,53 @@ public final class AcademyView implements LayoutView {
         planScroll.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         planScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 170));
         side.add(planScroll);
+        side.add(Box.createVerticalStrut(8));
+        side.add(title("Machine benchmark"));
+        JLabel benchHelp = style.label("<html>Climbs from From to To bots under real 1v1 fight load and finds the most this "
+                + "machine trains with: host CPU, the server's tick P95 and the fleet's late ticks under their limits.</html>",
+                style.muted(), Font.PLAIN, 10f);
+        benchHelp.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        benchHelp.setMaximumSize(new Dimension(290, 60));
+        side.add(benchHelp);
+        benchFrom = spinner("academy:bench:from", 10, 2, 100, 2);
+        benchTo = spinner("academy:bench:to", 100, 2, 100, 2);
+        benchStep = spinner("academy:bench:step", 10, 2, 50, 2);
+        benchWarmup = spinner("academy:bench:warmup", 30, 0, 600, 5);
+        benchSample = spinner("academy:bench:sample", 60, 10, 900, 10);
+        benchCpu = spinner("academy:bench:cpu", 85, 10, 100, 5);
+        benchP95 = spinner("academy:bench:p95", 40, 5, 200, 5);
+        side.add(row(style.label("Bots from", style.text(), Font.PLAIN, 11f), benchFrom, style.label("to", style.text(), Font.PLAIN, 11f),
+                benchTo, style.label("step", style.text(), Font.PLAIN, 11f), benchStep));
+        side.add(row(style.label("Warm-up s", style.text(), Font.PLAIN, 11f), benchWarmup,
+                style.label("Sample s", style.text(), Font.PLAIN, 11f), benchSample));
+        side.add(row(style.label("CPU limit %", style.text(), Font.PLAIN, 11f), benchCpu,
+                style.label("Server P95 ms", style.text(), Font.PLAIN, 11f), benchP95));
+        JButton benchRun = style.button("Benchmark");
+        benchRun.setName("academy:bench:start");
+        benchRun.setToolTipText("POST /benchmark/start: needs the whole fleet, so no academy may be running");
+        JButton benchStop = style.button("Stop");
+        benchStop.setName("academy:bench:stop");
+        JButton benchApply = style.button("Apply");
+        benchApply.setName("academy:bench:apply");
+        benchApply.setToolTipText("Scale the fleet to the recommended bots and put them (and the fights at once) in the plan");
+        side.add(row(benchRun, benchStop, benchApply));
+        benchHeadline = hud("academy:bench:headline", "Not run: press Benchmark");
+        benchMachine = hud("academy:bench:machine", "");
+        benchAdvice = hud("academy:bench:advice", "");
+        benchSteps = style.panel(null, null);
+        benchSteps.setLayout(new BoxLayout(benchSteps, BoxLayout.Y_AXIS));
+        benchSteps.setName("academy:bench:steps");
+        benchSteps.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        for (JComponent c : new JComponent[]{benchHeadline, benchMachine, benchAdvice, benchSteps}) side.add(c);
+        benchRun.addActionListener(e -> {
+            onBenchmark.accept(benchmarkSettings());
+            onFooterStatus.accept("Benchmark: started");
+        });
+        benchStop.addActionListener(e -> {
+            onBenchmarkStop.run();
+            onFooterStatus.accept("Benchmark: stopping after this step");
+        });
+        benchApply.addActionListener(e -> applyBenchmark());
         side.add(Box.createVerticalStrut(8));
         side.add(title("Inspector (click a cell)"));
         inspectTitle = style.label("None selected", style.text(), Font.BOLD, 11f);
@@ -225,6 +287,104 @@ public final class AcademyView implements LayoutView {
         JLabel l = style.label(text, style.accent(), Font.BOLD, 11f);
         l.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         return l;
+    }
+
+    private JSpinner spinner(String name, int value, int min, int max, int step) {
+        JSpinner sp = new JSpinner(new SpinnerNumberModel(value, min, max, step));
+        sp.setName(name);
+        sp.setPreferredSize(new Dimension(52, 22));
+        return sp;
+    }
+
+    private JPanel row(JComponent... parts) {
+        JPanel r = style.panel(new FlowLayout(FlowLayout.LEFT, 3, 1), null);
+        r.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        for (JComponent c : parts) r.add(c);
+        r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height));
+        return r;
+    }
+
+    private static int val(JSpinner s) {
+        return ((Number) s.getValue()).intValue();
+    }
+
+    /** The settings the Benchmark button sends to {@code /benchmark/start}. */
+    String benchmarkSettings() {
+        int from = val(benchFrom), to = Math.max(from, val(benchTo));
+        return Json.write(Json.map("from", from, "to", to, "stepBy", val(benchStep), "warmupMs", val(benchWarmup) * 1000L,
+                "sampleMs", val(benchSample) * 1000L, "limits", Json.map("cpu", val(benchCpu) / 100.0, "serverP95Ms", val(benchP95))));
+    }
+
+    public void setBenchmarkHandlers(Consumer<String> start, Runnable stop) {
+        this.onBenchmark = start == null ? s -> {} : start;
+        this.onBenchmarkStop = stop == null ? () -> {} : stop;
+    }
+
+    /** The server's answer to a benchmark start or stop. */
+    public void benchmarkReply(String body) {
+        Map<String, Object> o;
+        try {
+            o = Json.object(body);
+        } catch (RuntimeException e) {
+            onFooterStatus.accept("Benchmark: error: unreadable reply");
+            return;
+        }
+        String error = Json.str(o, "error", null);
+        if (error != null) onFooterStatus.accept("Benchmark: error: " + error);
+        else updateBenchmark(BenchmarkFeed.fromObject(o));
+    }
+
+    public void updateBenchmark(BenchmarkFeed feed) {
+        bench = feed == null ? BenchmarkFeed.EMPTY : feed;
+        shortcut.setBenchmark(bench);
+        benchHeadline.setText("<html>" + bench.headline() + "</html>");
+        benchMachine.setText(bench.machineLine());
+        benchAdvice.setText(bench.recommendedBots() <= 0 ? "" : "Use: " + bench.recommendedBots() + " bots, "
+                + bench.recommendedFights() + " fights at once"
+                + (bench.suggestedXmxGb() > 0 ? ", fleet heap " + bench.suggestedXmxGb() + " GB or more" : ""));
+        benchSteps.removeAll();
+        for (BenchmarkFeed.Step st : bench.steps()) {
+            JLabel l = style.label("<html>" + st.line() + "</html>", st.pass() ? style.muted() : style.danger(), Font.PLAIN, 10f);
+            l.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+            l.setMaximumSize(new Dimension(290, 60));
+            benchSteps.add(l);
+        }
+        benchSteps.revalidate();
+        benchSteps.repaint();
+    }
+
+    /** Where the training shortcut writes its launcher and icon, and the fleet's control port it opens. */
+    public void configureShortcutPaths(java.nio.file.Path repoRoot, java.nio.file.Path swarmCenterDir,
+                                       java.nio.file.Path desktopDirOverride, int controlPort) {
+        shortcut.configurePaths(repoRoot, swarmCenterDir, desktopDirOverride, controlPort);
+    }
+
+    public TrainingShortcutPanel trainingShortcut() {
+        return shortcut;
+    }
+
+    public BenchmarkFeed benchmark() {
+        return bench;
+    }
+
+    /** Apply: the fleet to the recommended bots, and the plan's bots and cells at once to match (a 1v1 cell takes two). */
+    void applyBenchmark() {
+        int n = bench.recommendedBots();
+        if (n <= 0) {
+            onFooterStatus.accept("Benchmark: no recommendation yet");
+            return;
+        }
+        bots.setValue(Math.min(100, n));
+        scaleTo(n);
+        try {
+            Map<String, Object> p = new LinkedHashMap<>(Json.object(plan.getText()));
+            p.put("bots", n);
+            p.put("concurrent", Math.max(1, bench.recommendedFights()));
+            plan.setText(Json.write(p));
+            onFooterStatus.accept("Benchmark applied: " + n + " bots, " + bench.recommendedFights() + " fights at once");
+        } catch (RuntimeException e) {
+            onFooterStatus.accept("Benchmark: error: the plan is not JSON, so only the fleet was scaled");
+        }
     }
 
     private JLabel hud(String name, String text) {

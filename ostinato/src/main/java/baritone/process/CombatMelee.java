@@ -29,6 +29,12 @@ final class CombatMelee {
     }
 
     boolean critArmed;
+    /**
+     * Ostinato A/B trait "aircrit" (ICombatWorld.traits; off by default, so on a client): a slow weapon in the air takes
+     * the falling crit instead of the running hit. Run 8 axe mirror: crits decided it (the winner's crit share higher in
+     * 0.73 of pairs) while 40% of axe swings went falling but sprinting, which never crits.
+     */
+    boolean airCrit;
     int groundedJumps;
 
     // this tick's facts, set by prepare()
@@ -167,11 +173,14 @@ final class CombatMelee {
             return hands.decide("select");
         }
         if (me.hurtTime > 0 || foeDueIn > select || foeDueIn < -2) selectWaited = 0;
-        if ((run || shield.counter) && inReach && cd >= 0.9f && !immune) {
+        // aircrit: in the air with a slow weapon, the running hit waits for the fall (the crit below takes it)
+        boolean runHit = run && !(airCrit && !hurry && !me.onGround());
+        if ((runHit || shield.counter) && inReach && cd >= 0.9f && !immune) {
             hands.hit(me);
             return hands.decide("hit");
         }
-        if (!me.onGround() && me.getDeltaMovement().y < 0.08 && dist <= REACH + 0.6 && cd >= 0.5f && (inReach || !chase)) {
+        boolean airCritArm = airCrit && !hurry && dist <= REACH + 1.5; // aircrit: arm it on the way in, sprint and all
+        if (!me.onGround() && me.getDeltaMovement().y < 0.08 && (airCritArm || dist <= REACH + 0.6 && (inReach || !chase)) && cd >= 0.5f) {
             movement.wtap = Math.max(movement.wtap, 1); // let go of forward for a tick so the sprint drops: a sprinting hit is never a crit
             critArmed = true;
         }

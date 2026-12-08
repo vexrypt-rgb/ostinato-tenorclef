@@ -20,4 +20,4 @@ mace: logs=12 res={'lost': 8, 'win': 2, 'death': 2} dealt/log=124.6 taken/log=12
    dec: mace 33.4%, strafe 24.1%, swap 13.4%, block 11.3%, eat 8.5%, chase 1.9%, pearl 1.6%, wind 1.3%, hit 0.8%, flick 0.8%, jump 0.5%, dodge-off 0.5%, pot 0.5%, drop 0.4%
 ```
 
-logs/: crystal-mace-fix-1 G8-2-G9 (G9 pearls into the barrier wall at tick 536, walks out the far side by 608, G8 decides dig from 797 to the timeout) and G4-1-G5 (block/axe swap every tick at 99-100 and 665-668).
+logs/: crystal-mace-fix-1 G8-2-G9 (G9 pearls into the barrier wall at tick 536, walks out the far side by 608, G8 decides dig from 797 to the timeout) and G4-1-G5 (the foe's mace/axe swap every tick at 99-100 and 665-668: `@item` lines are the foe's held item; this is the diver's breach-slam loop, fixed after train-1v1-1 round 1).

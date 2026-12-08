@@ -1,0 +1,1 @@
+{"dir":"headless-bot-logs/pvp/benchmark/bench-academy-20261207-082321","origin":[-3000,-60,-3000],"runId":"bench-academy-20261207-082321-8","concurrent":2,"maxPads":2,"bots":8,"scale":false,"stages":[{"mode":"fight","formats":["1v1"],"kits":"ranked:smp,ranked:mace","matches":100000,"timeoutMs":600000}]}

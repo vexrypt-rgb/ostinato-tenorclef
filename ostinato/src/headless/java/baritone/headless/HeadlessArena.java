@@ -221,10 +221,10 @@ public final class HeadlessArena {
     private final Supplier<List<ArenaSeat>> seats;
     private final Deque<ArenaSeat> queue = new ArrayDeque<>();
     private final Map<String, ArenaSeat> busy = new HashMap<>();
-    private final Match[] onPad;
+    private Match[] onPad;
     /** Ostinato: pads whose walls are up (or that need none). */
-    private final boolean[] walled;
-    private final boolean[] forceloaded;
+    private boolean[] walled;
+    private boolean[] forceloaded;
     private final Map<String, int[]> record = new LinkedHashMap<>(); // name -> {wins, losses, draws}
     private final Map<String, String> lastOpponent = new HashMap<>(); // duels: whom each seat fought last
     private final Deque<JsonObject> recent = new ArrayDeque<>();
@@ -286,6 +286,39 @@ public final class HeadlessArena {
 
     public Config config() {
         return config;
+    }
+
+    /**
+     * Ostinato: {@code n} more pads at the end of this arena's row, walled and loaded when first used (the academy gives a
+     * running cell more pads when bots come free). The row has room: pads are {@code padSpacing} apart along x.
+     */
+    public synchronized void addPads(int n) {
+        if (n <= 0) return;
+        int old = onPad.length;
+        onPad = java.util.Arrays.copyOf(onPad, old + n);
+        walled = java.util.Arrays.copyOf(walled, old + n);
+        forceloaded = java.util.Arrays.copyOf(forceloaded, old + n);
+        if (config.wallRadius() <= 0) java.util.Arrays.fill(walled, old, old + n, true);
+    }
+
+    /** Ostinato: this arena's pads now. */
+    public synchronized int pads() {
+        return onPad.length;
+    }
+
+    /** Ostinato: matches started so far. */
+    public synchronized int started() {
+        return started;
+    }
+
+    /** Ostinato: no new match will start (stopped, or every match the config allows has started). */
+    public synchronized boolean startsNoMore() {
+        return !running || (config.maxMatches() > 0 && started >= config.maxMatches());
+    }
+
+    /** Ostinato: the seats in a match now, by name. */
+    public synchronized java.util.Set<String> busyNames() {
+        return new java.util.HashSet<>(busy.keySet());
     }
 
     /** One arena step: end the matches that are over, fight the ones that settled, fill free pads. */
@@ -519,6 +552,55 @@ public final class HeadlessArena {
         return kits.get(kitIndex(m, t)).commands();
     }
 
+    /** Ostinato: tune each fighter under its kit's own context (see ICombatWorld.kitLabel); off, by weapons only, as before. */
+    private volatile boolean kitContexts;
+
+    public void setKitContexts(boolean on) {
+        kitContexts = on;
+    }
+
+    /**
+     * Ostinato: the server difficulty, when explosive kits tune under it ({@code "difficultyContexts"} in the academy plan);
+     * null: as before. Explosion damage scales with difficulty (Easy about half, Hard 1.5 times), so a crystal or anchor
+     * kit's numbers learned on one difficulty do not carry to another. Melee does not scale between players.
+     */
+    private volatile String difficultyTag;
+
+    public void setDifficultyTag(String difficulty) {
+        difficultyTag = difficulty == null || difficulty.isEmpty() ? null : difficulty;
+    }
+
+    /** The kit label a fighter tunes under: its kit's name with kit contexts on, plus the difficulty for an explosive kit. */
+    static String contextLabel(boolean kitContexts, SideKit kit, String difficulty) {
+        String base = kitContexts ? kit.name() : null;
+        if (difficulty == null || !explosive(kit)) return base;
+        return base == null ? difficulty : base + "." + difficulty;
+    }
+
+    /** A kit that blows things up: end crystals or respawn anchors. */
+    static boolean explosive(SideKit kit) {
+        for (String id : kit.expect()) {
+            String plain = id.startsWith("minecraft:") ? id.substring(10) : id;
+            if (plain.equals("end_crystal") || plain.equals("respawn_anchor")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ostinato: an A/B. Each side of a match fights with one entry's traits (ICombatWorld.traits); the entries rotate with
+     * the match number as kits do, so two bots that meet again swap them. Empty (the default): no traits.
+     */
+    private volatile List<java.util.Set<String>> sideTraits = List.of();
+
+    public void setSideTraits(List<java.util.Set<String>> traits) {
+        sideTraits = traits == null ? List.of() : List.copyOf(traits);
+    }
+
+    private java.util.Set<String> traitsOf(Match m, int t) {
+        List<java.util.Set<String>> all = sideTraits;
+        return all.isEmpty() ? java.util.Set.of() : all.get(Math.floorMod(t + m.id, all.size()));
+    }
+
     private int kitIndex(Match m, int t) {
         int n = config.sideKits().size();
         return Math.floorMod(t + m.id, n);
@@ -561,7 +643,10 @@ public final class HeadlessArena {
         for (List<ArenaSeat> side : m.sides) for (ArenaSeat s : side) m.deathsAtStart.put(s, s.deaths());
         boolean duel = config.format().duel();
         for (int t = 0; t < m.sides.size(); t++) {
+            String kit = config.sideKits().isEmpty() ? null : contextLabel(kitContexts, config.sideKits().get(kitIndex(m, t)), difficultyTag);
             for (ArenaSeat s : m.sides.get(t)) {
+                s.kit(kit);
+                s.traits(traitsOf(m, t));
                 s.command(duel ? "pvp " + m.sides.get(1 - t).get(0).name() : "pvp");
             }
         }
@@ -656,6 +741,11 @@ public final class HeadlessArena {
             line.add("kits", kits);
         }
         if (withModel != null) line.addProperty("modelSide", withModel);
+        if (!sideTraits.isEmpty()) {
+            JsonArray traits = new JsonArray();
+            for (int t = 0; t < m.sides.size(); t++) traits.add(String.join("+", new java.util.TreeSet<>(traitsOf(m, t))));
+            line.add("traits", traits);
+        }
         if (!m.kitMissing.isEmpty()) {
             JsonObject km = new JsonObject();
             m.kitMissing.forEach((name, ids) -> {

@@ -516,6 +516,18 @@ public final class HeadlessCombatInput implements ICombatInput {
         attackPulse = true;
     }
 
+    /** A press not yet through {@link #flush}, which handles it (or, with the inventory open, drops it). */
+    @Override
+    public boolean clickPending() {
+        return attackPulse || usePulse;
+    }
+
+    /** {@link #flush} handles this tick's presses after the fight ran and before the movement packet. */
+    @Override
+    public boolean clicksBeforeMove() {
+        return true;
+    }
+
     @Override
     public void selectHotbar(int slot) {
         hotbar = slot;

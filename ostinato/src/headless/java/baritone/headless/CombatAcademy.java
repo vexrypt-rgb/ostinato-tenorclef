@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 
 /**
@@ -164,6 +165,8 @@ public final class CombatAcademy {
         int lane = -1;
         /** The bots this cell fights with, by name; null: the whole fleet (one cell at a time). */
         java.util.Set<String> reserved;
+        /** A fill cell: short fights on bots nothing else needs, outside the plan (see {@link Fill}). */
+        boolean filler;
 
         boolean terminal() {
             return state == State.DONE || state == State.SKIPPED || state == State.FAILED;
@@ -194,18 +197,81 @@ public final class CombatAcademy {
     /** How long a cell waits for enough ready bots before it is skipped. */
     static final long WAIT_FOR_BOTS_MS = 180_000;
 
+    /**
+     * Fill: while bots stand idle (every waiting cell seated, every running cell with all the pads its remaining matches
+     * can use) and the plan is not over, the academy runs short batches of these fights on them: {@code kits} in turn,
+     * {@code matchesPerPad} matches a pad, recorded as training data in {@code dataset} mode (the run's tag, so the next
+     * train cell learns from them). Fill cells come after every plan cell, so no train, eval or validation waits for one;
+     * they do not count against {@code concurrent}, take no bots a waiting cell needs, and end with the plan.
+     */
+    public record Fill(Mode mode, List<KitCatalogue.Kit> kits, long timeoutMs, int matchesPerPad) {
+        public Fill {
+            if (mode != Mode.DATASET && mode != Mode.FIGHT) throw new IllegalArgumentException("fill: mode dataset or fight");
+            if (kits.isEmpty()) throw new IllegalArgumentException("fill: no kits");
+            matchesPerPad = Math.max(1, matchesPerPad);
+        }
+    }
+
+    /** The plan's {@code "fill": {"mode": "dataset", "kits": "sword,axe,uhc", "timeoutMs": 120000, "matchesPerPad": 2}}. */
+    public static Fill fill(JsonObject f) {
+        return new Fill(Mode.parse(str(f, "mode", "dataset")), KitCatalogue.expand(str(f, "kits", "sword,axe")),
+                lng(f, "timeoutMs", 120_000), num(f, "matchesPerPad", 2));
+    }
+
+    private Fill fill;
+    private int fillers;
+
+    /** Sets (or with null clears) the fill. */
+    private boolean kitContexts;
+
+    /** Tune every fighter under its kit's own learner context ({@code "kitContexts": true} in the plan); off by default. */
+    public synchronized void setKitContexts(boolean on) {
+        kitContexts = on;
+    }
+
+    private List<java.util.Set<String>> sideTraits = List.of();
+
+    /** Ostinato: tune explosive kits under the server difficulty ({@code "difficultyContexts": true}); see HeadlessArena. */
+    private String difficultyTag;
+
+    public void setDifficultyTag(String difficulty) {
+        difficultyTag = difficulty;
+    }
+
+    /** An A/B: traits per side for every planned cell ({@code "sideTraits": [["x"], []]}); filler cells get none. */
+    public synchronized void setSideTraits(List<java.util.Set<String>> traits) {
+        sideTraits = traits == null ? List.of() : List.copyOf(traits);
+    }
+
+    public synchronized void setFill(Fill fill) {
+        this.fill = fill;
+    }
+
     private final Settings settings;
     private final List<Run> runs = new ArrayList<>();
     private final ArenaAdmin admin;
     private final Fleet fleet;
     private final Trainer trainer;
     private final Function<Path, Object> modelLoader;
+    /** Where a train cell's trainer runs: off the step thread, so a long training does not hold the other cells up. */
+    private final Executor trainExecutor;
     private boolean running = true, aborted, reported;
     private Path trainedModel;
     private final long createdMs;
 
     public CombatAcademy(Settings settings, List<Cell> cells, ArenaAdmin admin, Fleet fleet, Trainer trainer,
                          Function<Path, Object> modelLoader, long nowMs) {
+        this(settings, cells, admin, fleet, trainer, modelLoader, nowMs, new CompletableFuture<Void>().defaultExecutor());
+    }
+
+    /**
+     * As above, with the executor a train cell's trainer runs on (the other constructor: {@link CompletableFuture}'s
+     * default async pool, so training never blocks {@link #step}). A test can pass {@code Runnable::run} to train
+     * synchronously inside the step that starts the cell.
+     */
+    public CombatAcademy(Settings settings, List<Cell> cells, ArenaAdmin admin, Fleet fleet, Trainer trainer,
+                         Function<Path, Object> modelLoader, long nowMs, Executor trainExecutor) {
+        this.trainExecutor = java.util.Objects.requireNonNull(trainExecutor, "trainExecutor");
         this.settings = settings;
         this.admin = admin;
         this.fleet = fleet;
@@ -388,14 +454,152 @@ public final class CombatAcademy {
             }
         }
         int active = 0;
-        for (Run r : runs) if (r.active()) active++;
+        for (Run r : runs) if (r.active() && !r.filler) active++;
         for (int i = 0; i < runs.size() && active < settings.concurrent(); i++) {
             Run r = runs.get(i);
             if (r.state != State.PENDING || !mayStart(i)) continue;
             begin(r, nowMs);
-            if (r.active()) active++;
+            if (r.active() && !r.filler) active++;
+        }
+        boolean planOpen = planOpen(), planWaits = false;
+        for (Run r : runs) if (!r.filler && r.state == State.WAITING) planWaits = true;
+        for (Run r : runs) {
+            if (!r.filler || r.state != State.RUNNING || !planWaits) continue;
+            // a plan cell is waiting for bots: fill cells start no more matches, and release() hands their bots back
+            r.arena.stop(false, nowMs);
+            r.state = State.STOPPING;
+            r.stopAtMs = nowMs;
+        }
+        for (Run r : runs) {
+            if (!r.filler || planOpen) continue;
+            // the plan is over: fill cells finish the matches they are in and take no more
+            if (r.state == State.RUNNING) {
+                r.arena.stop(false, nowMs);
+                r.state = State.STOPPING;
+                r.stopAtMs = nowMs;
+            } else if (r.state == State.PENDING || r.state == State.WAITING) {
+                r.state = State.SKIPPED;
+                r.error = "the plan is over";
+                r.endMs = nowMs;
+            }
         }
         seat(nowMs);
+        release();
+        grow();
+        fillIdle(nowMs);
+    }
+
+    /** A plan cell (not a fill cell) not over yet. */
+    private boolean planOpen() {
+        for (Run r : runs) if (!r.filler && !r.terminal()) return true;
+        return false;
+    }
+
+    /** The ready bots no active cell holds; null when one cell holds the whole fleet (one cell at a time). */
+    private List<ArenaSeat> freeSeats() {
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (Run r : runs) {
+            if (!r.active() || r.state == State.WAITING || r.state == State.TRAINING) continue;
+            if (r.reserved == null) return null;
+            taken.addAll(r.reserved);
+        }
+        List<ArenaSeat> free = new ArrayList<>();
+        for (ArenaSeat s : fleet.seats()) if (s.ready() && !taken.contains(s.name())) free.add(s);
+        return free;
+    }
+
+    /**
+     * A cell that will start no more matches hands back the bots not in one, so they can be seated elsewhere (a cell's
+     * last long fights otherwise hold its whole row of bots until the very last one ends).
+     */
+    private void release() {
+        for (Run r : runs) {
+            if (r.reserved == null || r.arena == null || !(r.state == State.RUNNING || r.state == State.STOPPING)) continue;
+            if (!r.arena.startsNoMore()) continue;
+            java.util.Set<String> busy = r.arena.busyNames();
+            java.util.Set<String> gone = new java.util.HashSet<>();
+            for (String n : r.reserved) if (!busy.contains(n)) gone.add(n);
+            if (gone.isEmpty()) continue;
+            for (ArenaSeat s : fleet.seats()) {
+                if (!gone.contains(s.name())) continue;
+                if (r.cell.mode() == Mode.DATASET || r.cell.record()) s.dataset(null);
+                if (r.learner != null) s.tuning(null);
+            }
+            r.reserved.removeAll(gone);
+        }
+    }
+
+    /**
+     * Bots no cell holds go to running cells that still have matches to start: a pad more at a time, the cells with the
+     * longest work left first (matches not started x their timeout). Pads are fixed when a cell is seated, so without
+     * this a cell seated beside many others keeps its one or two pads while bots stand idle (live, train-1v1-7: a ranked
+     * mace cell played its last 10-minute fights two at a time while 60 bots waited). A waiting cell is served first,
+     * and a cell given its own {@code pads} keeps them.
+     */
+    private void grow() {
+        if (settings.concurrent() <= 1) return;
+        for (Run r : runs) if (r.state == State.WAITING) return;
+        List<ArenaSeat> free = freeSeats();
+        if (free == null || free.isEmpty()) return;
+        List<Run> open = new ArrayList<>();
+        for (Run r : runs) {
+            if (r.state != State.RUNNING || r.filler || r.reserved == null || r.cell.pads() > 0 || r.arena.startsNoMore()) continue;
+            open.add(r);
+        }
+        if (open.isEmpty()) return;
+        open.sort(java.util.Comparator.comparingLong((Run r) -> -(long) (r.cell.matches() - r.arena.started()) * r.cell.timeoutMs()));
+        int[] add = new int[open.size()];
+        int avail = free.size();
+        for (boolean grew = true; grew; ) {
+            grew = false;
+            for (int i = 0; i < open.size(); i++) {
+                Run r = open.get(i);
+                int need = r.cell.format().players(), pads = r.arena.pads() + add[i];
+                int onPads = r.arena.statusJson().getAsJsonArray("active").size();
+                int left = r.cell.matches() - r.arena.started(), idlePads = pads - onPads;
+                if (pads < settings.maxPads() && left > idlePads && avail >= need) {
+                    add[i]++;
+                    avail -= need;
+                    grew = true;
+                }
+            }
+        }
+        java.util.Iterator<ArenaSeat> it = free.iterator();
+        for (int i = 0; i < open.size(); i++) {
+            if (add[i] == 0) continue;
+            Run r = open.get(i);
+            List<ArenaSeat> mine = new ArrayList<>();
+            while (it.hasNext() && mine.size() < add[i] * r.cell.format().players()) mine.add(it.next());
+            for (ArenaSeat s : mine) {
+                r.reserved.add(s.name());
+                if (r.cell.mode() == Mode.DATASET || r.cell.record()) s.dataset(tag(r));
+                if (r.learner != null) s.tuning(r.learner);
+            }
+            r.arena.addPads(add[i]);
+        }
+    }
+
+    /** Short fill fights on bots nothing else wants (see {@link Fill}): one fill cell at a time is started per step. */
+    private void fillIdle(long nowMs) {
+        if (fill == null || !running || !planOpen() || settings.concurrent() <= 1) return;
+        for (Run r : runs) if (r.state == State.WAITING || r.state == State.PENDING && r.filler) return;
+        List<ArenaSeat> free = freeSeats();
+        HeadlessArena.Format f = HeadlessArena.Format.parse("1v1");
+        if (free == null || free.size() < f.players()) return;
+        int pads = Math.min(settings.maxPads(), free.size() / f.players());
+        KitCatalogue.Kit kit = fill.kits().get(fillers % fill.kits().size());
+        String id = String.format(Locale.ROOT, "f%03d-%s-%s-%s", fillers, fill.mode().wire(), f.name(), kit.name()).replaceAll("[^A-Za-z0-9_.-]", "_");
+        fillers++;
+        Cell c = new Cell(runs.size(), id, fill.mode(), f, List.of(kit), pads * fill.matchesPerPad(), pads, fill.timeoutMs(),
+                fill.timeoutMs() * (fill.matchesPerPad() + 2), null, List.of(), fill.mode() == Mode.FIGHT, false, false);
+        Run r = new Run(c);
+        r.filler = true;
+        runs.add(r);
+        begin(r, nowMs);
+    }
+
+    private String tag(Run r) {
+        return settings.runId() + "/" + r.cell.id();
     }
 
     /**
@@ -444,7 +648,7 @@ public final class CombatAcademy {
                 } catch (Exception e) {
                     throw new java.util.concurrent.CompletionException(e);
                 }
-            });
+            }, trainExecutor);
             r.state = State.TRAINING;
             return;
         }
@@ -549,7 +753,7 @@ public final class CombatAcademy {
     }
 
     private void startArena(Run r, int pads, long nowMs) {
-        String tag = settings.runId() + "/" + r.cell.id();
+        String tag = tag(r);
         List<HeadlessArena.SideKit> sideKits = new ArrayList<>();
         for (KitCatalogue.Kit k : r.cell.kits()) sideKits.add(new HeadlessArena.SideKit(k.name(), k.commands(), k.itemIds()));
         int lane = freeLane();
@@ -597,6 +801,9 @@ public final class CombatAcademy {
             for (ArenaSeat s : r.seats()) s.tuning(r.learner);
             arena.setTuning(r.learner);
         }
+        arena.setKitContexts(kitContexts);
+        arena.setDifficultyTag(difficultyTag);
+        arena.setSideTraits(r.filler ? List.of() : sideTraits);
         r.arena = arena;
         r.lane = lane;
         r.state = State.RUNNING;
@@ -731,6 +938,7 @@ public final class CombatAcademy {
         if (r.cell.record()) o.addProperty("dataset", true);
         if (r.cell.shared()) o.addProperty("shared", true);
         if (r.cell.validate()) o.addProperty("validate", true);
+        if (r.filler) o.addProperty("filler", true);
         o.addProperty("state", r.state.name().toLowerCase(Locale.ROOT));
         if (r.error != null) o.addProperty("error", r.error);
         if (r.startMs >= 0 && r.endMs >= 0) o.addProperty("durationMs", r.endMs - r.startMs);
@@ -866,15 +1074,26 @@ public final class CombatAcademy {
         o.addProperty("dir", settings.runDir().toString());
         int open = firstOpen();
         o.addProperty("cellIndex", open);
-        o.addProperty("cellsTotal", runs.size());
+        int planCells = 0, fillDone = 0, fillMatches = 0;
+        for (Run r : runs) if (!r.filler) planCells++;
+        o.addProperty("cellsTotal", planCells);
         o.addProperty("concurrent", settings.concurrent());
         int done = 0, failed = 0;
         for (Run r : runs) {
+            if (r.filler) {
+                if (r.state == State.DONE) fillDone++;
+                if (r.summary != null && r.summary.has("matches")) fillMatches += r.summary.get("matches").getAsInt();
+                continue;
+            }
             if (r.state == State.DONE) done++;
             if (r.state == State.FAILED || r.state == State.SKIPPED) failed++;
         }
         o.addProperty("cellsDone", done);
         o.addProperty("cellsFailed", failed);
+        if (fill != null) {
+            o.addProperty("fillCells", fillDone);
+            o.addProperty("fillMatches", fillMatches);
+        }
         o.addProperty("bots", fleet.size());
         int ready = 0;
         for (ArenaSeat s : fleet.seats()) if (s.ready()) ready++;

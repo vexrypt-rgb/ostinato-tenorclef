@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G84"],["G85"]],"result":"decided","winner":0,"eliminated":["G85"],"kits":["ranked:mace","ranked:pot"],"fightMs":47337,"endMs":1796631232199}
+{"match":2,"format":"1v1","pad":0,"sides":[["G84"],["G85"]],"result":"decided","winner":1,"eliminated":["G84"],"kits":["ranked:pot","ranked:mace"],"fightMs":104749,"endMs":1796631339699}
+{"match":3,"format":"1v1","pad":0,"sides":[["G85"],["G84"]],"result":"decided","winner":0,"eliminated":["G84"],"kits":["ranked:mace","ranked:pot"],"fightMs":74250,"endMs":1796631416699}
+{"match":4,"format":"1v1","pad":0,"sides":[["G85"],["G84"]],"result":"decided","winner":1,"eliminated":["G85"],"kits":["ranked:pot","ranked:mace"],"fightMs":5500,"endMs":1796631424949}

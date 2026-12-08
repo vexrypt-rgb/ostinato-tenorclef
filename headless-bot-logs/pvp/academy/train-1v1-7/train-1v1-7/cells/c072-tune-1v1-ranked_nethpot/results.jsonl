@@ -1,0 +1,4 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G39"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796630164861}
+{"match":2,"format":"1v1","pad":0,"sides":[["G39"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796630406361}
+{"match":3,"format":"1v1","pad":0,"sides":[["G39"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240249,"endMs":1796630648111}
+{"match":4,"format":"1v1","pad":0,"sides":[["G39"],["G9"]],"result":"decided","winner":1,"eliminated":["G39"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":161500,"endMs":1796630811111}

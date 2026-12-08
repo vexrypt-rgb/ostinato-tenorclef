@@ -279,6 +279,127 @@ public class HeadlessPvpTest {
         assertTrue("a death, not a draw: " + line, line.contains(" 0 draws"));
     }
 
+    /**
+     * The fight log and the dataset carry the same result as the fleet learner. Live, the death's stop came before the
+     * fight's next tick, and both files said "lost" (the stop's reason) for most deaths: run 8 logged 683 decided fights
+     * with the loser's result "lost" and 202 with "death".
+     */
+    @Test
+    public void aFightStoppedRightAfterTheDeathIsLoggedAsADeath() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("pvpdeathlog");
+        String before = System.getProperty("ostinato.pvp.logdir");
+        System.setProperty("ostinato.pvp.logdir", dir.toString());
+        try {
+            Fight f = new Fight(2.2);
+            f.bot.botContext().settings().pvpDataset.value = true;
+            f.pvp("Foe");
+            f.tick(20);
+            f.bot.onPacket(new net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket(f.bot.playerId(),
+                    net.minecraft.network.chat.Component.literal("Me was slain")));
+            BotContextScope.runWith(f.bot.botContext(), () -> f.driver.pvp("@stop"));
+            List<java.nio.file.Path> logs, data;
+            try (var s = java.nio.file.Files.walk(dir)) {
+                logs = s.filter(p -> p.toString().endsWith(".log.gz")).toList();
+            }
+            try (var s = java.nio.file.Files.walk(dir)) {
+                data = s.filter(p -> p.toString().endsWith(".jsonl.gz")).toList();
+            }
+            assertEquals(logs.toString(), 1, logs.size());
+            assertEquals(data.toString(), 1, data.size());
+            List<String> log = gunzipLines(logs.get(0)), rows = gunzipLines(data.get(0));
+            String end = log.stream().filter(l -> l.startsWith("#end")).findFirst().orElse("none");
+            assertTrue("the fight log ends in the death: " + end, end.startsWith("#end result=death "));
+            String result = rows.get(rows.size() - 1);
+            assertTrue("the dataset's result is the death: " + result, result.contains("\"result\":\"death\""));
+        } finally {
+            if (before == null) System.clearProperty("ostinato.pvp.logdir");
+            else System.setProperty("ostinato.pvp.logdir", before);
+        }
+    }
+
+    private static List<String> gunzipLines(java.nio.file.Path file) throws java.io.IOException {
+        List<String> lines = new ArrayList<>();
+        try (var r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(file))))) {
+            for (String l; (l = r.readLine()) != null; ) lines.add(l);
+        }
+        return lines;
+    }
+
+    /**
+     * In lava the entity tick reads the dimension's FAST_LAVA (Entity.updateFluidInteraction). The headless level had no
+     * attribute system, so the bot's own mirror tick threw, the fight was cancelled and the bot stood still until it
+     * died: run 8 logged 179 such errors, in UHC fights (lava buckets).
+     */
+    @Test
+    public void aFightInLavaKeepsGoing() {
+        Fight f = new Fight(2.2);
+        f.bot.chunks().setBlockState(new BlockPos(0, -60, 0), Blocks.LAVA.defaultBlockState());
+        f.pvp("Foe");
+        f.tick(30);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        String status = f.driver.status();
+        assertTrue("still fighting: " + status, !status.contains(" pvp=idle"));
+    }
+
+    /**
+     * An academy A/B's traits reach the fight: a trait the arena gave the bot is the fight's from the next tick, and a
+     * bot without one fights with none (the default fight, as on a client).
+     */
+    @Test
+    public void theArenasTraitsReachTheFight() {
+        Fight f = new Fight(2.2);
+        f.pvp("Foe");
+        f.tick(2);
+        assertEquals(java.util.Set.of(), f.driver.pvpGlue().process().traits());
+        f.bot.setTraits(java.util.Set.of("aircrit", "flee"));
+        f.tick(1);
+        assertEquals(java.util.Set.of("aircrit", "flee"), f.driver.pvpGlue().process().traits());
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+    }
+
+    /**
+     * Ostinato (combat theory G3, A8): with no heal left, running away at low health buys nothing a chasing foe does not
+     * take back (natural regeneration without saturation is 1 health in 80 ticks). Academy A/B: the side that kept
+     * fighting won the axe mirror 184 of 300 and 235 of 400 (headless-bot-logs/pvp/combat-theory/ab). It keeps
+     * swinging at a foe in reach.
+     */
+    @Test
+    public void aBotWithNoHealLeftKeepsFightingAtLowHealth() {
+        Fight f = new Fight(2.2);
+        f.me.setHealth(5f);
+        f.pvp("Foe");
+        f.tick(80);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        int attacks = 0;
+        for (Packet<?> p : f.transport.sent) if (p instanceof ServerboundAttackPacket) attacks++;
+        assertTrue("it swung at the foe in reach, status " + f.driver.pvpGlue().status(), attacks >= 1);
+    }
+
+    /**
+     * Ostinato (combat theory N2, G8): with no Strength on, the bot throws it with the foe at 2.6 (A/B: 93 of 140, then 85
+     * of 142); the academy trait "boostfar" keeps the old 5.5.
+     */
+    @Test
+    public void strengthIsThrownWithTheFoeAt2Point6() {
+        assertTrue("the default fight", strengthThrows(java.util.Set.of()) >= 1);
+        assertEquals("boostfar: the old distance", 0, strengthThrows(java.util.Set.of("boostfar")));
+    }
+
+    private static int strengthThrows(java.util.Set<String> traits) {
+        Fight f = new Fight(3.1);
+        f.bot.setTraits(traits);
+        net.minecraft.world.item.ItemStack pot = new ItemStack(Items.SPLASH_POTION);
+        pot.set(net.minecraft.core.component.DataComponents.POTION_CONTENTS,
+                new net.minecraft.world.item.alchemy.PotionContents(net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH));
+        f.me.getInventory().setItem(1, pot);
+        f.pvp("Foe");
+        f.tick(40);
+        assertNull(f.driver.pvpError(), f.driver.pvpError());
+        int uses = 0;
+        for (Packet<?> p : f.transport.sent) if (p instanceof net.minecraft.network.protocol.game.ServerboundUseItemPacket) uses++;
+        return uses;
+    }
+
     private static List<String> fightPackets(Object model) {
         Fight f = new Fight(2.2);
         if (model != null) f.bot.setCombatModel(model);

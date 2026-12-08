@@ -306,6 +306,7 @@ public final class CenterShell {
         }
         if (academyStart != null) academy.setOnStart(academyStart);
         if (academyStop != null) academy.setOnStop(academyStop);
+        if (benchmarkStart != null) academy.setBenchmarkHandlers(benchmarkStart, benchmarkStop);
         palette = new CommandPalette(style, commands, this::activeSelection, () -> {
             if (paletteToggle != null) paletteToggle.setSelected(false);
             root.revalidate();
@@ -584,6 +585,8 @@ public final class CenterShell {
 
     private java.util.function.Consumer<String> academyStart;
     private java.util.function.Consumer<Boolean> academyStop;
+    private java.util.function.Consumer<String> benchmarkStart;
+    private Runnable benchmarkStop;
 
     public AcademyView academyView() {
         return academy;
@@ -597,6 +600,17 @@ public final class CenterShell {
             academy.setOnStart(start);
             academy.setOnStop(stop);
         }
+    }
+
+    /** Ostinato: where the academy view's Benchmark and its Stop go (the live headless source's /benchmark endpoints). */
+    public void setBenchmarkHandlers(java.util.function.Consumer<String> start, Runnable stop) {
+        this.benchmarkStart = start;
+        this.benchmarkStop = stop;
+        if (academy != null) academy.setBenchmarkHandlers(start, stop);
+    }
+
+    public void updateBenchmark(baritone.swarm.center.feed.BenchmarkFeed feed) {
+        if (academy != null) academy.updateBenchmark(feed);
     }
 
     public void updateAcademy(baritone.swarm.center.feed.AcademyTelemetryFeed telemetry, SwarmView view) {

@@ -1,0 +1,6 @@
+{"match":2,"format":"1v1","pad":1,"sides":[["G17"],["G20"]],"result":"decided","winner":0,"eliminated":["G20"],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":231252,"endMs":1796607257167}
+{"match":1,"format":"1v1","pad":0,"sides":[["G12"],["G14"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"modelSide":0,"fightMs":240001,"endMs":1796607265916}
+{"match":3,"format":"1v1","pad":1,"sides":[["G17"],["G20"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":240001,"endMs":1796607500166}
+{"match":4,"format":"1v1","pad":0,"sides":[["G12"],["G14"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"modelSide":0,"fightMs":240000,"endMs":1796607507665}
+{"match":5,"format":"1v1","pad":1,"sides":[["G17"],["G20"]],"result":"decided","winner":0,"eliminated":["G20"],"kits":["ranked:mace","ranked:mace"],"modelSide":0,"fightMs":124501,"endMs":1796607626416}
+{"match":6,"format":"1v1","pad":0,"sides":[["G12"],["G14"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"modelSide":1,"fightMs":240249,"endMs":1796607749416}

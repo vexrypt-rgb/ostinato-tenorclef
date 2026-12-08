@@ -158,9 +158,17 @@ public final class HeadlessFleetController {
             EventLoopGroupHolder eventLoop) {
         Objects.requireNonNull(registries, "registries");
         Objects.requireNonNull(eventLoop, "eventLoop");
+        String pingSpec = System.getProperty(HeadlessLatency.PROPERTY, "");
         return (account, context, host, port) -> {
             Connection connection = new Connection(PacketFlow.CLIENTBOUND);
-            Connection.connect(new InetSocketAddress(host, port), eventLoop, connection);
+            io.netty.channel.ChannelFuture connected = Connection.connect(new InetSocketAddress(host, port), eventLoop, connection);
+            // Ostinato: artificial ping (-Dostinato.headless.pingMs), the bot's own handler at the socket end of its pipeline
+            int ping = HeadlessLatency.pingFor(pingSpec, account.username());
+            if (ping > 0) {
+                connected.addListener((io.netty.channel.ChannelFutureListener) f -> {
+                    if (f.isSuccess()) f.channel().pipeline().addFirst(HeadlessLatency.NAME, new HeadlessLatency(ping));
+                });
+            }
             HeadlessTransport.ConnectionTransport transport = new HeadlessTransport.ConnectionTransport(connection);
             HeadlessBot bot = new HeadlessBot(
                     transport, host, port,
@@ -642,6 +650,8 @@ public final class HeadlessFleetController {
         sched.addProperty("lastTickWorkMs", scheduler.lastTickDurationNanos() / 1_000_000.0);
         sched.addProperty("maxDriftMs", scheduler.maxDriftNanos() / 1_000_000.0);
         sched.addProperty("errors", scheduler.errorCount());
+        sched.addProperty("tickThreads", scheduler.workerThreads());
+        sched.addProperty("tickWorkTotalMs", scheduler.totalTickDurationNanos() / 1_000_000.0);
         return sched;
     }
 

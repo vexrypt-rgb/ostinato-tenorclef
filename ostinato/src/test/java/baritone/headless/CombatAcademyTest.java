@@ -260,10 +260,11 @@ public class CombatAcademyTest {
         };
         Object model = new Object();
         List<Path> loaded = new ArrayList<>();
+        // the trainer runs inside the step that starts the train cell: the fake clock below never waits for a thread
         CombatAcademy a = new CombatAcademy(settings(dir, false), cells, server, fleet, trainer, p -> {
             loaded.add(p);
             return model;
-        }, 0);
+        }, 0, Runnable::run);
         // during the dataset cell every bot records under run1/<cell>
         long now = 0;
         while (a.statusJson().get("cellIndex").getAsInt() == 0) {
@@ -555,13 +556,14 @@ public class CombatAcademyTest {
                            {"mode":"train"},
                            {"mode":"eval","format":"1v1","kits":"sword","matches":2,"model":"@trained"},
                            {"mode":"fight","format":"1v1","kits":"axe","matches":2}]}""").getAsJsonObject());
-        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         CombatAcademy.Trainer trainer = (tag, out, args, log) -> {
-            release.await(10, java.util.concurrent.TimeUnit.SECONDS);
             Files.writeString(out, "model");
             return out;
         };
-        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, trainer, p -> new Object(), 0);
+        // training is held in this queue until the test has seen the cell training, then run on the test's thread:
+        // no real thread to wait for while the fake clock runs
+        List<Runnable> heldTraining = new ArrayList<>();
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, trainer, p -> new Object(), 0, heldTraining::add);
         a.step(0);
         JsonArray cs = a.statusJson().getAsJsonArray("cells");
         assertEquals("running", cs.get(0).getAsJsonObject().get("state").getAsString());
@@ -582,7 +584,10 @@ public class CombatAcademyTest {
                 assertEquals("done", c.get(0).getAsJsonObject().get("state").getAsString());
                 assertEquals("done", c.get(1).getAsJsonObject().get("state").getAsString());
                 assertEquals("pending", c.get(3).getAsJsonObject().get("state").getAsString());
-                release.countDown();
+                List<Runnable> release = new ArrayList<>(heldTraining);
+                heldTraining.clear();
+                assertEquals("the train cell handed its trainer over once", 1, release.size());
+                release.forEach(Runnable::run);
             }
         }
         assertTrue(sawTraining);
@@ -590,5 +595,123 @@ public class CombatAcademyTest {
         JsonObject eval = a.statusJson().getAsJsonArray("cells").get(3).getAsJsonObject();
         assertEquals("done", eval.get("state").getAsString());
         assertEquals(2, eval.getAsJsonObject("modelEval").get("modelWins").getAsInt() + eval.getAsJsonObject("modelEval").get("modelLosses").getAsInt());
+    }
+
+    private static JsonObject cell(CombatAcademy a, String idPrefix) {
+        for (JsonElement e : a.statusJson().getAsJsonArray("cells")) {
+            if (e.getAsJsonObject().get("cell").getAsString().startsWith(idPrefix)) return e.getAsJsonObject();
+        }
+        return null;
+    }
+
+    /**
+     * A cell seated beside others keeps few pads; when bots come free it takes more for the matches it has left (live,
+     * train-1v1-7: a ranked mace cell played its last 10-minute fights two at a time while 60 bots stood idle), and once
+     * it has started its last match it hands back the bots that are not fighting.
+     */
+    @Test
+    public void aRunningCellGrowsOntoFreeBotsAndHandsThemBackWhenItHasStartedItsLast() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 4);
+        Path dir = tmp.getRoot().toPath();
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString("""
+                {"stages":[{"mode":"fight","format":"1v1","kits":"sword","matches":6,"timeoutMs":400000},
+                           {"mode":"fight","format":"1v1","kits":"axe","matches":1}]}""").getAsJsonObject());
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, null, p -> null, 0);
+        a.step(0);
+        JsonObject sword = a.statusJson().getAsJsonArray("active").get(0).getAsJsonObject();
+        assertEquals("seated beside the axe cell: one pad", 1, sword.get("pads").getAsInt());
+        fleet.grow(12);
+        long now = 250;
+        for (; now < 10_000; now += 250) {
+            a.step(now);
+            assertNoSeatTwice(a);
+        }
+        sword = a.statusJson().getAsJsonArray("active").get(0).getAsJsonObject();
+        assertEquals("up to maxPads (4) for the 5 matches it had left", 4, sword.get("pads").getAsInt());
+        assertEquals(8, sword.get("bots").getAsInt());
+        assertEquals("a match on every pad", 4, sword.get("active").getAsInt());
+        int fewest = 8;
+        while (!a.done() && now < 3_000_000) {
+            a.step(now);
+            now += 250;
+            assertNoSeatTwice(a);
+            referee(a, fleet, m -> 0);
+            JsonObject c = cell(a, "c000");
+            if ("running".equals(c.get("state").getAsString()) && c.has("bots")) fewest = Math.min(fewest, c.get("bots").getAsInt());
+        }
+        assertTrue(a.done());
+        assertTrue("its last matches running, the idle bots went back: " + fewest, fewest < 8);
+        assertEquals(6, cell(a, "c000").get("decided").getAsInt());
+        assertEquals("done", cell(a, "c001").get("state").getAsString());
+    }
+
+    /**
+     * Fill: idle bots fight short recorded batches outside the plan. They do not count as plan cells, no train waits for
+     * them, they give way at once when a plan cell is waiting for bots, and they end with the plan.
+     */
+    @Test
+    public void idleBotsFightFillBatchesThatNeverHoldThePlanUp() throws Exception {
+        Server server = new Server();
+        Fleet fleet = new Fleet(server, 10);
+        Path dir = tmp.getRoot().toPath();
+        List<CombatAcademy.Cell> cells = CombatAcademy.plan(JsonParser.parseString("""
+                {"stages":[{"mode":"dataset","format":"1v1","kits":"sword","matches":2},
+                           {"mode":"train"},
+                           {"mode":"eval","format":"1v1","kits":"sword","matches":8,"model":"@trained"}]}""").getAsJsonObject());
+        CombatAcademy.Trainer trainer = (tag, out, args, log) -> {
+            Files.writeString(out, "model");
+            return out;
+        };
+        List<Runnable> heldTraining = new ArrayList<>();
+        CombatAcademy a = new CombatAcademy(concurrent(dir, 8), cells, server, fleet, trainer, p -> new Object(), 0, heldTraining::add);
+        a.setFill(CombatAcademy.fill(JsonParser.parseString("{\"kits\":\"axe,mace\",\"matchesPerPad\":2}").getAsJsonObject()));
+        a.step(0);
+        a.step(250);
+        JsonObject f0 = cell(a, "f000");
+        assertNotNull("the six bots the dataset cell does not use fill", f0);
+        assertTrue(f0.get("filler").getAsBoolean());
+        assertEquals("dataset", f0.get("mode").getAsString());
+        assertTrue(f0.get("kit").getAsString(), f0.get("kit").getAsString().startsWith("axe"));
+        assertEquals("plan cells only", 3, a.statusJson().get("cellsTotal").getAsInt());
+        assertTrue("fill fights are training data under the run's tag",
+                fleet.seats.stream().anyMatch(s -> s.tags.stream().anyMatch(t -> t.startsWith("run1/f000-dataset-1v1-axe"))));
+        long now = 500;
+        boolean trainedBesideFill = false;
+        while (!a.done() && now < 3_000_000) {
+            a.step(now);
+            now += 250;
+            assertNoSeatTwice(a);
+            referee(a, fleet, m -> 0);
+            JsonObject train = cell(a, "c001"), eval = cell(a, "c002");
+            boolean fillRunning = false;
+            for (JsonElement e : a.statusJson().getAsJsonArray("active")) {
+                if (e.getAsJsonObject().has("filler") && "running".equals(e.getAsJsonObject().get("state").getAsString())) fillRunning = true;
+            }
+            if ("training".equals(train.get("state").getAsString())) {
+                if (fillRunning) trainedBesideFill = true;
+                if (now > 60_000) {
+                    heldTraining.forEach(Runnable::run);
+                    heldTraining.clear();
+                }
+            }
+            if ("waiting".equals(eval.get("state").getAsString())) {
+                assertFalse("a waiting plan cell stops the fill", fillRunning);
+            }
+        }
+        assertTrue(a.done());
+        assertTrue("fill fights ran while the model trained", trainedBesideFill);
+        JsonObject st = a.statusJson();
+        assertEquals(3, st.get("cellsDone").getAsInt());
+        assertEquals(0, st.get("cellsFailed").getAsInt());
+        assertTrue(st.get("fillCells").getAsInt() >= 2);
+        assertTrue(st.get("fillMatches").getAsInt() > 0);
+        assertEquals(8, cell(a, "c002").get("matches").getAsInt());
+        for (JsonElement e : st.getAsJsonArray("cells")) {
+            String state = e.getAsJsonObject().get("state").getAsString();
+            assertTrue(e.toString(), state.equals("done") || state.equals("skipped"));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> CombatAcademy.fill(JsonParser.parseString("{\"mode\":\"tune\"}").getAsJsonObject()));
     }
 }

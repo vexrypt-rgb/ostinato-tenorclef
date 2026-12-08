@@ -1,0 +1,16 @@
+{"match":5,"format":"1v1","pad":4,"sides":[["G57"],["G58"]],"result":"decided","winner":1,"eliminated":["G57"],"kits":["ranked:mace","ranked:mace"],"fightMs":96591,"endMs":1796634590931}
+{"match":8,"format":"1v1","pad":7,"sides":[["G62"],["G63"]],"result":"decided","winner":1,"eliminated":["G62"],"kits":["ranked:mace","ranked:mace"],"fightMs":99341,"endMs":1796634593681}
+{"match":4,"format":"1v1","pad":3,"sides":[["G55"],["G56"]],"result":"decided","winner":0,"eliminated":["G56"],"kits":["ranked:mace","ranked:mace"],"fightMs":118093,"endMs":1796634612433}
+{"match":9,"format":"1v1","pad":4,"sides":[["G58"],["G57"]],"result":"decided","winner":0,"eliminated":["G57"],"kits":["ranked:mace","ranked:mace"],"fightMs":25001,"endMs":1796634618682}
+{"match":2,"format":"1v1","pad":1,"sides":[["G51"],["G52"]],"result":"decided","winner":1,"eliminated":["G51"],"kits":["ranked:mace","ranked:mace"],"fightMs":220595,"endMs":1796634714935}
+{"match":1,"format":"1v1","pad":0,"sides":[["G5"],["G50"]],"result":"decided","winner":1,"eliminated":["G5"],"kits":["ranked:mace","ranked:mace"],"fightMs":228591,"endMs":1796634722931}
+{"match":6,"format":"1v1","pad":5,"sides":[["G59"],["G6"]],"result":"decided","winner":1,"eliminated":["G59"],"kits":["ranked:mace","ranked:mace"],"fightMs":286853,"endMs":1796634781193}
+{"match":11,"format":"1v1","pad":3,"sides":[["G55"],["G56"]],"result":"decided","winner":0,"eliminated":["G56"],"kits":["ranked:mace","ranked:mace"],"fightMs":175001,"endMs":1796634790682}
+{"match":7,"format":"1v1","pad":6,"sides":[["G60"],["G61"]],"result":"decided","winner":1,"eliminated":["G60"],"kits":["ranked:mace","ranked:mace"],"fightMs":308091,"endMs":1796634802431}
+{"match":15,"format":"1v1","pad":5,"sides":[["G6"],["G59"]],"result":"decided","winner":0,"eliminated":["G59"],"kits":["ranked:mace","ranked:mace"],"kitMissing":{"G59":["netherite_chestplate","netherite_leggings","potion","shield","netherite_helmet","netherite_boots"]},"fightMs":33003,"endMs":1796634817931}
+{"match":13,"format":"1v1","pad":1,"sides":[["G52"],["G51"]],"result":"decided","winner":1,"eliminated":["G52"],"kits":["ranked:mace","ranked:mace"],"fightMs":153750,"endMs":1796634871681}
+{"match":14,"format":"1v1","pad":0,"sides":[["G50"],["G5"]],"result":"decided","winner":1,"eliminated":["G50"],"kits":["ranked:mace","ranked:mace"],"fightMs":146750,"endMs":1796634872431}
+{"match":10,"format":"1v1","pad":7,"sides":[["G63"],["G62"]],"result":"decided","winner":0,"eliminated":["G62"],"kits":["ranked:mace","ranked:mace"],"fightMs":307255,"endMs":1796634903688}
+{"match":12,"format":"1v1","pad":4,"sides":[["G58"],["G57"]],"result":"decided","winner":1,"eliminated":["G58"],"kits":["ranked:mace","ranked:mace"],"fightMs":366750,"endMs":1796634988181}
+{"match":3,"format":"1v1","pad":2,"sides":[["G53"],["G54"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:mace","ranked:mace"],"fightMs":600099,"endMs":1796635094439}
+{"match":16,"format":"1v1","pad":3,"sides":[["G55"],["G56"]],"result":"decided","winner":1,"eliminated":["G55"],"kits":["ranked:mace","ranked:mace"],"fightMs":384749,"endMs":1796635178431}

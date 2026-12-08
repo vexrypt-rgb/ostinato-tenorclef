@@ -1,0 +1,6 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G8"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:pot","ranked:pot"],"modelSide":1,"fightMs":240249,"endMs":1796607226165}
+{"match":2,"format":"1v1","pad":0,"sides":[["G8"],["G9"]],"result":"decided","winner":1,"eliminated":["G8"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":191756,"endMs":1796607419422}
+{"match":3,"format":"1v1","pad":0,"sides":[["G9"],["G8"]],"result":"decided","winner":1,"eliminated":["G9"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":154500,"endMs":1796607576416}
+{"match":4,"format":"1v1","pad":0,"sides":[["G8"],["G9"]],"result":"decided","winner":1,"eliminated":["G8"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":133001,"endMs":1796607712166}
+{"match":5,"format":"1v1","pad":0,"sides":[["G9"],["G8"]],"result":"decided","winner":0,"eliminated":["G8"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":154499,"endMs":1796607869665}
+{"match":6,"format":"1v1","pad":0,"sides":[["G9"],["G8"]],"result":"decided","winner":0,"eliminated":["G8"],"kits":["ranked:pot","ranked:pot"],"modelSide":1,"fightMs":143250,"endMs":1796608015665}

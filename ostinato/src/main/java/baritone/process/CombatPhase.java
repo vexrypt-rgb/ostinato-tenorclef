@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 final class CombatPhase {
     // mace smash: phase 0 idle, then the charge, throw, hop and drop steps
     int macePhase, maceTicks, maceCool;
-    int windCool, feetCool, feetTicks, hopThrown;
+    int windCool, feetCool, feetTicks, hopThrown, hopReady;
     int flickLeft, flickAge;
     boolean diveBlock;
     // pearl strike and pearl lift: stage 0 idle

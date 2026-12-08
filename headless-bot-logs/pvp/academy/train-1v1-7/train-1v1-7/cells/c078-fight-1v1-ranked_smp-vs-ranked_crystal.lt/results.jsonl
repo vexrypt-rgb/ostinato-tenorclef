@@ -1,0 +1,4 @@
+{"match":2,"format":"1v1","pad":1,"sides":[["G14"],["G16"]],"result":"decided","winner":1,"eliminated":["G14"],"kits":["ranked:smp","ranked:crystal.lt"],"fightMs":43750,"endMs":1796630498861}
+{"match":1,"format":"1v1","pad":0,"sides":[["G1"],["G11"]],"result":"decided","winner":0,"eliminated":["G11"],"kits":["ranked:crystal.lt","ranked:smp"],"fightMs":69250,"endMs":1796630524361}
+{"match":3,"format":"1v1","pad":1,"sides":[["G16"],["G14"]],"result":"decided","winner":0,"eliminated":["G14"],"kits":["ranked:crystal.lt","ranked:smp"],"fightMs":46000,"endMs":1796630547611}
+{"match":4,"format":"1v1","pad":0,"sides":[["G1"],["G11"]],"result":"decided","winner":1,"eliminated":["G1"],"kits":["ranked:smp","ranked:crystal.lt"],"fightMs":26000,"endMs":1796630553111}

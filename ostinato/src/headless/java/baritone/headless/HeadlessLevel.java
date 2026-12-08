@@ -455,9 +455,21 @@ public final class HeadlessLevel extends Level {
         return FeatureFlags.VANILLA_SET;
     }
 
+    /**
+     * Ostinato: the dimension's constant attributes, as vanilla's own levels start from (addDimensionLayer). The entity
+     * tick reads one in lava (FAST_LAVA, Entity.updateFluidInteraction); null threw there and cancelled the fight. Built on
+     * first use: the dimension type is set by the constructor, after Level's.
+     */
+    private EnvironmentAttributeSystem environment;
+
     @Override
     public EnvironmentAttributeSystem environmentAttributes() {
-        return null;
+        EnvironmentAttributeSystem e = environment;
+        if (e == null) {
+            e = EnvironmentAttributeSystem.builder().addConstantLayer(dimensionType().attributes()).build();
+            environment = e;
+        }
+        return e;
     }
 
     // ------------------------------------------------------------------ level data / services

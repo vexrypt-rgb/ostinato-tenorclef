@@ -226,4 +226,60 @@ public class FleetSpsaTest {
         assertTrue(g.report().isEmpty());
         assertArrayEquals(new int[]{f.trusted(CTX, 0)}, new int[]{g.trusted(CTX, 0)});
     }
+
+    // ------------------------------------------------------------------ kit contexts (academy "kitContexts")
+
+    @Test
+    public void aKitLabelIsLeftOutOfTheWeapons() {
+        assertEquals("sword/player@2", FleetSpsa.weapons("sword#ranked_pot/player@2"));
+        assertEquals("sword+axe+shield/player", FleetSpsa.weapons("sword+axe+shield#ranked_smp/player"));
+        assertEquals("sword/player", FleetSpsa.weapons("sword/player"));
+    }
+
+    /** The smp kit's shield numbers are tuned under its labelled context, as they are under its weapons' context. */
+    @Test
+    public void aLabelledContextTunesTheNumbersItsWeaponsUse() {
+        List<CombatPolicy.Tuned> k = FleetSpsa.knobsOf(new CombatPolicy());
+        int shield = -1;
+        for (int i = 0; i < k.size(); i++) if (k.get(i).name.equals("shield.raiseCharge")) shield = i;
+        FleetSpsa f = fleet(null, 8);
+        boolean moved = false;
+        for (int i = 0; i < 20 && !moved; i++) {
+            f.pairUp("A", "B");
+            FleetSpsa.Ticket a = f.lease("A", "sword+axe+shield#ranked_smp/player"), b = f.lease("B", "sword+axe+shield#ranked_smp/player");
+            moved = a.values[shield] != b.values[shield];
+            f.report(a, 1, "apple", false);
+            f.report(b, 0, "apple", false);
+        }
+        assertTrue("the shield's number is perturbed in the smp kit's own context", moved);
+    }
+
+    /** A kit's first learner starts from what its weapons' learner had learned (an earlier run's file), not from the baselines. */
+    @Test
+    public void aLabelledContextStartsFromItsWeaponsLearner() {
+        List<CombatPolicy.Tuned> k = FleetSpsa.knobsOf(new CombatPolicy());
+        int duel = -1;
+        for (int i = 0; i < k.size(); i++) if (k.get(i).name.equals("melee.duelCharge")) duel = i;
+        FleetSpsa earlier = fleet(null, 8);
+        earlier.release(earlier.lease(null, "sword/player"));
+        List<String> lines = new ArrayList<>();
+        for (String line : earlier.lines()) lines.add(line.replace("sk=melee.duelCharge:90:90:", "sk=melee.duelCharge:90:100:"));
+        FleetSpsa f = fleet(null, 8);
+        assertEquals(1, f.load(lines));
+        assertEquals(100, f.trusted("sword/player", duel));
+        f.release(f.lease("A", "sword#ranked_pot/player"));
+        assertEquals("seeded from the weapons' learner", 100, f.trusted("sword#ranked_pot/player", duel));
+        f.release(f.lease("A", "axe#axe.diamond_iron/player"));
+        assertEquals("no weapons' learner: the baseline", k.get(duel).base, f.trusted("axe#axe.diamond_iron/player", duel));
+    }
+
+    /** A kit's name goes into a context without the characters a context reads: '@' (lag band) and '/' (foe kind). */
+    @Test
+    public void aKitNameIsMadeSafeForAContext() {
+        assertEquals("sword.diamond_iron", PvpProcess.kitLabel("sword.diamond@iron"));
+        assertEquals("ranked_pot", PvpProcess.kitLabel("ranked:pot"));
+        String ctx = CombatOutcome.context("sword#" + PvpProcess.kitLabel("sword.diamond@iron"), true, 2);
+        assertEquals("sword#sword.diamond_iron/player@2", ctx);
+        assertEquals("sword#sword.diamond_iron/player", CombatOutcome.plain(ctx));
+    }
 }

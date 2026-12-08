@@ -1,0 +1,1 @@
+The game is running normallyTarget tick rate: 20.0 per second. Average time per tick: 20.0ms (Target: 50.0ms)Percentiles: P50: 19.3ms P95: 26.2ms P99: 37.7ms. Sample: 100 

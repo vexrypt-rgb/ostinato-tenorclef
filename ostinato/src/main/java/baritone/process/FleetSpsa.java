@@ -151,7 +151,7 @@ public final class FleetSpsa {
 
         Learner(String name) {
             this.name = name;
-            String plain = CombatOutcome.plain(name);
+            String plain = weapons(CombatOutcome.plain(name));
             int slash = plain.lastIndexOf('/');
             List<String> kit = new ArrayList<>(Arrays.asList((slash < 0 ? plain : plain.substring(0, slash)).split("\\+")));
             if (slash >= 0) kit.add(plain.substring(slash));
@@ -245,13 +245,47 @@ public final class FleetSpsa {
         }
     }
 
+    // ------------------------------------------------------------------ kit contexts
+
+    /**
+     * A context's name without its kit label: {@code sword#ranked_pot/player@2} is {@code sword/player@2}. A fleet bot
+     * whose arena names its kit tunes under the labelled context (PvpProcess.kit), so that kits that carry the same
+     * weapons (a sword kit, the pot kit and the nethpot kit) do not share one learner. A client has no label.
+     */
+    static String weapons(String context) {
+        int hash = context.indexOf('#');
+        if (hash < 0) return context;
+        int slash = context.indexOf('/', hash);
+        return context.substring(0, hash) + (slash < 0 ? "" : context.substring(slash));
+    }
+
+    /** A new labelled learner starts where its kit's weapons' learner is (loaded from an earlier run): its trusted values, point and step count. */
+    private void seed(Learner l) {
+        String from = weapons(l.name);
+        if (from.equals(l.name)) return;
+        Learner w = learners.get(from);
+        if (w == null) return;
+        synchronized (w) {
+            System.arraycopy(w.trusted, 0, l.trusted, 0, l.trusted.length);
+            System.arraycopy(w.phi, 0, l.phi, 0, l.phi.length);
+            l.k = w.k;
+        }
+        for (int i = 0; i < knobs.size(); i++) if (!l.use[i]) l.trusted[i] = knobs.get(i).base;
+        l.last = "seeded from " + from;
+    }
+
     // ------------------------------------------------------------------ leasing
 
     /** The values for this bot's next fight under {@code context}. */
     public Ticket lease(String bot, String context) {
         Learner l;
         synchronized (this) {
-            l = learners.computeIfAbsent(context, Learner::new);
+            l = learners.get(context);
+            if (l == null) {
+                l = new Learner(context);
+                seed(l);
+                learners.put(context, l);
+            }
             Partner me = bot == null ? null : partners.get(bot);
             if (me != null) {
                 partners.remove(bot);

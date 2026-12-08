@@ -1,0 +1,10 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G10"],["G17"]],"result":"decided","winner":0,"eliminated":["G17"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":159500,"endMs":1796624681220}
+{"match":2,"format":"1v1","pad":1,"sides":[["G18"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796624761720}
+{"match":3,"format":"1v1","pad":0,"sides":[["G10"],["G17"]],"result":"decided","winner":1,"eliminated":["G10"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":203000,"endMs":1796624886970}
+{"match":4,"format":"1v1","pad":1,"sides":[["G18"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796625003220}
+{"match":5,"format":"1v1","pad":0,"sides":[["G17"],["G10"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796625129720}
+{"match":6,"format":"1v1","pad":1,"sides":[["G18"],["G9"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240001,"endMs":1796625244721}
+{"match":7,"format":"1v1","pad":0,"sides":[["G17"],["G10"]],"result":"decided","winner":1,"eliminated":["G17"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":184999,"endMs":1796625316220}
+{"match":8,"format":"1v1","pad":1,"sides":[["G18"],["G9"]],"result":"decided","winner":1,"eliminated":["G18"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":180250,"endMs":1796625426720}
+{"match":9,"format":"1v1","pad":0,"sides":[["G10"],["G17"]],"result":"decided","winner":1,"eliminated":["G10"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":176497,"endMs":1796625495470}
+{"match":10,"format":"1v1","pad":1,"sides":[["G9"],["G18"]],"result":"decided","winner":1,"eliminated":["G9"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":207000,"endMs":1796625636470}

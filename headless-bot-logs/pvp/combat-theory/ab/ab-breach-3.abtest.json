@@ -1,0 +1,40 @@
+{
+ "c000-fight-1v1-ranked_mace": {
+  "- vs breachfollow": {
+   "wins": 57,
+   "decided": 121,
+   "timeouts": 39
+  },
+  "logs -": {
+   "logs": 160,
+   "ticks": 525117,
+   "swings": 5004,
+   "crits": 1818,
+   "landed": 4339,
+   "apples": 3357,
+   "strength_ticks": 498450,
+   "dealt": 17708.769999999993,
+   "eat_ticks": 56937,
+   "eff_ticks": 525117
+  },
+  "logs breachfollow": {
+   "logs": 160,
+   "ticks": 525125,
+   "swings": 5110,
+   "crits": 1858,
+   "landed": 4213,
+   "apples": 3372,
+   "strength_ticks": 494627,
+   "dealt": 18088.779999999995,
+   "eat_ticks": 56605,
+   "eff_ticks": 524830
+  }
+ },
+ "ALL": {
+  "- vs breachfollow": {
+   "wins": 57,
+   "decided": 121,
+   "timeouts": 39
+  }
+ }
+}

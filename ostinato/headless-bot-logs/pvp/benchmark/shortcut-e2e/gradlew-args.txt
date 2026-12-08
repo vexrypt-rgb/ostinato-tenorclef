@@ -1,0 +1,10 @@
+--no-daemon
+runHeadlessMulti
+-PmultiXmx=5g
+-PmultiArgs=--bots 20 --prefix Trainee --host 127.0.0.1 --port 25566 --control-port 18099 --tick-threads 3 --stagger-ms 200 --seconds 0 --no-stdin
+-Dostinato.runMode=headless
+-Dostinato.headless.chunkRadius=6
+-Dostinato.rcon.host=127.0.0.1
+-Dostinato.rcon.port=25576
+-Dostinato.pvp.logdir=headless-bot-logs/pvp/fights
+-Dostinato.academy.concurrent=10

@@ -58,8 +58,12 @@ final class CombatGeometry {
     }
 
     static Vec3 aimPoint(Player me, LivingEntity t) {
-        Vec3 eye = me.getEyePosition();
-        AABB b = t.getBoundingBox().deflate(0.05);
+        return aimPoint(me.getEyePosition(), t.getBoundingBox());
+    }
+
+    /** The point of a hitbox nearest the eye, a little inside it. */
+    static Vec3 aimPoint(Vec3 eye, AABB box) {
+        AABB b = box.deflate(0.05);
         return new Vec3(Mth.clamp(eye.x, b.minX, b.maxX), Mth.clamp(eye.y, b.minY + 0.2, b.maxY - 0.1), Mth.clamp(eye.z, b.minZ, b.maxZ));
     }
 

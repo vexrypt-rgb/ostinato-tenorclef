@@ -67,13 +67,23 @@ final class AcademyRunner {
      * "maxPads": 16, "concurrent": 8 (cells at once, each on its own row of pads; 1: one at a time),
      * "bots": 0, "scale": true, "scalePrefix": "Academy", "padReset": "grass_block" (null: none),
      * "datasetRoot": "...", "python": "python3", "trainScript": "tools/train/train_gate.py",
-     * "rcon": {"host","port","password"} (default: -Dostinato.rcon.host, .port, .password), "worldRules": [...]}.
+     * "rcon": {"host","port","password"} (default: -Dostinato.rcon.host, .port, .password), "worldRules": [...],
+     * "fill": {"mode": "dataset", "kits": "sword,axe", "timeoutMs": 120000, "matchesPerPad": 2} (see CombatAcademy.Fill)}.
      */
-    /** Cells at once when the plan does not say: enough rows of pads that a fleet's bots are rarely idle. */
+    /**
+     * Cells at once when the plan does not say: enough rows of pads that a fleet's bots are rarely idle. A launcher sets
+     * its own with {@code -Dostinato.academy.concurrent} (the training shortcut's "fights at once").
+     */
     static final int DEFAULT_CONCURRENT = 8;
+
+    static int defaultConcurrent() {
+        return Math.max(1, Integer.getInteger("ostinato.academy.concurrent", DEFAULT_CONCURRENT));
+    }
 
     static AcademyRunner start(JsonObject req, HeadlessFleetController fleet) {
         List<CombatAcademy.Cell> cells = CombatAcademy.plan(req);
+        String difficulty = difficulty(req); // a bad difficulty is refused before anything runs
+        if (req.has("fill") && !req.get("fill").isJsonNull()) CombatAcademy.fill(req.getAsJsonObject("fill")); // a bad fill is refused up front
         String runId = CombatAcademy.str(req, "runId", CombatAcademy.newRunId()).replaceAll("[^A-Za-z0-9_.-]", "_");
         Path runDir = Path.of(CombatAcademy.str(req, "dir", "headless-bot-logs/pvp/academy")).resolve(runId);
         int[] origin = {1000, -60, 1000};
@@ -89,18 +99,23 @@ final class AcademyRunner {
                 CombatAcademy.num(req, "maxPads", 16), CombatAcademy.num(req, "bots", 0),
                 !req.has("scale") || req.get("scale").getAsBoolean(),
                 req.has("padReset") && req.get("padReset").isJsonNull() ? null : CombatAcademy.str(req, "padReset", "grass_block"),
-                root == null ? null : Path.of(root), CombatAcademy.num(req, "concurrent", DEFAULT_CONCURRENT));
+                root == null ? null : Path.of(root), CombatAcademy.num(req, "concurrent", defaultConcurrent()));
         JsonObject rcon = req.has("rcon") ? req.getAsJsonObject("rcon") : new JsonObject();
         // the fleet's own RCON defaults (-Dostinato.rcon.host/port/password at launch), so the Command Center's Start needs no secret
-        ArenaAdmin admin = new RconAdmin(CombatAcademy.str(rcon, "host", System.getProperty("ostinato.rcon.host", "127.0.0.1")),
-                CombatAcademy.num(rcon, "port", Integer.getInteger("ostinato.rcon.port", 25575)),
-                CombatAcademy.str(rcon, "password", System.getProperty("ostinato.rcon.password", "")));
+        ArenaAdmin admin = RconAdmin.fromRequest(rcon);
         List<String> rules = new ArrayList<>(List.of("gamerule keep_inventory true", "kill @e[type=item]"));
         if (req.has("worldRules")) {
             rules.clear();
             for (JsonElement e : req.getAsJsonArray("worldRules")) rules.add(e.getAsString());
         }
         if (!rules.isEmpty()) admin.run(rules);
+        if (difficulty != null) {
+            // server-wide: every arena of this run fights on it
+            List<String> reply = admin.run(List.of("difficulty " + difficulty));
+            if (!reply.isEmpty() && HeadlessArena.adminError(reply.get(0))) {
+                throw new IllegalStateException("difficulty " + difficulty + ": " + reply.get(0));
+            }
+        }
         try {
             Files.createDirectories(runDir);
             Files.writeString(runDir.resolve("plan.json"), req.toString() + "\n", StandardCharsets.UTF_8);
@@ -126,6 +141,34 @@ final class AcademyRunner {
                         throw new IllegalArgumentException(e.getMessage());
                     }
                 }, System.currentTimeMillis());
+        academy.setKitContexts(req.has("kitContexts") && req.get("kitContexts").getAsBoolean());
+        if (req.has("difficultyContexts") && req.get("difficultyContexts").getAsBoolean()) academy.setDifficultyTag(difficulty);
+        if (req.has("sideTraits") && req.get("sideTraits").isJsonArray()) {
+            List<java.util.Set<String>> traits = new ArrayList<>();
+            for (var side : req.getAsJsonArray("sideTraits")) {
+                java.util.Set<String> one = new java.util.TreeSet<>();
+                for (var t : side.getAsJsonArray()) one.add(t.getAsString());
+                traits.add(one);
+            }
+            academy.setSideTraits(traits);
+        }
+        if (req.has("fill") && !req.get("fill").isJsonNull()) academy.setFill(CombatAcademy.fill(req.getAsJsonObject("fill")));
         return new AcademyRunner(academy, admin);
+    }
+
+    /**
+     * Ostinato: the plan's {@code "difficulty"} (easy, normal or hard; set on the server when the run starts), or null to
+     * leave the server as it is. Peaceful is refused: players there regenerate without food and the fights would teach
+     * nothing. {@code "difficultyContexts": true} needs one, since it tunes explosive kits under it.
+     */
+    static String difficulty(JsonObject req) {
+        String d = req.has("difficulty") && !req.get("difficulty").isJsonNull() ? req.get("difficulty").getAsString().trim().toLowerCase(java.util.Locale.ROOT) : null;
+        if (d != null && !List.of("easy", "normal", "hard").contains(d)) {
+            throw new IllegalArgumentException("difficulty must be easy, normal or hard, not " + req.get("difficulty"));
+        }
+        if (d == null && req.has("difficultyContexts") && req.get("difficultyContexts").getAsBoolean()) {
+            throw new IllegalArgumentException("difficultyContexts needs a difficulty");
+        }
+        return d;
     }
 }

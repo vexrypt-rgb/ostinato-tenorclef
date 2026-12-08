@@ -1,0 +1,74 @@
+{
+    "phase": "done",
+    "running": false,
+    "bots": 12,
+    "from": 4,
+    "to": 12,
+    "stepBy": 4,
+    "warmupMs": 15000,
+    "sampleMs": 30000,
+    "limits": {
+        "cpu": 0.85,
+        "serverP95Ms": 40.0,
+        "lateTicks": 0.05,
+        "heap": 0.8
+    },
+    "ready": 2,
+    "fighting": 0,
+    "steps": [
+        {
+            "bots": 4,
+            "fights": 2,
+            "fightsSeen": 2.0,
+            "cpu": 0.525,
+            "serverAvgMs": 22.767,
+            "serverP95Ms": 34.6,
+            "lateTicks": 0.0,
+            "tickWorkMs": 4.344,
+            "heap": 0.06,
+            "heapFloorBytes": 128492040,
+            "pass": true,
+            "reasons": []
+        },
+        {
+            "bots": 8,
+            "fights": 4,
+            "fightsSeen": 3.833,
+            "cpu": 0.664,
+            "serverAvgMs": 24.033,
+            "serverP95Ms": 35.2,
+            "lateTicks": 0.0,
+            "tickWorkMs": 4.95,
+            "heap": 0.073,
+            "heapFloorBytes": 157611936,
+            "pass": true,
+            "reasons": []
+        },
+        {
+            "bots": 12,
+            "fights": 6,
+            "fightsSeen": 6.0,
+            "cpu": 0.629,
+            "serverAvgMs": 23.117,
+            "serverP95Ms": 33.367,
+            "lateTicks": 0.0,
+            "tickWorkMs": 5.342,
+            "heap": 0.096,
+            "heapFloorBytes": 205600344,
+            "pass": true,
+            "reasons": []
+        }
+    ],
+    "recommendedBots": 12,
+    "recommendedFights": 6,
+    "suggestedXmxGb": 1,
+    "summary": "recommended: 12 bots, 6 fights at once (the top of the ladder: the machine may take more); fleet heap live set 0.2 GB",
+    "machine": {
+        "cores": 4,
+        "tickThreads": 4,
+        "fleetXmxGb": 2.0,
+        "kits": "ranked:smp,ranked:mace",
+        "runId": "bench-academy-20261207-082321"
+    },
+    "botsBefore": 2
+}

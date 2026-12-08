@@ -1,0 +1,6 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G42"],["G43"]],"result":"decided","winner":1,"eliminated":["G42"],"kits":["ranked:pot","ranked:pot"],"modelSide":1,"fightMs":209384,"endMs":1796633813449}
+{"match":2,"format":"1v1","pad":1,"sides":[["G44"],["G45"]],"result":"decided","winner":0,"eliminated":["G45"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":213634,"endMs":1796633817699}
+{"match":3,"format":"1v1","pad":0,"sides":[["G43"],["G42"]],"result":"decided","winner":0,"eliminated":["G42"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":198250,"endMs":1796634014449}
+{"match":4,"format":"1v1","pad":1,"sides":[["G44"],["G45"]],"result":"decided","winner":1,"eliminated":["G44"],"kits":["ranked:pot","ranked:pot"],"modelSide":0,"fightMs":196750,"endMs":1796634017199}
+{"match":5,"format":"1v1","pad":0,"sides":[["G43"],["G42"]],"result":"decided","winner":1,"eliminated":["G43"],"kits":["ranked:pot","ranked:pot"],"modelSide":1,"fightMs":186500,"endMs":1796634203949}
+{"match":6,"format":"1v1","pad":1,"sides":[["G45"],["G44"]],"result":"decided","winner":0,"eliminated":["G44"],"kits":["ranked:pot","ranked:pot"],"modelSide":1,"fightMs":214000,"endMs":1796634234199}

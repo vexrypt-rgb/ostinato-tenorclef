@@ -43,6 +43,7 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
     private volatile CityTelemetryFeed cityTelemetry = CityTelemetryFeed.EMPTY;
     private volatile CompetitionTelemetryFeed competitionTelemetry = CompetitionTelemetryFeed.EMPTY;
     private volatile AcademyTelemetryFeed academyTelemetry = AcademyTelemetryFeed.EMPTY;
+    private volatile BenchmarkFeed benchmark = BenchmarkFeed.EMPTY;
     private volatile boolean worldInitialized = false;
     private volatile boolean netherInitialized = false;
     private volatile boolean endInitialized = false;
@@ -141,6 +142,21 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
      */
     public void startAcademy(String planJson, java.util.function.Consumer<String> onReply) {
         postAcademy("/academy/start", planJson, onReply);
+    }
+
+    /** Ostinato: the machine benchmark as the last snapshot reported it ({@link BenchmarkFeed#EMPTY}: none has run). */
+    public BenchmarkFeed benchmark() {
+        return benchmark;
+    }
+
+    /** Ostinato: starts the machine benchmark ({@code POST /benchmark/start}) with its settings as JSON. */
+    public void startBenchmark(String settingsJson, java.util.function.Consumer<String> onReply) {
+        postAcademy("/benchmark/start", settingsJson, onReply);
+    }
+
+    /** Ostinato: stops the machine benchmark ({@code POST /benchmark/stop}); the steps measured so far still answer. */
+    public void stopBenchmark(java.util.function.Consumer<String> onReply) {
+        postAcademy("/benchmark/stop", "{}", onReply);
     }
 
     /** Ostinato: stops the academy ({@code POST /academy/stop}); {@code abort} ends the running matches at once. */
@@ -260,6 +276,10 @@ public final class HeadlessControlSource implements SwarmSource, AutoCloseable {
                 Map<String, Object> compMap = Json.obj(root, "competition");
                 if (compMap != null) {
                     competitionTelemetry = CompetitionTelemetryFeed.fromCompetitionObject(compMap);
+                }
+                Map<String, Object> benchMap = Json.obj(root, "benchmark");
+                if (benchMap != null) {
+                    benchmark = BenchmarkFeed.fromObject(benchMap);
                 }
                 Map<String, Object> cityMap = Json.obj(root, "city");
                 if (cityMap != null) {

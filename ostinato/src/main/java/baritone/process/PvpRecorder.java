@@ -37,8 +37,11 @@ public final class PvpRecorder {
     private float dealt, taken, lastTargetHp, lastMyHp;
     private int attacks, lastAttacks, hits, lastTargetHurt, lastOffDmg;
     private net.minecraft.world.item.Item lastOff;
+    /** Ostinato: our own effects as last noted (see {@link #effects}), "" for none. */
+    private String lastEffects = "";
     private String targetName;
     private boolean targetDied;
+    private boolean diedMarked; // Ostinato: see markDeath
     private PvpOpponent opp;
     // Ostinato: spectated fights are written in the same format to their own directory, whatever ostinato.record says
     private final Path dir;
@@ -71,6 +74,14 @@ public final class PvpRecorder {
         targetDied = true;
     }
 
+    /**
+     * Ostinato: the host told us we died (a headless bot keeps its player object across the respawn and may be stopped
+     * before it ticks at 0 health): the fight ends in the death whatever the player reads by then.
+     */
+    public void markDeath() {
+        diedMarked = true;
+    }
+
     public boolean active() {
         return out != null;
     }
@@ -90,6 +101,8 @@ public final class PvpRecorder {
             ticks = attacks = lastAttacks = hits = lastTargetHurt = 0;
             dealt = taken = 0;
             targetDied = false;
+            diedMarked = false;
+            lastEffects = "";
             lastTargetHp = target.getHealth() + target.getAbsorptionAmount();
             lastMyHp = me.getHealth() + me.getAbsorptionAmount();
             opp = new PvpOpponent(this::quiet);
@@ -135,6 +148,11 @@ public final class PvpRecorder {
             lastOff = off.getItem();
             if (off.isDamageableItem() && off.getDamageValue() != lastOffDmg) ev.append("dur").append(off.getMaxDamage() - off.getDamageValue());
             lastOffDmg = off.getDamageValue();
+            String eff = effects(me);
+            if (!eff.equals(lastEffects)) {
+                quiet("@" + ticks + " eff " + (eff.isEmpty() ? "-" : eff)); // Ostinato: Strength, Regeneration... uptime
+                lastEffects = eff;
+            }
             if (opp != null) opp.observe(ticks, me, target, myHp < lastMyHp - 0.01f);
             lastMyHp = myHp;
             lastTargetHp = tHp;
@@ -149,6 +167,20 @@ public final class PvpRecorder {
 
     private String lastResult;
 
+    /**
+     * Ostinato: our active effects as {@code name:amplifier} sorted by name, space-separated ("" for none), e.g.
+     * {@code regeneration:1 strength:1}. Written as an {@code @tick eff ...} note whenever it changes.
+     */
+    static String effects(LivingEntity e) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (net.minecraft.world.effect.MobEffectInstance i : e.getActiveEffects()) {
+            var key = i.getEffect().unwrapKey();
+            out.add((key.isPresent() ? key.get().identifier().getPath() : "?") + ":" + i.getAmplifier());
+        }
+        java.util.Collections.sort(out);
+        return String.join(" ", out);
+    }
+
     /** Ostinato: how the last fight this recorder closed ended ("win", "death", or the stop reason), null before one. */
     public String lastResult() {
         return lastResult;
@@ -158,7 +190,7 @@ public final class PvpRecorder {
         if (out == null) return;
         try {
             // a respawn (health snapping back from near zero) means the fight was lost even if the death screen never ticked
-            boolean died = me.isDeadOrDying() || me.getHealth() <= 0 || lastMyHp < 5 && me.getHealth() + me.getAbsorptionAmount() > lastMyHp + 8;
+            boolean died = diedMarked || me.isDeadOrDying() || me.getHealth() <= 0 || lastMyHp < 5 && me.getHealth() + me.getAbsorptionAmount() > lastMyHp + 8;
             String result = died ? "death" : targetDied ? "win" : reason;
             lastResult = result; // Ostinato: for the dataset (CombatDataset)
             if (opp != null) line(opp.summary());

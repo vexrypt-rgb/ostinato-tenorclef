@@ -4,6 +4,7 @@ import baritone.swarm.center.CenterLayout;
 import baritone.swarm.center.CenterTheme;
 import baritone.swarm.center.app.fake.FakeCommandPort;
 import baritone.swarm.center.feed.AcademyTelemetryFeed;
+import baritone.swarm.center.feed.BenchmarkFeed;
 import baritone.swarm.center.feed.Json;
 import baritone.swarm.center.feed.SwarmView;
 import org.junit.Test;
@@ -171,6 +172,81 @@ public class AcademyViewTest {
         canvas.setSize(400, 200);
         BufferedImage img = new BufferedImage(400, 200, BufferedImage.TYPE_INT_RGB);
         canvas.paint(img.getGraphics());
+    }
+
+    /** GET /benchmark as BenchmarkRunner writes it (the shape of a live run's reply, with a failing step added). */
+    static final String BENCHMARK = """
+            {"phase":"done","running":false,"bots":60,"from":40,"to":100,"stepBy":20,"warmupMs":30000,"sampleMs":60000,
+             "limits":{"cpu":0.85,"serverP95Ms":40.0,"lateTicks":0.05,"heap":0.8},"ready":2,"fighting":0,
+             "steps":[
+              {"bots":40,"fights":20,"fightsSeen":19.8,"cpu":0.61,"serverAvgMs":22.7,"serverP95Ms":34.6,"lateTicks":0.004,
+               "tickWorkMs":14.3,"heap":0.31,"heapFloorBytes":1300000000,"pass":true,"reasons":[]},
+              {"bots":60,"fights":30,"fightsSeen":29.5,"cpu":0.91,"serverAvgMs":31.0,"serverP95Ms":44.2,"lateTicks":0.02,
+               "tickWorkMs":21.0,"heap":0.42,"heapFloorBytes":1800000000,"pass":false,
+               "reasons":["host CPU 91% over 85%","server tick P95 44.2 ms over 40.0 ms"]}],
+             "recommendedBots":40,"recommendedFights":20,"suggestedXmxGb":2,
+             "summary":"recommended: 40 bots, 20 fights at once; 60 bots failed: host CPU 91% over 85%",
+             "machine":{"cores":8,"tickThreads":4,"fleetXmxGb":4.0,"kits":"ranked","runId":"bench-20261207-082321"},"botsBefore":12}""";
+
+    @Test
+    public void theBenchmarkPanelSendsItsSettingsShowsTheStepsAndApplies() {
+        BenchmarkFeed f = BenchmarkFeed.fromObject(Json.object(BENCHMARK));
+        assertTrue(f.present());
+        assertFalse(f.running());
+        assertEquals(2, f.steps().size());
+        assertEquals(40, f.recommendedBots());
+        assertEquals("PASS 40 bots, 20 fights: CPU 61%, server P95 34.6 ms, late ticks 0.4%, heap 31%", f.steps().get(0).line());
+        assertTrue(f.steps().get(1).line(), f.steps().get(1).line().endsWith("(host CPU 91% over 85%; server tick P95 44.2 ms over 40.0 ms)"));
+        assertEquals("Machine: 8 cores; fleet: 4 tick threads, 4.0 GB heap", f.machineLine());
+        assertEquals(BenchmarkFeed.EMPTY, BenchmarkFeed.fromObject(Map.of("running", false)));
+
+        Commands commands = new Commands(new FakeCommandPort("A1"), Runnable::run, Runnable::run, () -> 1000L);
+        CenterShell shell = new CenterShell(new AppStyle(CenterTheme.DEFAULT_DARK), commands, CenterLayout.ACADEMY);
+        AcademyView v = shell.academyView();
+        List<String> started = new ArrayList<>();
+        int[] stops = {0};
+        List<Integer> scaled = new ArrayList<>();
+        shell.setBenchmarkHandlers(started::add, () -> stops[0]++);
+        shell.setOnScaleFleet(scaled::add);
+        List<String> footer = new ArrayList<>();
+        v.setOnFooterStatus(footer::add);
+
+        // the fields go out as the benchmark's settings
+        ((javax.swing.JSpinner) find(v.component(), "academy:bench:from")).setValue(20);
+        ((javax.swing.JSpinner) find(v.component(), "academy:bench:to")).setValue(60);
+        ((javax.swing.JSpinner) find(v.component(), "academy:bench:cpu")).setValue(70);
+        ((AbstractButton) find(v.component(), "academy:bench:start")).doClick();
+        Map<String, Object> sent = Json.object(started.get(0));
+        assertEquals(20, Json.i32(sent, "from", 0));
+        assertEquals(60, Json.i32(sent, "to", 0));
+        assertEquals(10, Json.i32(sent, "stepBy", 0));
+        assertEquals(30_000, Json.num(sent, "warmupMs", 0));
+        assertEquals(0.70, Json.dbl(Json.obj(sent, "limits"), "cpu", 0), 1e-9);
+        assertEquals(40.0, Json.dbl(Json.obj(sent, "limits"), "serverP95Ms", 0), 1e-9);
+        ((AbstractButton) find(v.component(), "academy:bench:stop")).doClick();
+        assertEquals(1, stops[0]);
+
+        // before a result, Apply only says so
+        ((AbstractButton) find(v.component(), "academy:bench:apply")).doClick();
+        assertTrue(scaled.isEmpty());
+        assertEquals("Benchmark: no recommendation yet", footer.get(footer.size() - 1));
+
+        shell.updateBenchmark(f);
+        assertTrue(label(v, "academy:bench:headline"), label(v, "academy:bench:headline").contains("recommended: 40 bots, 20 fights at once"));
+        assertEquals("Use: 40 bots, 20 fights at once, fleet heap 2 GB or more", label(v, "academy:bench:advice"));
+        assertEquals(2, ((Container) find(v.component(), "academy:bench:steps")).getComponentCount());
+
+        // Apply scales the fleet and puts the bots and the cells at once in the plan
+        ((AbstractButton) find(v.component(), "academy:bench:apply")).doClick();
+        assertEquals(List.of(40), scaled);
+        Map<String, Object> plan = Json.object(((JTextArea) find(v.component(), "academy:plan")).getText());
+        assertEquals(40, Json.i32(plan, "bots", 0));
+        assertEquals(20, Json.i32(plan, "concurrent", 0));
+        assertFalse("the plan keeps its stages", Json.objs(plan, "stages").isEmpty());
+
+        // the server's refusals go to the footer
+        v.benchmarkReply("{\"error\":\"an academy is running; stop it first (the benchmark needs the whole fleet)\"}");
+        assertEquals("Benchmark: error: an academy is running; stop it first (the benchmark needs the whole fleet)", footer.get(footer.size() - 1));
     }
 
     static String label(AcademyView v, String name) {

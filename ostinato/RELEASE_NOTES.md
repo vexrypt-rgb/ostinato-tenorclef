@@ -7,11 +7,128 @@ One set of jars per Minecraft version (`ostinato-mc<version>-*`). For a normal i
 `ostinato-mc<version>-unoptimized-fabric-*.jar` with Fabric Loader; `standalone` is obfuscated and
 `api` keeps the public API for other mods.
 
-v1.31.0 is a 26.3 release (Java 25). It adds a Fights tab to the command center, a read-only view of an ongoing
-combat matrix. Everything in "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and the two
-beta sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
-[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.31.0`). The
-older Minecraft lines have no changes since v1.27.0.
+v1.33.0 is a 26.3 release (Java 25). It ships the trained combat model and autotune in the jar, two A/B-tested
+changes to `#pvp`, training on every difficulty and artificial ping for the headless fleet. Everything in "New in
+v1.33.0", "New in v1.32.0", "New in v1.31.0", "New in v1.30.0", "New in v1.29.0" and "New in v1.28.0" (and
+the two beta sections) is 26.3 only. Source and releases for 26.3 live in the monorepo
+[vexrypt-rgb/ostinato-tenorclef](https://github.com/vexrypt-rgb/ostinato-tenorclef) (tag `ostinato-v1.33.0`). The
+older Minecraft lines have no changes since v1.27.0. TenorClef stays at v0.30.0.
+
+## New in v1.33.0
+
+26.3 only.
+
+### Combat model and autotune in the jar
+
+- The jar carries the latest academy model and the fleet's autotune (`baritone/pvp/` in the jar; where each came from
+  is in `bundle.json`). This release's come from academy run 9 (build `4898683`).
+- `pvpModel` on with `pvpModelFile` empty loads the bundled model. A model trained on other features than the build
+  reads is refused, and the build's tests check the bundled one loads.
+- A player with no `baritone/autotune.txt` yet starts from the bundled autotune, in force with `pvpAutotune` on and
+  `pvpAutotuneMode spsa` (the fleet learns in that mode). A player's own file always wins.
+- `pvpModel` and `pvpAutotune` stay off by default.
+
+### PvP bots (shared with client `#pvp`)
+
+- No fleeing at low health when no heal is left: running buys nothing a chasing foe does not take back. Axe mirror,
+  two A/B runs: 184 of 300 and 235 of 400 fights won (each p < 0.001); no difference in the sword mirror.
+- Strength is thrown from 2 blocks once none is on (other boosts still wait for 5.5). Nethpot mirror: 93 of 140 and
+  85 of 142 (p = 0.0001 and 0.023); Strength uptime rose from about 60 to 70% of the fight to 76 to 78%.
+- The fight log notes our own effects when they change (`@tick eff ...`).
+
+### Combat academy
+
+- `"difficulty"` (easy, normal or hard) sets the server over RCON at the start of a run; `"difficultyContexts"`
+  keeps what crystal and anchor kits learn apart per difficulty (26.3 scales explosion damage by difficulty and
+  nothing else between players). keepalive splits a master plan into parts by stage difficulty.
+- `"kitContexts"`: one learner context per kit. `"sideTraits"`: A/B tests of behaviour changes, scored by
+  `tools/academy/abtest.py`.
+- `"python"`: the trainer's interpreter, for example a wrapper that runs it at low CPU priority, so training does
+  not push the server's tick time over budget.
+- Headless fights keep going when a bot touches lava, and fight logs end in a death as a death.
+
+### Headless fleet
+
+- Artificial ping: `-Dostinato.headless.pingMs=80` for every bot, or `0-120` to spread the bots over a range. Each
+  bot's own connection holds its traffic half the round trip each way; the server reads it as the bot's ping.
+
+## New in v1.32.0
+
+26.3 only. Training PvP bots and the combat model with a headless fleet, from the Command Center or a Desktop icon.
+The full guide is `docs/combat-academy.md` ("Training from the Command Center"). The build log, with every phase's
+evidence, is `HEADLESS_PVP_PLAN.md` at the monorepo root.
+
+### Headless PvP fleet
+
+- Headless bots run the same combat code as the client's `#pvp`. They send only what the 26.3 client would send for
+  the same keys and mouse: no silent rotation, no extra reach, and inventory clicks only with a container open.
+- **Arena** (`POST /arena/start` on the fleet's control port): 1v1 to team and free-for-all fights on pads, with the
+  server operated over RCON (kit, heal, teleport, teams). Each match is one JSON line.
+- **Fleet autotune**: every bot shares one learner per kit. Head-to-head pairs and a GSPRT confirm step decide which
+  setting changes to keep. `autotune.txt` loads unchanged into a client.
+- **Combat model**: fights are recorded per bot (`pvpDatasetTag`), and `tools/train/train_gate.py` trains a gate that
+  can veto optional combat stages. With no model loaded, nothing changes.
+- **Anticheat runs** (50 bots, 10 minutes each):
+  - GrimAC 2.3.75: up to 7 GroundSpoof flags per run, on the arena's teleport of a bot that had just respawned.
+    Also a rare AntiKB/Simulation flag on a death tick, about 1 in 1300 fights.
+  - Spartan 4.0.9.0: 0 detections and 0 kicks in 1349 fights.
+  - NoCheatPlus needs ProtocolLib 5.5, which was not available, and LightAntiCheat does not load on Paper 26.3.
+- **Combat academy** (`POST /academy/start`, Command Center `--layout academy`):
+  - It runs a plan of cells: format × kit × mode, where the mode is kit check, fight, dataset, train, eval or tune.
+  - Kits cover every weapon family, tier and armour set, plus the ranked kits (smp, pot, nethpot, mace, crystal).
+  - It runs several cells at once, each on its own pads and bots.
+
+### Train from the Command Center
+
+1. Run a 26.3 server on Easy with RCON on and `max-players` above your bot count.
+2. Put the RCON password in the `OSTINATO_RCON_PASSWORD` environment variable, or on the first line of
+   `~/.ostinato-center/rcon-password`. No launcher or script stores it.
+3. Start the fleet: double-click a training shortcut (below), or run
+   `scripts/start-headless-multi.sh --bots 40 --prefix Trainee --host <server> --port <port> --control-port 18085 --tick-threads 4 --seconds 0 --no-stdin`
+   with `HEAP_MAX=6g` and `OSTINATO_JVM_PROPS="-Dostinato.rcon.port=<rcon port> -Dostinato.pvp.logdir=headless-bot-logs/pvp/fights"`
+   (`start-headless-multi.bat` on Windows).
+4. Open the Command Center: `./gradlew -p center-app run --args="--control-port 18085 --layout academy"`.
+5. Press **Benchmark**, then **Apply** to size the fleet and the plan to this machine.
+6. Pick a plan ("AI: dataset, train, evaluate" trains the model; "Tune: duels per weapon" tunes the bots) and press
+   **Start**. Results and models land in `headless-bot-logs/pvp/academy/<runId>/`.
+
+### Machine benchmark
+
+- **Benchmark** in the academy view (or `POST /benchmark/start` on the fleet's control port) climbs a ladder of bot
+  counts under real 1v1 fight load in every ranked kit.
+- Each step is judged on host CPU (85%), the server's tick P95 over RCON (40 ms), the fleet's late ticks (5%) and its
+  heap after GC (80%). The first failing step ends the climb, and the gap below it is then narrowed.
+- It recommends bots, fights at once and a fleet heap, and puts the fleet back to its bot count when done.
+- Every limit and the ladder (from, to, step, warm-up, sample time) can be set by hand.
+
+### Training Desktop shortcut
+
+- **Training shortcut** on the academy toolbar makes a Desktop icon (`.lnk`, `.desktop` or `.command`).
+- You set bots, tick threads, fleet RAM (`-Xmx`), fights at once, the server and its RCON host and port, whether to
+  benchmark first, and whether to open the Command Center. **Use benchmark** fills them from the benchmark's answer.
+- A second double-click while the fleet is up only opens the Command Center.
+
+### Shorter rounds while the long ones finish
+
+- A running cell takes free bots as extra pads while nothing is waiting, the longest cells first.
+- A cell that has started its last match hands its idle bots back at once.
+- A plan's optional `"fill"` block keeps idle bots fighting short recorded 1v1 batches (for example while the model
+  trains or the last mace cells finish). Fillers stop as soon as a plan cell needs the bots.
+
+### Fleet and scripts
+
+- `start-headless-multi.sh` and `.bat` pass `OSTINATO_JVM_PROPS` (`-Dostinato.*` entries) to the fleet.
+- The fleet reads the RCON password from `OSTINATO_RCON_PASSWORD` when no `-Dostinato.rcon.password` is given.
+- `-Dostinato.academy.concurrent` sets the academy's default cells at once.
+- `/health` now reports the fleet's tick threads and total tick work.
+
+### PvP bots (shared with client `#pvp`)
+
+- Crystal: the bot looks at and aim-checks the same point on a crystal, so breaks land. Before the fix, 11964 of 21610
+  break ticks aimed at a point the crosshair did not pick.
+- Mace: the dive is aimed from the eye the click is handled at, and the kit hops from the offhand so the dive arrives
+  charged. In the before/after run, 32 of 32 mace fights were decided.
+- Combat no longer opens the inventory on a tick with a click pending.
 
 ## New in v1.31.0
 

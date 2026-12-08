@@ -112,6 +112,30 @@ A training loop is then a repeated round: a `tune` stage with `"dataset": true, 
 check of a `tune` stage with `"validate": true` (tuned against the baseline) and an `eval` stage with `"model":
 "@trained"` (the model against the heuristic), one cell per kit.
 
+### Difficulty
+
+`"difficulty": "easy" | "normal" | "hard"` in the plan sets the server difficulty over RCON when the run starts (peaceful
+is refused: nothing fights back). A plan without it leaves the server as it is. In 26.3 the difficulty scales explosion
+damage (crystals, anchors) and nothing else between players (`docs/combat-theory.md`, A7), so it matters to the
+explosive kits only.
+
+With `"difficultyContexts": true` (needs `"difficulty"`), a kit that holds end crystals or respawn anchors tunes under a
+learner context named after the difficulty (with `"kitContexts": true`, `<kit>.<difficulty>`), so what a crystal fighter
+learns on Easy is not mixed with what it learns on Hard. Other kits keep their usual context.
+
+The difficulty is server-wide, so one run uses one. For a master plan run by `tools/academy/keepalive.py`, a stage
+may carry its own `"difficulty"`: each part takes the leading stages that share one, and starts with it.
+
+### Ping
+
+Start the fleet with `-Dostinato.headless.pingMs=80` to give every bot an 80 ms round trip, or with a range such as
+`-Dostinato.headless.pingMs=0-120` to spread the bots over it (each bot keeps the same ping, picked from its name). The
+delay is added to each bot's own connection, half each way, below compression and encryption: the server's keep-alive
+and the tab list read it as the bot's ping, and the bot sees the server that much later, as on a far server. The
+combat code already works in lag bands (whole ticks of round trip, read from the fight itself) and the learner keeps
+what it learns in each band apart, so a fleet with a spread of pings tunes every band the range covers. Without the
+property the bots have no added ping, as before.
+
 ### Several cells at once
 
 With `"concurrent": N` (default 8 from `/academy/start`; 1 runs one cell at a time on the whole fleet), up to N cells
@@ -126,6 +150,24 @@ fight at once: a 1v1, a 2v3 and a 4v4v5 side by side.
   `maxPads` and the cell's matches.
 - **Order.** A `train` cell waits for every cell before it, and an `eval` of `@trained` waits for training. A cell that
   waits for busy bots is not skipped; only a cell the whole fleet cannot hold is.
+- **Growing.** While no cell is waiting, a running cell with auto pads (no `pads` in its stage) takes free bots as extra
+  pads, up to `maxPads`. The cells with the most fight time left (matches not yet started × `timeoutMs`) grow first, so
+  a long mace or crystal cell spreads out once the short cells around it are done.
+- **Handing back.** Once a cell has started its last match, the bots that are not fighting go back to the pool at once,
+  instead of waiting for the cell's slowest match to end.
+- **Fill.** With a `"fill"` block, bots that would sit idle (a `train` cell waiting for the cells before it, or the last
+  long cells of a plan) fight short recorded 1v1 batches. Each filler cell is 1v1 in one kit, the kits taken in turn,
+  with `matchesPerPad` matches per pad. A filler never holds the plan up: as soon as a plan cell is waiting for bots,
+  the fillers stop taking matches, and when the plan is over they stop. Their fights are tagged `<runId>/fNNN-…`, are
+  listed in `matrix.jsonl` with `"filler": true`, and are not counted in `cellsTotal`; `/academy` reports `fillCells`
+  and `fillMatches`.
+
+  ```
+  "fill": {"mode": "dataset", "kits": "sword,axe,uhc", "timeoutMs": 120000, "matchesPerPad": 2}
+  ```
+
+  `mode` is `dataset` (default; the fights are recorded for the next `train` cell) or `fight` (heuristic only, not
+  recorded). `kits` defaults to `sword,axe`, `timeoutMs` to 120000 and `matchesPerPad` to 2.
 
 Every match also runs the kit check. In every mode, a kit the server refused or a client never received shows up in
 that cell's summary.
@@ -162,8 +204,9 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 |---|---|---|
 | `pads` | auto: ready bots ÷ players, at most `maxPads` | per stage |
 | `maxPads` | 16 | per cell |
-| `concurrent` | 8 | cells at once; 1 runs them one at a time |
+| `concurrent` | 8, or the fleet's `-Dostinato.academy.concurrent` | cells at once; 1 runs them one at a time |
 | `timeoutMs` | 120000 | per stage |
+| `fill` | none | short 1v1 batches for idle bots; see "Several cells at once" |
 | `budgetMs` | 1800000 | per stage; when a cell runs out of budget it takes no new matches |
 | `wallRadius` | 16 | |
 | `padSpacing` | 128 | |
@@ -171,7 +214,7 @@ These keys apply to every cell; a stage can override the ones marked "per stage"
 | `bots` | 0 | scale the fleet to this many at the start |
 | `scale` | true | |
 | `padReset` | `grass_block` | `null` turns the reset off. The reset clears the inside of the walls, refills the floor and removes everything but players before each match, so crystals, anchors, buckets and cobwebs don't change later matches. |
-| `rcon` | the fleet's `-Dostinato.rcon.*` | |
+| `rcon` | the fleet's `-Dostinato.rcon.*` | the password, when no property sets it, comes from the fleet's `OSTINATO_RCON_PASSWORD` environment variable |
 | `worldRules` | `keep_inventory true`, kill items | |
 | `datasetRoot` | `-Dostinato.pvp.logdir` | |
 | `python` | `python3` | |
@@ -187,6 +230,129 @@ In the Command Center, `--layout academy` shows the run:
 - **Plans:** presets for the kit check, weapons, team sizes, team counts, outnumbered fights, matchups, the AI cycle
   (dataset, train, eval) and tuning. The plan box is editable and is sent exactly as written.
 - **Controls:** Start, Stop, Abort, and the live bot scaler.
+- **Machine benchmark** and **Training shortcut:** see below.
+
+## Training from the Command Center
+
+You need a Paper (or vanilla) 26.3 server on Easy with RCON on, and this repository checked out with Java 25.
+
+1. **Server.** In `server.properties` set `difficulty=easy`, `enable-rcon=true`, `rcon.port` and `rcon.password`, and
+   `max-players` above the bots you want. Start it.
+2. **Password.** Put the RCON password where launchers look for it, never in a script: the `OSTINATO_RCON_PASSWORD`
+   environment variable, or the first line of `~/.ostinato-center/rcon-password` (or `rcon-password` in the Command
+   Center's preferences folder, next to its `launchers` folder). Keep that file readable only by you.
+3. **Fleet.** Either make a training shortcut (below) and double-click it, or start the fleet by hand:
+
+   ```
+   export OSTINATO_RCON_PASSWORD=...           # Windows: set OSTINATO_RCON_PASSWORD=...
+   export HEAP_MAX=6g                          # the fleet's RAM limit (-Xmx)
+   export OSTINATO_JVM_PROPS="-Dostinato.rcon.port=25575 -Dostinato.pvp.logdir=headless-bot-logs/pvp/fights -Dostinato.academy.concurrent=20"
+   scripts/start-headless-multi.sh --bots 40 --prefix Trainee --host 127.0.0.1 --port 25565 --control-port 18085 \
+       --tick-threads 4 --stagger-ms 200 --seconds 0 --no-stdin
+   ```
+
+   `scripts/start-headless-multi.bat` takes the same arguments and variables on Windows.
+4. **Command Center.** `cd ostinato && ./gradlew -p center-app run --args="--control-port 18085 --layout academy"`.
+5. **Size it.** Press **Benchmark** (below), wait for its answer, then **Apply**: the fleet is scaled to the
+   recommended bots, and the plan box gets them as `bots` with the fights at once as `concurrent`.
+6. **Train.** Pick a plan (for the AI: "AI: dataset, train, evaluate"; for the bots' own settings: "Tune: duels per
+   weapon"), edit it if you like, and press **Start**. The matrix fills in as cells finish. **Stop** lets the running
+   matches finish; **Abort** ends them now.
+7. **Results.** Each run writes `headless-bot-logs/pvp/academy/<runId>/` (see Output). A trained model is
+   `cells/<cell>/gate.bin`; the HUD names it.
+
+### Machine benchmark
+
+How many bots, and so how many 1v1 fights at once, this machine trains with. It climbs a ladder of bot counts. At each
+step it scales the fleet, starts 1v1 fights in every ranked kit on pads of its own (at x, z = -3000 unless `origin`
+says otherwise), lets them warm up, and then samples:
+
+| Measure | Read from | Fails a step over |
+|---|---|---|
+| host CPU | the fleet JVM's view of the whole machine (`getCpuLoad`) | 85% |
+| server tick P95 | `tick query` over RCON, every 5 s | 40 ms (a tick is 50 ms) |
+| fleet late ticks | the fleet's 50 ms tick loop: overruns ÷ ticks in the window | 5% |
+| fleet heap after GC | the lowest heap reading in the window ÷ `-Xmx` | 80% |
+
+A step whose fights did not stay up (under 80% of them running) fails too. The first failing step ends the climb. With
+`refine` (on by default), the gap between the best pass and the lowest fail is then halved until it is 4 bots or less.
+The answer is the largest passing step: its bots, half as many fights at once, and a fleet heap of the measured live
+set per bot × the bots × 1.5, rounded up to whole GB. When it is done, the fleet goes back to the bots it had.
+
+The server is judged only when RCON answers. If the server runs on another machine, its CPU is not in "host CPU".
+
+In the Command Center's academy view, the **Machine benchmark** box sets the ladder (bots from, to and step), the
+warm-up and sample seconds, and the CPU and server P95 limits. **Benchmark** starts it, **Stop** ends it after the
+current step (what was measured still answers), and **Apply** uses the answer. Each step's line shows its readings and,
+for a failed step, why. Over HTTP:
+
+```
+curl -X POST 127.0.0.1:18085/benchmark/start -d '{"from": 10, "to": 100, "stepBy": 10, "warmupMs": 30000, "sampleMs": 60000,
+  "limits": {"cpu": 0.85, "serverP95Ms": 40, "lateTicks": 0.05, "heap": 0.8}}'
+curl 127.0.0.1:18085/benchmark          # phase, steps[], recommendedBots, recommendedFights, suggestedXmxGb, summary
+curl -X POST 127.0.0.1:18085/benchmark/stop
+```
+
+Other keys: `scaleTimeoutMs` (180000: a step whose bots or fights are not all up by then fails), `sampleEveryMs`
+(5000), `refine` (true), `kits` (`ranked`), `origin`, `dir` (`headless-bot-logs/pvp/benchmark`), `rcon`. A limit
+of `null` is not judged. The benchmark needs the whole fleet, so it and the academy (or `/arena`) refuse to start while
+the other runs. The bot count, tick threads and fleet heap it measured under are in its `machine` object. To compare
+tick threads or heap sizes, restart the fleet with other values and benchmark again.
+
+### Training shortcut
+
+**Training shortcut** on the academy toolbar opens a form for a Desktop icon that starts training. Its fields:
+
+| Field | Sets | Range |
+|---|---|---|
+| Bots | the fleet's `--bots` | 2 to 100, even |
+| Tick threads | `--tick-threads` (the fleet's tick workers) | 1 to 64 |
+| Fleet RAM GB | `HEAP_MAX`, the fleet's `-Xmx` | 1 to 64 |
+| Fights at once | `-Dostinato.academy.concurrent`: cells at once when a plan does not say | 1 to 50 |
+| Server | the Minecraft server, `host:port` | |
+| RCON | its RCON, `host:port` (port 25575 when left out) | |
+| Benchmark the machine first | posts `/benchmark/start` from 10 bots up to Bots once the fleet answers | |
+| Open the Command Center | opens it on `--layout academy` | |
+
+**Use benchmark** fills Bots, Fights at once and Fleet RAM from the benchmark's answer. **Create Desktop Icon**
+writes a launcher under the Command Center's `launchers` folder, an icon, and the shortcut: a `.lnk` on Windows, a
+`.desktop` file on Linux (it opens a terminal, so the fleet's log and warnings show), a `.command` on macOS.
+
+When run, the launcher:
+
+1. opens only the Command Center if a fleet already answers on its control port;
+2. reads the RCON password from `OSTINATO_RCON_PASSWORD`, or else from the `rcon-password` file, and says so if it
+   finds none (the academy needs RCON to kit and place fighters);
+3. starts `scripts/start-headless-multi` with the bots, tick threads and RAM above, the server, RCON host and port, the
+   dataset folder `headless-bot-logs/pvp/fights` and the fights at once;
+4. waits for the control port, starts the benchmark if asked, and opens the Command Center.
+
+The launcher holds no password: the value is read when it runs, and the fleet reads it from its environment, so it is
+on no command line either. Names, hosts and ports are checked as for the City shortcut, so no shell character reaches a
+script.
+
+## Shipping the model and autotune in a release
+
+Each release carries the latest trained model and the fleet's autotune in the jar (`src/main/resources/baritone/pvp/`):
+
+- **Model.** With `pvpModel` on and `pvpModelFile` empty, the client loads the bundled model. A model trained on other
+  features than the build reads is refused (the build's test `PvpBundleTest` fails), so a stale bundle cannot ship.
+- **Autotune.** A player with no `baritone/autotune.txt` yet starts from the bundled one. The fleet learns in the spsa
+  mode, so the bundled values are in force with `pvpAutotune` on and `pvpAutotuneMode spsa`. A player's own file
+  always wins; `#pvp tune reset` goes back to the code's baselines, and deleting the file goes back to the bundle.
+- **Defaults are unchanged**: `pvpModel` and `pvpAutotune` stay off.
+
+Before tagging a release, bundle the last finished run:
+
+```
+python3 tools/academy/bundle.py --tune <run>/<last part>/tune/autotune.txt \
+    --model <run>/<part>/cells/<last train cell>/gate.bin --source "academy run <runId> (build <commit>)"
+./gradlew test --offline -q --tests 'baritone.process.PvpBundleTest'
+```
+
+The fleet learns under kit labels when a plan sets `kitContexts`, and a client has none, so `bundle.py` writes each
+plain context a client looks up (`sword/player`, `sword+axe+shield/player@1`, ...) from the most trained matching
+context, labelled or not, with the same lag band. `bundle.json` says where every value and the model came from.
 
 ## Output
 

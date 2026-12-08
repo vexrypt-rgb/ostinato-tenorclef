@@ -109,7 +109,7 @@ final class CombatSurvival {
         } else if (eatTicks == 0 && me.tickCount < noBiteUntil && me.getHealth() > 4) {
             // Ostinato: just cut a bite under fire: the shield has the next second
         } else if (!longFall && !(eatTicks == 0 && overhead && target.getY() > me.getY() + 2.0) // cancelling a bite for a dive and restarting it next tick flickered the shield (it needs ~5 steady ticks)
-            && !explosives.blastThreat(me) && (!charging || critical) && (eatTicks > 0 || (critical || me.getHealth() <= heal.eatSafe.real() && !few && (safe || opening) && !pressed || explosives.fighting() && me.getAbsorptionAmount() == 0 && me.getHealth() <= (inv.slotOf(me, Items.RESPAWN_ANCHOR) >= 0 ? 12 : 16)) && (!me.hasEffect(net.minecraft.world.effect.MobEffects.REGENERATION) || me.getHealth() <= 8) // regen is too slow to trust when one hit finishes us
+            && !explosives.blastThreat(me) && (!charging || critical) && (eatTicks > 0 || (critical || me.getHealth() <= heal.eatSafe.real() && !few && (safe || opening) && !pressed || explosives.fighting() && me.getAbsorptionAmount() == 0 && me.getHealth() <= blastEatLine(inv.slotOf(me, Items.RESPAWN_ANCHOR) >= 0)) && (!me.hasEffect(net.minecraft.world.effect.MobEffects.REGENERATION) || me.getHealth() <= 8) // regen is too slow to trust when one hit finishes us
                 && (inv.slotOf(me, Items.GOLDEN_APPLE) >= 0 || inv.slotOf(me, Items.ENCHANTED_GOLDEN_APPLE) >= 0))) {
             if (charging) {
                 hands.use(false);
@@ -129,6 +129,17 @@ final class CombatSurvival {
     }
 
     int foodTicks;
+    /**
+     * Ostinato: the academy trait "cryeat" (combat theory C1, gap G5): in a crystal fight, start an apple at 10 (8 with
+     * anchors) instead of 16 (12). A bite keeps the use key for 32 ticks, and no crystal is placed meanwhile.
+     */
+    boolean lowBlastEat;
+
+    /** The health at or under which a crystal fighter with no absorption starts an apple. */
+    float blastEatLine(boolean anchors) {
+        return lowBlastEat ? (anchors ? 8 : 10) : (anchors ? 12 : 16);
+    }
+
     /** Ostinato: set each tick by PvpProcess from {@link CombatFooting#exposed}. */
     boolean exposed;
 

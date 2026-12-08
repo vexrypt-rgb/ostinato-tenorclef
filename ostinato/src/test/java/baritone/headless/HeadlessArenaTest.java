@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -39,6 +40,10 @@ public class HeadlessArenaTest {
         public void command(String line) { lines.add(line); }
         Object model;
         public void model(Object m) { model = m; }
+        String kit = "unset";
+        public void kit(String k) { kit = k; }
+        java.util.Set<String> traits;
+        public void traits(java.util.Set<String> t) { traits = t; }
         String last() { return lines.isEmpty() ? null : lines.get(lines.size() - 1); }
     }
 
@@ -348,6 +353,117 @@ public class HeadlessArenaTest {
         assertEquals("sword", r.getAsJsonArray("kits").get(0).getAsString());
         assertEquals("axe", r.getAsJsonArray("kits").get(1).getAsString());
         assertEquals(0, r.get("winner").getAsInt());
+    }
+
+    /** Ostinato: with kit contexts on, each fighter is told its side's kit as the match starts; off, it is told none. */
+    @Test
+    public void kitContextsNameEachFightersKitAndOffNamesNone() throws Exception {
+        for (boolean on : new boolean[]{true, false}) {
+            FakeAdmin admin = new FakeAdmin();
+            List<FakeSeat> s = seats(2);
+            HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 1, 1000, -60, 1000, 128, 3.0,
+                    1500, 120_000, List.of(), tmp.getRoot().toPath().resolve("k" + on + ".jsonl"), 0, 0, List.of(
+                    new HeadlessArena.SideKit("ranked:pot", List.of("give {p} diamond_sword")),
+                    new HeadlessArena.SideKit("sword.diamond@iron", List.of("give {p} diamond_sword"))));
+            HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+            a.setKitContexts(on);
+            a.step(0);
+            a.step(1500);
+            assertEquals("pvp B2", s.get(0).lines.get(s.get(0).lines.size() - 1));
+            if (on) {
+                assertEquals("match 1: side 0 has kit (0+1)%2", "sword.diamond@iron", s.get(0).kit);
+                assertEquals("ranked:pot", s.get(1).kit);
+            } else {
+                assertNull(s.get(0).kit);
+                assertNull(s.get(1).kit);
+            }
+        }
+    }
+
+    /**
+     * Ostinato: with difficulty contexts, an explosive kit (crystals or anchors) tunes under the difficulty, alone or after
+     * its kit's name; every other kit is labelled as before.
+     */
+    @Test
+    public void explosiveKitsTuneUnderTheDifficulty() {
+        HeadlessArena.SideKit crystal = new HeadlessArena.SideKit("ranked:crystal.lt", List.of(), java.util.Set.of("end_crystal", "obsidian"));
+        HeadlessArena.SideKit anchor = new HeadlessArena.SideKit("anchors", List.of(), java.util.Set.of("minecraft:respawn_anchor"));
+        HeadlessArena.SideKit pot = new HeadlessArena.SideKit("ranked:pot", List.of(), java.util.Set.of("diamond_sword", "splash_potion"));
+        assertEquals("ranked:crystal.lt.hard", HeadlessArena.contextLabel(true, crystal, "hard"));
+        assertEquals("hard", HeadlessArena.contextLabel(false, crystal, "hard"));
+        assertEquals("anchors.easy", HeadlessArena.contextLabel(true, anchor, "easy"));
+        assertEquals("ranked:pot", HeadlessArena.contextLabel(true, pot, "hard"));
+        assertNull(HeadlessArena.contextLabel(false, pot, "hard"));
+        assertEquals("ranked:crystal.lt", HeadlessArena.contextLabel(true, crystal, null));
+        assertNull("off, as before", HeadlessArena.contextLabel(false, crystal, null));
+    }
+
+    @Test
+    public void theArenaGivesAnExplosiveKitItsDifficulty() throws Exception {
+        FakeAdmin admin = new FakeAdmin();
+        List<FakeSeat> s = seats(2);
+        HeadlessArena.Config c = new HeadlessArena.Config(HeadlessArena.Format.parse("1v1"), 1, 1000, -60, 1000, 128, 3.0,
+                1500, 120_000, List.of(), tmp.getRoot().toPath().resolve("d.jsonl"), 0, 0, List.of(
+                new HeadlessArena.SideKit("ranked:crystal.lt", List.of("give {p} end_crystal"), java.util.Set.of("end_crystal")),
+                new HeadlessArena.SideKit("sword.diamond@iron", List.of("give {p} diamond_sword"), java.util.Set.of("diamond_sword"))));
+        HeadlessArena a = new HeadlessArena(c, admin, () -> new ArrayList<>(s));
+        a.setDifficultyTag("hard");
+        a.step(0);
+        a.step(1500);
+        assertNull("match 1: side 0 has the sword kit", s.get(0).kit);
+        assertEquals("hard", s.get(1).kit);
+    }
+
+    /** Ostinato: a plan's difficulty: easy, normal or hard; peaceful and nonsense are refused; contexts need one. */
+    @Test
+    public void thePlansDifficultyIsCheckedUpFront() {
+        com.google.gson.JsonObject req = new com.google.gson.JsonObject();
+        assertNull(AcademyRunner.difficulty(req));
+        req.addProperty("difficulty", " Hard ");
+        assertEquals("hard", AcademyRunner.difficulty(req));
+        for (String bad : new String[]{"peaceful", "insane"}) {
+            req.addProperty("difficulty", bad);
+            try {
+                AcademyRunner.difficulty(req);
+                org.junit.Assert.fail(bad);
+            } catch (IllegalArgumentException expected) {
+            }
+        }
+        com.google.gson.JsonObject ctx = new com.google.gson.JsonObject();
+        ctx.addProperty("difficultyContexts", true);
+        try {
+            AcademyRunner.difficulty(ctx);
+            org.junit.Assert.fail("contexts without a difficulty");
+        } catch (IllegalArgumentException expected) {
+        }
+    }
+
+    /**
+     * Ostinato: an A/B's side traits. Each side gets one entry, rotating with the match number as kits do, and the match
+     * line says which side had which; without the plan key every fighter is given no traits.
+     */
+    @Test
+    public void sideTraitsRotateByMatchAndAreRecorded() throws Exception {
+        for (boolean on : new boolean[]{true, false}) {
+            FakeAdmin admin = new FakeAdmin();
+            List<FakeSeat> s = seats(2);
+            Path results = tmp.getRoot().toPath().resolve("t" + on + ".jsonl");
+            HeadlessArena a = arena("1v1", 1, 120_000, results, admin, s);
+            if (on) a.setSideTraits(List.of(java.util.Set.of("aircrit"), java.util.Set.of()));
+            a.step(0);
+            a.step(1500);
+            if (on) {
+                assertEquals("match 1: side 0 gets entry (0+1)%2", java.util.Set.of(), s.get(0).traits);
+                assertEquals(java.util.Set.of("aircrit"), s.get(1).traits);
+            } else {
+                assertEquals(java.util.Set.of(), s.get(0).traits);
+                assertEquals(java.util.Set.of(), s.get(1).traits);
+            }
+            a.step(1500 + 120_000); // the time limit ends it
+            String line = java.nio.file.Files.readAllLines(results).get(0);
+            assertEquals(line, on, line.contains("\"traits\":[\"\",\"aircrit\"]"));
+            assertEquals(line, on, line.contains("\"traits\""));
+        }
     }
 
     /** Ostinato: model evaluation in team play: the whole of one side gets the model, the rest none; fair share 1/3. */

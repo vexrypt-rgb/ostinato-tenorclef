@@ -1,0 +1,5 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G31"],["G32"]],"result":"decided","winner":1,"eliminated":["G31"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":168937,"endMs":1796630015611}
+{"match":2,"format":"1v1","pad":0,"sides":[["G32"],["G31"]],"result":"decided","winner":1,"eliminated":["G32"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":162250,"endMs":1796630180861}
+{"match":3,"format":"1v1","pad":0,"sides":[["G31"],["G32"]],"result":"decided","winner":1,"eliminated":["G31"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":192500,"endMs":1796630376611}
+{"match":4,"format":"1v1","pad":0,"sides":[["G32"],["G31"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":240000,"endMs":1796630619361}
+{"match":5,"format":"1v1","pad":0,"sides":[["G32"],["G31"]],"result":"decided","winner":1,"eliminated":["G32"],"kits":["ranked:nethpot","ranked:nethpot"],"fightMs":227250,"endMs":1796630848111}

@@ -2114,6 +2114,28 @@ public final class HeadlessBot implements HeadlessPacketListeners.Handler, IHead
         this.combatModel = combatModel;
     }
 
+    /** Ostinato: the kit name the arena gave this bot for its tuning context (ICombatWorld.kitLabel), or null. */
+    private volatile String kitLabel;
+
+    public String kitLabel() {
+        return kitLabel;
+    }
+
+    public void setKitLabel(String kitLabel) {
+        this.kitLabel = kitLabel;
+    }
+
+    /** Ostinato: the A/B traits the arena gave this bot (ICombatWorld.traits); an immutable set, empty by default. */
+    private volatile java.util.Set<String> traits = java.util.Set.of();
+
+    public java.util.Set<String> traits() {
+        return traits;
+    }
+
+    public void setTraits(java.util.Set<String> traits) {
+        this.traits = traits == null ? java.util.Set.of() : java.util.Set.copyOf(traits);
+    }
+
     /** Ostinato: the fleet's shared learner (a FleetSpsa) this bot's fights tune, or null. */
     private volatile Object fleetTuning;
 

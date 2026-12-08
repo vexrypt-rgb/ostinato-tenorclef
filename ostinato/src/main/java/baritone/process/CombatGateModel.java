@@ -49,6 +49,17 @@ public final class CombatGateModel implements ICombatModel {
         this.b = b;
     }
 
+    /** Ostinato: the model a release carries (tools/academy/bundle.py), used when {@code pvpModel} is on with no file named. */
+    public static final String BUNDLED = "/baritone/pvp/gate.bin";
+
+    /** The bundled model; an IOException if the jar has none or it was trained on other features than this build reads. */
+    public static CombatGateModel bundled() throws IOException {
+        try (InputStream in = CombatGateModel.class.getResourceAsStream(BUNDLED)) {
+            if (in == null) throw new IOException("no bundled model");
+            return read(in, "bundled gate.bin");
+        }
+    }
+
     public static CombatGateModel load(Path file) throws IOException {
         try (InputStream in = Files.newInputStream(file)) {
             return read(in, file.getFileName().toString());

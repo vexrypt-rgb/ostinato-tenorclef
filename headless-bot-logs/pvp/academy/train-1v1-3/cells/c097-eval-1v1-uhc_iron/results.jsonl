@@ -1,0 +1,6 @@
+{"match":1,"format":"1v1","pad":0,"sides":[["G19"],["G2"]],"result":"decided","winner":0,"eliminated":["G2"],"kits":["uhc@iron","uhc@iron"],"modelSide":0,"fightMs":25250,"endMs":1796597408461}
+{"match":2,"format":"1v1","pad":0,"sides":[["G19"],["G2"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["uhc@iron","uhc@iron"],"modelSide":1,"fightMs":240000,"endMs":1796597651211}
+{"match":3,"format":"1v1","pad":0,"sides":[["G19"],["G2"]],"result":"decided","winner":1,"eliminated":["G19"],"kits":["uhc@iron","uhc@iron"],"modelSide":1,"fightMs":6500,"endMs":1796597659211}
+{"match":4,"format":"1v1","pad":0,"sides":[["G2"],["G19"]],"result":"decided","winner":1,"eliminated":["G2"],"kits":["uhc@iron","uhc@iron"],"modelSide":0,"fightMs":24250,"endMs":1796597686211}
+{"match":5,"format":"1v1","pad":0,"sides":[["G19"],["G2"]],"result":"decided","winner":0,"eliminated":["G2"],"kits":["uhc@iron","uhc@iron"],"modelSide":1,"fightMs":23750,"endMs":1796597712711}
+{"match":6,"format":"1v1","pad":0,"sides":[["G19"],["G2"]],"result":"timeout","winner":-1,"eliminated":[],"kits":["uhc@iron","uhc@iron"],"modelSide":1,"fightMs":240000,"endMs":1796597955461}

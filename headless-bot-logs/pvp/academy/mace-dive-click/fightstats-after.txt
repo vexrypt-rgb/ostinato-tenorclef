@@ -1,0 +1,2 @@
+mace: logs=54 res={'death': 4, 'lost': 42, 'win': 4} dealt/log=103.9 taken/log=103.3 pops=0 ticks=237900
+   dec: mace 37.2%, strafe 16.3%, block 14.0%, swap 11.8%, eat 9.9%, chase 2.4%, pearl 2.1%, wind 1.2%, flick 0.8%, hit 0.7%, clutch 0.6%, dodge-off 0.6%, pot 0.6%, drop 0.4%
