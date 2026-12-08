@@ -32,10 +32,31 @@ public final class ModelStatus {
     /** The stages asked this tick and the ones held back, comma-separated ("" for none). */
     public String asked = "";
     public String vetoed = "";
+    /**
+     * The network's layers this tick: the normalized input, each hidden layer after its ReLU (null when it has none: no
+     * gate model). The last layer, the probabilities, is {@link #p}.
+     */
+    public float[][] layers;
+    /** The keys the client sent this tick, in {@link #KEYS} order: the HUD fills them in, from the client's own input. */
+    public boolean[] keys = new boolean[KEYS.length];
+    /** Forward, left, back, right, jump, sprint, sneak, attack (the arm swinging), use (an item in use). */
+    public static final String[] KEYS = {"W", "A", "S", "D", "JMP", "SPR", "SNK", "ATK", "USE"};
+
     /** The fight's lag band, in whole ticks of round trip. */
     public int lag;
     /** Of the last {@code window} ticks under the model, how many it was asked in and how many it held a stage back in. */
     public int window, askedTicks, vetoTicks;
+
+    /**
+     * How lit a unit is: its value over the largest in its layer, 0 for none. A hidden unit after its ReLU is never
+     * below 0; an input can be, and is shown by its size.
+     */
+    public static float lit(float[] layer, int i) {
+        if (layer == null || i < 0 || i >= layer.length) return 0;
+        float max = 0;
+        for (float v : layer) max = Math.max(max, Math.abs(v));
+        return max > 0 ? Math.abs(layer[i]) / max : 0;
+    }
 
     public boolean vetoed(String stage) {
         return has(vetoed, stage);

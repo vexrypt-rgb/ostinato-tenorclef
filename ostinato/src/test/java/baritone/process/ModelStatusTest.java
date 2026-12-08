@@ -97,4 +97,27 @@ public class ModelStatusTest {
         for (float v : p) sum += v;
         assertEquals(1, sum, 1e-4);
     }
+
+    @Test
+    public void activationsEndInTheProbabilities() throws IOException {
+        CombatGateModel m = CombatGateModel.bundled();
+        float[] x = new float[CombatFeatures.SIZE];
+        x[0] = 0.5f;
+        x[3] = 0.3f;
+        float[][] layers = m.activations(x);
+        assertEquals(CombatFeatures.SIZE, layers[0].length);
+        assertArrayEquals(m.probabilities(x), layers[layers.length - 1], 0);
+        for (int l = 1; l < layers.length - 1; l++) for (float v : layers[l]) assertTrue("ReLU", v >= 0);
+    }
+
+    @Test
+    public void litIsAgainstTheLargestInTheLayer() {
+        float[] a = {0, 2, -4};
+        assertEquals(0, ModelStatus.lit(a, 0), 0);
+        assertEquals(0.5f, ModelStatus.lit(a, 1), 1e-6);
+        assertEquals(1, ModelStatus.lit(a, 2), 0);
+        assertEquals(0, ModelStatus.lit(new float[3], 1), 0);
+        assertEquals(0, ModelStatus.lit(null, 0), 0);
+        assertEquals(ModelStatus.KEYS.length, new ModelStatus().keys.length);
+    }
 }

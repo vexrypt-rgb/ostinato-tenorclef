@@ -35,9 +35,36 @@ public class ModelHudTest {
         assertEquals("highest first, the extra ones in place of the lowest", List.of(0, 1, 2, 3, 7, 8), rows);
     }
 
+
     @Test
-    public void heightFollowsTheRows() {
-        ModelStatus none = new ModelStatus();
-        assertTrue(ModelHud.height(status("a", "")) > ModelHud.height(none));
+    public void gridsAreSquare() {
+        assertEquals(8, ModelHud.side(64));
+        assertEquals(4, ModelHud.side(16));
+        assertEquals(7, ModelHud.side(38));
+        assertEquals(1, ModelHud.side(0));
+    }
+
+    @Test
+    public void stageTagsAreUniqueForTheBundledModel() throws Exception {
+        String[] stages = baritone.process.CombatGateModel.bundled().stages().toArray(new String[0]);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < stages.length; i++) {
+            String t = ModelHud.tag(stages, i);
+            assertEquals(2, t.length());
+            assertTrue("tag " + t + " for " + stages[i] + " repeats", seen.add(t));
+        }
+    }
+
+    @Test
+    public void strongestBySize() {
+        org.junit.Assert.assertArrayEquals(new int[]{2, 0}, ModelHud.strongest(new float[]{0.5f, 0.1f, -0.9f}, 2));
+        assertEquals(1, ModelHud.strongest(new float[]{1}, 3).length);
+    }
+
+    @Test
+    public void heightWithAndWithoutANetwork() {
+        ModelStatus net = status("a", "");
+        net.layers = new float[][]{new float[38], new float[64], new float[64]};
+        assertTrue(ModelHud.height(net) > ModelHud.height(status("a", "")));
     }
 }

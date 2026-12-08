@@ -357,12 +357,19 @@ context, labelled or not, with the same lag band. `bundle.json` says where every
 ## Watching the model in game
 
 With `pvpModel` on, a **Model** card sits beside the Autotune card while `#pvp` fights (setting `renderModelHud`,
-on by default; it shares `acsHudAnchor`, `acsHudOpacity` and `acsHudScale`). It shows the model in force
-(`<bundled>` or the file's name) and the probability a stage needs to start. It also shows the stage that acted this
-tick and the lag band. Below that are six stage rows: the stages the model rates highest, plus the one that acted
-and any it held back. Each row has a bar on a log scale from 0.1% to 100%, with an amber tick at the threshold. A
-held-back stage is red. The footer shows how often the model held a stage back over the last 100 ticks it was asked,
-and the decision taken. The card only reads; nothing it shows feeds back into a decision.
+on by default; it shares `acsHudAnchor`, `acsHudOpacity` and `acsHudScale`). The header shows the model in force
+(`<bundled>` or the file's name), the probability a stage needs to start, and the lag band. Below that is the network
+itself, left to right:
+
+- the inputs (violet when below their training mean);
+- each hidden layer as an 8×8 grid, lit by how strongly each unit fires;
+- the stages as a 4×4 grid, lit by probability on a log scale.
+
+Lines join the strongest units of one layer to the strongest of the next. The stage that acted is outlined. A stage
+the model held back is red, and one under the threshold is dim. Under the grids are the acted stage and the next
+most likely ones, then key caps for the keys the client sent this tick (W A S D, jump, sprint, sneak, attack, use).
+The footer shows how often the model held a stage back over the last 100 ticks it was asked, and the decision taken.
+The card only reads; nothing it shows feeds back into a decision.
 
 ## Output
 

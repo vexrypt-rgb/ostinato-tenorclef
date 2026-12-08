@@ -628,7 +628,9 @@ public final class PvpProcess extends baritone.utils.HostedProcess implements ba
             CombatGateModel g = (CombatGateModel) m;
             st.threshold = g.threshold();
             st.stages = g.stages().toArray(new String[0]);
-            st.p = g.cached(features()).clone();
+            float[][] layers = g.activations(features());
+            st.p = layers[layers.length - 1];
+            st.layers = java.util.Arrays.copyOf(layers, layers.length - 1);
         }
         return st;
     }
