@@ -147,6 +147,10 @@ sourceSets {
         runtimeClasspath += output + compileClasspath + main.runtimeClasspath
     }
     test {
+        // Without the protocol bot (headless_bot=false) its tests have nothing to test: leave out every test that uses it.
+        if (project.findProperty('headless_bot') == 'false') {
+            java.exclude { FileTreeElement e -> !e.directory && e.name.endsWith('.java') && e.file.text =~ /(?m)^(package|import) baritone\.headless[.;]/ }
+        }
         compileClasspath += main.compileClasspath + main.runtimeClasspath + main.output + headless.output
         runtimeClasspath += main.compileClasspath + main.runtimeClasspath + main.output + headless.output
     }
