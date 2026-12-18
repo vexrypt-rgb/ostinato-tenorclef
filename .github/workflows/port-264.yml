@@ -69,7 +69,9 @@ jobs:
           CP="$JAR:$LIB"
           full() { echo "== $1"; javap -cp "$CP" "$1" 2>&1 | grep -v 'lambda\$' | cut -c1-260 | head -${2:-60}; }
           for c in net.minecraft.world.level.material.FluidState net.minecraft.world.level.block.FrostedIceBlock net.minecraft.world.level.block.IceBlock net.minecraft.client.input.KeyEvent net.minecraft.client.MouseHandler net.minecraft.network.protocol.game.ClientboundExplodePacket net.minecraft.world.level.levelgen.structure.StructureStart net.minecraft.world.level.levelgen.NoiseColumn net.minecraft.world.level.chunk.BlockColumn net.minecraft.world.level.block.LiquidBlockContainer net.minecraft.client.renderer.texture.TextureManager net.minecraft.client.renderer.chunk.ChunkSectionLayer net.minecraft.client.renderer.RenderPassLayouts com.mojang.renderpearl.api.pipeline.RenderPassLayout net.minecraft.client.gui.GuiGraphicsExtractor; do full $c; done
-          javap -cp "$CP" -c -p net.minecraft.util.Mth | grep -E -A24 'public static float (sin|cos)\(double\)' | head -60
+          javap -cp "$CP" -c -p net.minecraft.util.Mth > /tmp/mth.txt
+          grep -E -A48 'public static float (sin|cos)\(double\)' /tmp/mth.txt | head -100
+          sed -n '/static {}/,/return$/p' /tmp/mth.txt | grep -B2 -A30 'SIN' | head -60
           javap -cp "$CP" -p net.minecraft.world.level.levelgen.RandomState | grep -E 'static'
           javap -cp "$CP" net.minecraft.client.multiplayer.ClientPacketListener | grep -iE 'dispatcher|command|suggest'
           javap -cp "$CP" net.minecraft.client.renderer.rendertype.RenderType 2>&1 | head -40
@@ -81,4 +83,5 @@ jobs:
         if: always() && steps.tests.outcome == 'failure'
         run: |
           grep -E "FAILED|tests completed" test-264.log | head -40
+          for f in ostinato/build/test-results/test/*.xml; do grep -l "<failure" "$f" >/dev/null 2>&1 && grep -A3 "<failure" "$f" | cut -c1-300 | head -8; done | head -120
           exit 1
