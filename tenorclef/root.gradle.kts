@@ -37,7 +37,7 @@ if (!mapping263.isFile && !providers.gradleProperty("no26").isPresent) {
 preprocess {
     // 26.3 heads the chain by default; -Pno26 leaves it out (see settings.gradle.kts).
     val with26 = !providers.gradleProperty("no26").isPresent
-    val mc260400 = if (with26) createNode("26.4", 260400, "mojmap") else null
+    val mc260400 = if (with26 && providers.gradleProperty("with264").isPresent) createNode("26.4", 260400, "mojmap") else null
     val mc260300 = if (with26) createNode("26.3", 260300, "mojmap") else null
     val mc12111 = createNode("1.21.11", 12111, "yarn")
     val mc12104 = createNode("1.21.4", 12104, "yarn")
