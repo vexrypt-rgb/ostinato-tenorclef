@@ -25,8 +25,25 @@ jobs:
           cd ostinato && chmod +x gradlew scripts/use-version.sh
           scripts/use-version.sh 26.4
           printf 'allprojects { tasks.withType(JavaCompile).configureEach { options.compilerArgs += ["-Xmaxerrs", "5000"] } }\n' > /tmp/maxerrs.gradle
-          ./gradlew --no-daemon --continue -I /tmp/maxerrs.gradle compileJava 2>&1 | tee ../build-264.log
+          ./gradlew --no-daemon --continue -I /tmp/maxerrs.gradle compileJava compileLaunchJava compileTestJava 2>&1 | tee ../build-264.log
           test "${PIPESTATUS[0]}" -eq 0
+      - name: Ostinato 26.4 tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd ostinato && ./gradlew --no-daemon --continue test 2>&1 | tee ../test-264.log | grep -E "FAILED|tests completed|BUILD" | head -80
+      - name: Build the 26.4 fabric jar
+        run: |
+          cd ostinato
+          ./gradlew --no-daemon --max-workers=2 :fabric:build -x test || echo "fabric build reported failure; looking for the unoptimized jar anyway"
+          ls -l dist/ fabric/build/libs/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ostinato-fabric-26.4
+          path: |
+            ostinato/dist/baritone-unoptimized-fabric-*.jar
+            ostinato/fabric/build/libs/baritone-unoptimized-fabric-*.jar
+          if-no-files-found: warn
       - name: Compile errors
         if: always()
         run: grep -E "error:|What went wrong|Could not" build-264.log | head -600 || true
