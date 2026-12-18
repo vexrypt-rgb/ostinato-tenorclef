@@ -140,8 +140,9 @@ sourceSets {
     // Fabric mod's classpath and behaviour byte-for-byte unchanged while letting the bot reuse vanilla
     // packet classes/codecs plus Ostinato's PlayerSim. Nothing here boots a Minecraft client.
     headless {
-        java.srcDir 'src/headless/java'
-        resources.srcDir 'src/headless/resources'
+        // headless_bot=false (set by versions/26.4) leaves the protocol bot out until it is ported to that version.
+        java.srcDir(project.findProperty('headless_bot') == 'false' ? 'src/headless-off/java' : 'src/headless/java')
+        resources.srcDir(project.findProperty('headless_bot') == 'false' ? 'src/headless-off/resources' : 'src/headless/resources')
         compileClasspath += main.output + api.output + main.compileClasspath
         runtimeClasspath += output + compileClasspath + main.runtimeClasspath
     }
