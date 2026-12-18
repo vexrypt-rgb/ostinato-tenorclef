@@ -75,7 +75,7 @@ group = project.maven_group
 
 // TenorClef always runs on Ostinato. These are the Minecraft versions Ostinato is built for; every other
 // version stays in the preprocess chain (it cannot be trimmed, see settings.gradle.kts) but is not compiled.
-def ostinatoVersions = [11601, 12104, 12111, 260300]
+def ostinatoVersions = [11601, 12104, 12111, 260300, 260400]
 project.ext.ostinatoTarget = ostinatoVersions.contains(mcVersion)
 if (!project.ext.ostinatoTarget) {
     def skipped = ['compileJava', 'compileTestJava', 'processTestResources', 'test', 'jar', 'shadowJar', 'remapJar',
@@ -123,6 +123,7 @@ def fabricApiVersions = [
         12104: "0.119.2+1.21.4",
         12111: "0.140.0+1.21.11",
         260300: "0.161.0+26.3",
+        260400: "0.169.3+26.4",
 ]
 
 def loaderVersions = [
@@ -133,6 +134,7 @@ def loaderVersions = [
         12104: "0.16.10",
         12111: "0.18.3",
         260300: "0.19.5",
+        260400: "0.20.1",
 ]
 
 def getJavaVersion() {
@@ -214,6 +216,8 @@ dependencies {
             12104 : 'baritone-unoptimized-fabric-1.21.4.jar',
             12111 : 'baritone-unoptimized-fabric-ostinato-1.21.11.jar',
             260300: 'baritone-unoptimized-fabric-ostinato-26.3.jar',
+            // No pinned 26.4 jar yet: build Ostinato with scripts/use-version.sh 26.4 and pass -PostinatoJar.26.4=<jar>.
+            260400: 'baritone-unoptimized-fabric-ostinato-26.4.jar',
         ]
         def resolveOstinatoJar = { int ver ->
             def override = project.findProperty("ostinatoJar.${project.name}") ?: project.findProperty('ostinatoJar')
@@ -242,9 +246,9 @@ dependencies {
             modImplementation files(resolveOstinatoJar(11601))
         } else if (mcVersion == 12104) {
             modImplementation files(resolveOstinatoJar(12104))
-        } else if (mcVersion == 260300) {
-            // 26.3 is unobfuscated (mojmap), so plain implementation.
-            implementation files(resolveOstinatoJar(260300))
+        } else if (mcVersion == 260300 || mcVersion == 260400) {
+            // 26.x is unobfuscated (mojmap), so plain implementation.
+            implementation files(resolveOstinatoJar(mcVersion))
         } else if (mcVersion == 12111) {
             modImplementation files(resolveOstinatoJar(12111))
         } else {

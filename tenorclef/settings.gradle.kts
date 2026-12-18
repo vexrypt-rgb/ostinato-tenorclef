@@ -54,10 +54,10 @@ rootProject.buildFileName = "root.gradle.kts"
 //
 // If 16-minute builds become intolerable, prefer REDUCING BUILD COUNT (batch edits,
 // javap-verify before building, longer runs between builds) over trimming the graph.
-// 26.3 is the primary target and is included by default; -Pno26 leaves it out for a faster build of the
+// 26.3 is the primary target and is included by default, with 26.4 above it; -Pno26 leaves it out for a faster build of the
 // older lines on a machine without JDK 25. -Pwith26 is still accepted and does nothing.
 val no26 = providers.gradleProperty("no26").isPresent
-val versions = (if (no26) emptyList() else listOf("26.3")) + listOf(
+val versions = (if (no26) emptyList() else listOf("26.4", "26.3")) + listOf(
     "1.21.11",
     "1.21.4",
     "1.21.1",

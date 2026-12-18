@@ -37,6 +37,7 @@ if (!mapping263.isFile && !providers.gradleProperty("no26").isPresent) {
 preprocess {
     // 26.3 heads the chain by default; -Pno26 leaves it out (see settings.gradle.kts).
     val with26 = !providers.gradleProperty("no26").isPresent
+    val mc260400 = if (with26) createNode("26.4", 260400, "mojmap") else null
     val mc260300 = if (with26) createNode("26.3", 260300, "mojmap") else null
     val mc12111 = createNode("1.21.11", 12111, "yarn")
     val mc12104 = createNode("1.21.4", 12104, "yarn")
@@ -54,6 +55,8 @@ preprocess {
     val mc11605 = createNode("1.16.5", 11605, "yarn")
     val mc11601 = createNode("1.16.1", 11601, "yarn")
 
+    // 26.4 -> 26.3: both use Mojang's names, so no mapping file; a class that moved packages needs an //#if.
+    if (mc260400 != null && mc260300 != null) mc260400.link(mc260300)
     mc260300?.link(mc12111, file("versions/mapping-26.3-1.21.11.txt"))
     mc12111.link(mc12104)
     mc12104.link(mc12101)
