@@ -323,7 +323,10 @@ tasks.register("nativeHost") {
         def cargo = [System.getenv("CARGO"), home + "/.cargo/bin/" + exe].find { it != null && new File(it).isFile() } ?: "cargo"
         def out
         try {
-            def proc = new ProcessBuilder(cargo, "build", "--release", "--manifest-path", new File(crate, "Cargo.toml").absolutePath)
+            def cargoArgs = [cargo, "build", "--release", "--manifest-path", new File(crate, "Cargo.toml").absolutePath]
+            // 26.4 (versions/26.4/version.properties): Mth's sine table rounds its index, so the native twin must too
+            if (project.findProperty('mth_rounded_sine') == 'true') cargoArgs += ["--features", "rounded_sine"]
+            def proc = new ProcessBuilder(cargoArgs)
                     .redirectErrorStream(true).start()
             out = proc.inputStream.text
             if (proc.waitFor() != 0) {

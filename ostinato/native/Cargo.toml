@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 
+[features]
+# Minecraft 26.4 rounds Mth's sine-table index and mirrors negative angles (26.3 truncated it). Set by the 26.4 build.
+rounded_sine = []
+
 [profile.release]
 opt-level = 3
 lto = "fat"

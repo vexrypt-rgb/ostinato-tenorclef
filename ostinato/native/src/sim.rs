@@ -45,16 +45,35 @@ fn tables() -> &'static Tables {
     })
 }
 
-/// `PlayerSim.msin` (Mth.sin).
+/// `PlayerSim.msin` (Mth.sin, 26.3).
+#[cfg(not(feature = "rounded_sine"))]
 #[inline]
 pub fn msin(r: f64) -> f32 {
     tables().sin[((r * 10430.378350470453) as i64 & 0xFFFF) as usize]
 }
 
-/// `PlayerSim.mcos` (Mth.cos).
+/// `PlayerSim.mcos` (Mth.cos, 26.3).
+#[cfg(not(feature = "rounded_sine"))]
 #[inline]
 pub fn mcos(r: f64) -> f32 {
     tables().sin[((r * 10430.378350470453 + 16384.0) as i64 & 0xFFFF) as usize]
+}
+
+/// `PlayerSim.msin` (Mth.sin, 26.4: rounded index, negative angles mirrored).
+#[cfg(feature = "rounded_sine")]
+#[inline]
+pub fn msin(r: f64) -> f32 {
+    let t = &tables().sin;
+    if r >= 0.0 { t[((r * 10430.378350470453 + 0.5) as i64 & 0xFFFF) as usize] } else { -t[((-r * 10430.378350470453 + 0.5) as i64 & 0xFFFF) as usize] }
+}
+
+/// `PlayerSim.mcos` (Mth.cos, 26.4).
+#[cfg(feature = "rounded_sine")]
+#[inline]
+pub fn mcos(r: f64) -> f32 {
+    let t = &tables().sin;
+    let a = if r >= 0.0 { r } else { -r };
+    t[((a * 10430.378350470453 + 16384.0 + 0.5) as i64 & 0xFFFF) as usize]
 }
 
 /// `PlayerSim.modifiedFriction`.
