@@ -187,8 +187,8 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         float dp = actual.getPitch() - p.getXRot();
         float step = mouseStep();
         float cap = p.onClimbable() ? 8f : 32f;
-        dy = Math.round(net.minecraft.util.Mth.clamp(dy, -cap, cap) / step) * step;
-        dp = Math.round(net.minecraft.util.Mth.clamp(dp, -32f, 32f) / step) * step;
+        dy = Math.round(baritone.utils.Clamp.clamp(dy, -cap, cap) / step) * step;
+        dp = Math.round(baritone.utils.Clamp.clamp(dp, -32f, 32f) / step) * step;
         turnBy(p, dy, dp);
         float turnDeg = Math.max(Math.abs(dy), Math.abs(dp)); // Ostinato: how far this tick's mouse step moved
         BotContext botCtx = BotContextScope.currentOrNull();
@@ -208,7 +208,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         float step = mouseStep();
         float my = Math.round(dy * 0.6f / step) * step, mp = Math.round(dp * 0.6f / step) * step;
         frameFrom = new Rotation(cy, cp);
-        frameTo = new Rotation(cy + my, net.minecraft.util.Mth.clamp(cp + mp, -90f, 90f));
+        frameTo = new Rotation(cy + my, baritone.utils.Clamp.clamp(cp + mp, -90f, 90f));
         frameFromNanos = System.nanoTime();
     }
 
@@ -276,12 +276,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     /** One tick of the hand's yaw (the same model as {@link #humanStep}), for rollouts: returns the new camera yaw, speed in outVel[0]. */
     public static float modelYawStep(float cam, float vel, float target, float[] outVel) {
         float dy = net.minecraft.util.Mth.wrapDegrees(target - cam);
-        float want = Math.abs(dy) > 1.5f ? net.minecraft.util.Mth.clamp(dy * 0.6f, -HAND_MAX_YAW, HAND_MAX_YAW) : dy;
+        float want = Math.abs(dy) > 1.5f ? baritone.utils.Clamp.clamp(dy * 0.6f, -HAND_MAX_YAW, HAND_MAX_YAW) : dy;
         float acc = 12f + Math.abs(dy) * 0.5f;
-        float out = vel + net.minecraft.util.Mth.clamp(want - vel, -acc, acc);
+        float out = vel + baritone.utils.Clamp.clamp(want - vel, -acc, acc);
         if (Math.abs(dy) <= 1.5f) out = dy;
         if (Math.abs(dy) > 25f) out += vel * 0.12f;
-        if (FLICK_USER) out = net.minecraft.util.Mth.clamp(out, -flickCap(dy), flickCap(dy)); // Ostinato
+        if (FLICK_USER) out = baritone.utils.Clamp.clamp(out, -flickCap(dy), flickCap(dy)); // Ostinato
         outVel[0] = out;
         return cam + out;
     }
@@ -300,19 +300,19 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         }
         float cy = ctx.entity().getYRot(), cp = ctx.entity().getXRot();
         float dy = net.minecraft.util.Mth.wrapDegrees(want.getYaw() - cy), dp = want.getPitch() - cp;
-        float wantY = Math.abs(dy) > 1.5f ? net.minecraft.util.Mth.clamp(dy * 0.6f, -HAND_MAX_YAW, HAND_MAX_YAW) : dy;
-        float wantP = Math.abs(dp) > 1.5f ? net.minecraft.util.Mth.clamp(dp * 0.6f, -HAND_MAX_PITCH, HAND_MAX_PITCH) : dp;
+        float wantY = Math.abs(dy) > 1.5f ? baritone.utils.Clamp.clamp(dy * 0.6f, -HAND_MAX_YAW, HAND_MAX_YAW) : dy;
+        float wantP = Math.abs(dp) > 1.5f ? baritone.utils.Clamp.clamp(dp * 0.6f, -HAND_MAX_PITCH, HAND_MAX_PITCH) : dp;
         // acceleration limit scales with the size of the move: a flick may start hard, a nudge starts soft
         float accY = 12f + Math.abs(dy) * 0.5f, accP = 9f + Math.abs(dp) * 0.5f;
-        float outY = velYaw + net.minecraft.util.Mth.clamp(wantY - velYaw, -accY, accY);
-        float outP = velPitch + net.minecraft.util.Mth.clamp(wantP - velPitch, -accP, accP);
+        float outY = velYaw + baritone.utils.Clamp.clamp(wantY - velYaw, -accY, accY);
+        float outP = velPitch + baritone.utils.Clamp.clamp(wantP - velPitch, -accP, accP);
         if (Math.abs(dy) <= 1.5f) outY = dy; // fine aim lands exactly, never lags behind a moving target
         if (Math.abs(dp) <= 1.5f) outP = dp;
         // momentum carries a fast move slightly past; the next tick corrects it
         if (Math.abs(dy) > 25f) outY += velYaw * 0.12f;
         if (FLICK_USER) { // Ostinato: no faster than the user's own hand
-            outY = net.minecraft.util.Mth.clamp(outY, -flickCap(dy), flickCap(dy));
-            outP = net.minecraft.util.Mth.clamp(outP, -0.75f * flickCap(dp), 0.75f * flickCap(dp));
+            outY = baritone.utils.Clamp.clamp(outY, -flickCap(dy), flickCap(dy));
+            outP = baritone.utils.Clamp.clamp(outP, -0.75f * flickCap(dp), 0.75f * flickCap(dp));
         }
         outP += outY * 0.06f * (float) Math.signum(dp == 0 ? 1 : dp) * (Math.abs(dy) > 10f ? 1 : 0);
         double tremor = Math.min(1.0, Math.abs(dy) / 6.0) < 1.0 ? 0.08 : 0.0;
@@ -325,7 +325,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         float step = (float) (f * f * f * 8.0 * 0.15); // degrees per mouse count, as MouseHandler turns the player
         outY = Math.round(outY / step) * step;
         outP = Math.round(outP / step) * step;
-        return new Rotation(cy + outY, net.minecraft.util.Mth.clamp(cp + outP, -90f, 90f));
+        return new Rotation(cy + outY, baritone.utils.Clamp.clamp(cp + outP, -90f, 90f));
     }
 
     /**
@@ -524,7 +524,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             } catch (NumberFormatException ignored) {}
             if (capOverride > 0) cap = capOverride;
             if (cap < 1f) cap = 1f;
-            delta = net.minecraft.util.Mth.clamp(delta, -cap, cap);
+            delta = baritone.utils.Clamp.clamp(delta, -cap, cap);
             final double deltaPx = angleToMouse(delta); // yes, even the mouse movements use double
             return current + mouseToAngle(deltaPx);
         }

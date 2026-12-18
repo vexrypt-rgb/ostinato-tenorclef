@@ -30,3 +30,15 @@ jobs:
       - name: Compile errors
         if: always()
         run: grep -E "error:|What went wrong|Could not" build-264.log | head -600 || true
+      - name: 26.4 API probe (class signatures for the port)
+        if: always()
+        run: |
+          JAR=$(find ~/.gradle ostinato/.gradle -name 'minecraft-*26.4*.jar' -size +5M 2>/dev/null | grep -v sources | head -20)
+          echo "$JAR"
+          CP=$(echo "$JAR" | tr '\n' ':')
+          LIST=$(for j in $JAR; do unzip -Z1 "$j"; done | sort -u)
+          echo "== classes matching"; echo "$LIST" | grep -E 'RenderPipeline|DynamicTexture|NoiseColumn|RenderPassLayout|ChunkSectionLayer|KeyEvent|/Texture|AbstractTexture|SamplerCache|GuiGraphics' | grep -v '\$' | head -60
+          for c in net.minecraft.util.Mth net.minecraft.world.level.material.FlowingFluid net.minecraft.world.level.material.Fluids net.minecraft.world.level.block.FrostedIceBlock net.minecraft.client.input.KeyEvent net.minecraft.client.MouseHandler net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.network.protocol.game.ClientboundExplodePacket net.minecraft.tags.EntityTypeTags net.minecraft.world.level.levelgen.structure.StructureStart net.minecraft.world.level.levelgen.RandomState net.minecraft.client.renderer.texture.TextureManager net.minecraft.client.renderer.texture.AbstractTexture net.minecraft.client.gui.screens.Screen net.minecraft.client.renderer.chunk.ChunkSectionLayer net.minecraft.world.level.block.LiquidBlockContainer net.minecraft.world.entity.LivingEntity com.mojang.blaze3d.systems.CommandEncoder; do
+            echo "== $c"; javap -cp "$CP" -p "$c" 2>&1 | grep -iE 'clamp|FALLING|FLOWING|melts|KeyEvent\(|pos|Command|knock|POISON|REGEN|IMMUNE|valid|create|register|sampler|extract|render\(|Background|vertex|canPlaceLiquid|jumpInLiquid|createRenderPass' | head -40
+          done
+          for c in $(echo "$LIST" | grep -E 'RenderPipelines?\.class$|DynamicTexture\.class$|NoiseColumn\.class$|RenderPassLayout\.class$' | sed 's/\.class$//;s#/#.#g'); do echo "== $c"; javap -cp "$CP" -p "$c" 2>&1 | head -30; done

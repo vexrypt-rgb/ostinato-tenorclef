@@ -216,8 +216,8 @@ public final class Scherzo {
             // the fight's own aim point (CombatGeometry.aimPoint), on the box where the server will have it
             Vec3 eye = me.getEyePosition();
             double half = s.foeWidth() / 2 - 0.05;
-            return new Vec3(Mth.clamp(eye.x, p.x() - half, p.x() + half), Mth.clamp(eye.y, p.y() + 0.05 + 0.2, p.y() + s.foeHeight() - 0.05 - 0.1),
-                    Mth.clamp(eye.z, p.z() - half, p.z() + half));
+            return new Vec3(baritone.utils.Clamp.clamp(eye.x, p.x() - half, p.x() + half), baritone.utils.Clamp.clamp(eye.y, p.y() + 0.05 + 0.2, p.y() + s.foeHeight() - 0.05 - 0.1),
+                    baritone.utils.Clamp.clamp(eye.z, p.z() - half, p.z() + half));
         }
 
         @Override

@@ -38,9 +38,9 @@ final class CombatAim {
             double energy = 0.5 + Math.min(1.0, targetSpeed * 3);
             wanderVy = (wanderVy + rng.nextGaussian() * 0.12 * energy) * 0.82;
             wanderVp = (wanderVp + rng.nextGaussian() * 0.07 * energy) * 0.82;
-            wanderY = Mth.clamp((wanderY + wanderVy) * 0.96, -1.8, 1.8);
-            wanderP = Mth.clamp((wanderP + wanderVp) * 0.96, -1.0, 1.0);
-            r = new Rotation(r.getYaw() + (float) wanderY, Mth.clamp(r.getPitch() + (float) wanderP, -90f, 90f));
+            wanderY = baritone.utils.Clamp.clamp((wanderY + wanderVy) * 0.96, -1.8, 1.8);
+            wanderP = baritone.utils.Clamp.clamp((wanderP + wanderVp) * 0.96, -1.0, 1.0);
+            r = new Rotation(r.getYaw() + (float) wanderY, baritone.utils.Clamp.clamp(r.getPitch() + (float) wanderP, -90f, 90f));
         }
         aim(r, true);
     }

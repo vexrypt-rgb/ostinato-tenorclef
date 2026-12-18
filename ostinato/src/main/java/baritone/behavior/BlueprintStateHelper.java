@@ -474,7 +474,7 @@ public final class BlueprintStateHelper {
                             boolean robust = true;
                             for (float[] d : new float[][]{{0, 0}, {4, 0}, {-4, 0}, {0, 4}, {0, -4}}) {
                                 BlockState got = simulatePlacement(ctx.world(), ctx.player(), block, hit,
-                                        aim.getYaw() + d[0], Mth.clamp(aim.getPitch() + d[1], -90f, 90f), true);
+                                        aim.getYaw() + d[0], baritone.utils.Clamp.clamp(aim.getPitch() + d[1], -90f, 90f), true);
                                 if (got == null || !simulated.test(got)) {
                                     robust = false;
                                     break;

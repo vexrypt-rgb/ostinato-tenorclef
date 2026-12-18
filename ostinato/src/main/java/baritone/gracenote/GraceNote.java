@@ -424,8 +424,8 @@ public final class GraceNote extends Behavior implements IGraceNote {
     private Vec3 landingPoint(LocalPlayer p) {
         if (landingBlock == null) return null;
         Vec3 next = p.position().add(p.getDeltaMovement());
-        double x = Mth.clamp(next.x, landingBlock.getX() + 0.2, landingBlock.getX() + 0.8);
-        double z = Mth.clamp(next.z, landingBlock.getZ() + 0.2, landingBlock.getZ() + 0.8);
+        double x = baritone.utils.Clamp.clamp(next.x, landingBlock.getX() + 0.2, landingBlock.getX() + 0.8);
+        double z = baritone.utils.Clamp.clamp(next.z, landingBlock.getZ() + 0.2, landingBlock.getZ() + 0.8);
         return new Vec3(x, landingBlock.getY() + 0.5, z);
     }
 

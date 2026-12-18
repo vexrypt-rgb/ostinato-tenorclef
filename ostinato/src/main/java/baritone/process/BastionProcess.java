@@ -896,7 +896,7 @@ public final class BastionProcess extends BaritoneProcessHelper {
     private Vec3 clearAim(Player me, LivingEntity e) {
         Vec3 eye = me.getEyePosition(1.0F), best = null;
         net.minecraft.world.phys.AABB bb = e.getBoundingBox();
-        double[] xs = {Mth.clamp(eye.x, bb.minX, bb.maxX), (bb.minX + bb.maxX) / 2}, zs = {Mth.clamp(eye.z, bb.minZ, bb.maxZ), (bb.minZ + bb.maxZ) / 2};
+        double[] xs = {baritone.utils.Clamp.clamp(eye.x, bb.minX, bb.maxX), (bb.minX + bb.maxX) / 2}, zs = {baritone.utils.Clamp.clamp(eye.z, bb.minZ, bb.maxZ), (bb.minZ + bb.maxZ) / 2};
         for (double y = bb.maxY - 0.1; y >= bb.minY; y -= 0.25) {
             for (double x : xs) {
                 for (double z : zs) {
@@ -3705,7 +3705,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
         for (LivingEntity e : heavies) {
             if (!(e instanceof PiglinBrute) || !me.hasLineOfSight(e)) continue;
             net.minecraft.world.phys.AABB bb = e.getBoundingBox();
-            Vec3 near = new Vec3(net.minecraft.util.Mth.clamp(eye.x, bb.minX, bb.maxX), net.minecraft.util.Mth.clamp(eye.y, bb.minY, bb.maxY), net.minecraft.util.Mth.clamp(eye.z, bb.minZ, bb.maxZ));
+            Vec3 near = new Vec3(baritone.utils.Clamp.clamp(eye.x, bb.minX, bb.maxX), baritone.utils.Clamp.clamp(eye.y, bb.minY, bb.maxY), baritone.utils.Clamp.clamp(eye.z, bb.minZ, bb.maxZ));
             if (eye.distanceTo(near) < best) { best = eye.distanceTo(near); t = e; aim = near; }
         }
         if (t == null) return null;

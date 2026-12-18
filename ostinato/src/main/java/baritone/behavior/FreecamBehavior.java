@@ -493,7 +493,7 @@ public final class FreecamBehavior extends Behavior implements Helper {
             x = p.getX() + dx * max / d;
             z = p.getZ() + dz * max / d;
         }
-        double y = Mth.clamp(camera.getY(), p.level().getMinY(), p.level().getMaxY() + 1);
+        double y = baritone.utils.Clamp.clamp(camera.getY(), p.level().getMinY(), p.level().getMaxY() + 1);
         if (x != camera.getX() || y != camera.getY() || z != camera.getZ()) {
             camera.setPos(x, y, z);
             camera.setDeltaMovement(Vec3.ZERO);
