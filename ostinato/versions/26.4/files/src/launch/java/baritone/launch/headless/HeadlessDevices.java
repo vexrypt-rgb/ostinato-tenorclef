@@ -5,6 +5,7 @@
  */
 package baritone.launch.headless;
 
+import baritone.api.headless.HeadlessPolicy;
 import com.mojang.renderpearl.api.device.GpuDevice;
 
 /**
