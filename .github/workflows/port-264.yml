@@ -48,8 +48,8 @@ jobs:
       - name: TenorClef 26.4 against the 26.4 Ostinato jar
         continue-on-error: true
         run: |
+          JAR=$(ls -t ostinato/dist/baritone-unoptimized-fabric-*.jar ostinato/fabric/build/libs/baritone-unoptimized-fabric-*.jar 2>/dev/null | head -1 || true)
           set -o pipefail
-          JAR=$(ls -t ostinato/dist/baritone-unoptimized-fabric-*.jar ostinato/fabric/build/libs/baritone-unoptimized-fabric-*.jar 2>/dev/null | head -1)
           [ -n "$JAR" ] || { echo "no Ostinato 26.4 jar"; exit 1; }
           JAR=$(realpath "$JAR")
           cd tenorclef && chmod +x gradlew
