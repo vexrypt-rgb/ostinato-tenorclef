@@ -773,11 +773,11 @@ public final class FreecamBehavior extends Behavior implements Helper {
             double water = getFluidHeight(FluidTags.WATER);
             boolean deepWater = isInWater() && water > 0 && (!onGround() || water > getFluidJumpThreshold());
             if (deepWater) {
-                jumpInLiquid(FluidTags.WATER);
+                jumpInLiquid(baritone.utils.compat.GameCompat.liquid(FluidTags.WATER));
                 return;
             }
             if (isInLava() && !(onGround() && getFluidHeight(FluidTags.LAVA) > 0 && getFluidHeight(FluidTags.LAVA) <= getFluidJumpThreshold())) {
-                jumpInLiquid(FluidTags.LAVA);
+                jumpInLiquid(baritone.utils.compat.GameCompat.liquid(FluidTags.LAVA));
                 return;
             }
             if (onGround() && jumpCooldown == 0 && !isInWater() && !isInLava()) {

@@ -27,9 +27,10 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.pipeline.*;
+// RenderPipeline moved to blaze3d.pipeline in 26.4; the two wildcards find it on either version.
+import com.mojang.blaze3d.pipeline.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.blockentity.BeaconRenderer;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
@@ -51,7 +52,7 @@ public interface IRenderer {
     StagedVertexBuffer stagedVertexBuffer = new StagedVertexBuffer(() -> "Baritone Render", 256);
     IEntityRenderManager renderManager = (IEntityRenderManager) Minecraft.getInstance().getEntityRenderDispatcher();
     Settings settings = BaritoneAPI.getSettings();
-    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getLinesSnippet())
+    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(baritone.utils.compat.GameCompat.pipelines().getLinesSnippet())
         .withColorTargetState(new ColorTargetState(new BlendFunction(
             BlendFactor.SRC_ALPHA,
             BlendFactor.ONE_MINUS_SRC_ALPHA,
@@ -62,7 +63,7 @@ public interface IRenderer {
         .withCull(false)
         .buildSnippet();
 
-    RenderPipeline.Snippet BARITONE_BEACON_BEAM_SNIPPET = RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getMatricesFogSnippet())
+    RenderPipeline.Snippet BARITONE_BEACON_BEAM_SNIPPET = RenderPipeline.builder(baritone.utils.compat.GameCompat.pipelines().getMatricesFogSnippet())
             .withVertexShader("core/rendertype_beacon_beam")
             .withFragmentShader("core/rendertype_beacon_beam")
             .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
@@ -70,14 +71,14 @@ public interface IRenderer {
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .buildSnippet();
 
-    RenderPipeline BEACON_BEAM_OPAQUE = ((IRenderPipelines) new RenderPipelines()).baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+    RenderPipeline BEACON_BEAM_OPAQUE = baritone.utils.compat.GameCompat.pipelines().baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
             .withLocation("pipeline/baritone_beacon_beam_opaque")
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
             .withCull(true)
             .build());
 
-    RenderPipeline BEACON_BEAM_TRANSLUCENT = ((IRenderPipelines) new RenderPipelines()).baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+    RenderPipeline BEACON_BEAM_TRANSLUCENT = baritone.utils.compat.GameCompat.pipelines().baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
             .withLocation("pipeline/baritone_beacon_beam_translucent")
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
@@ -147,13 +148,7 @@ public interface IRenderer {
         if (info != null) {
             var preparedRenderType = renderType.prepare();
             var renderTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-            try (var renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Baritone Render Pass",
-                renderTarget.getColorTextureView(),
-                Optional.empty(),
-                renderTarget.getDepthTextureView(),
-                OptionalDouble.empty())
-            ) {
+            try (var renderPass = baritone.utils.compat.GameCompat.openPass(() -> "Baritone Render Pass", renderTarget)) {
                 preparedRenderType.drawFromBuffer(info, renderPass);
             }
         }

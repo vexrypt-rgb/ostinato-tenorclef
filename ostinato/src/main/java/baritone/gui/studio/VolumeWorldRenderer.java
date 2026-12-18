@@ -60,7 +60,7 @@ public final class VolumeWorldRenderer {
 
         if (blockFormat == null) {
             try {
-                blockFormat = ChunkSectionLayer.SOLID.vertexFormat() == DefaultVertexFormat.BLOCK;
+                blockFormat = baritone.utils.compat.GameCompat.solidLayerUsesBlockFormat();
             } catch (Throwable ignored) {
                 blockFormat = false;
             }

@@ -177,7 +177,12 @@ public final class RadialScreen extends Screen {
         return super.keyPressed(ev);
     }
 
-    @Override
+    /** 26.4 calls this one: its screen calls lost the mouse and partial-tick arguments. */
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        extractRenderState(g, baritone.utils.compat.GameCompat.guiMouseX(g), baritone.utils.compat.GameCompat.guiMouseY(g), baritone.utils.compat.GameCompat.guiPartialTicks(g));
+    }
+
+    /** 26.3 calls this one; on 26.4 the method above forwards here. */
     public void extractRenderState(GuiGraphicsExtractor ms, int mouseX, int mouseY, float partialTicks) {
         float cx = width * 0.5f;
         float cy = height * 0.5f;

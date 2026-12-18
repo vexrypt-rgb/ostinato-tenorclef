@@ -560,7 +560,7 @@ public final class ServerSpectate extends Behavior implements baritone.api.utils
             typeIdx++;
         }
         if (typeIdx < typing.length() || now < typeNext) return;
-        var enter = new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 13, 0);
+        var enter = baritone.utils.compat.GameCompat.keyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 13, 0);
         mc.keyboardHandler.keyPress(handle, 1, enter);
         mc.keyboardHandler.keyPress(handle, 0, enter);
         commandsSent++;
@@ -662,7 +662,7 @@ public final class ServerSpectate extends Behavior implements baritone.api.utils
 
     private void startClick(Minecraft mc, AbstractContainerScreen<?> cs, Slot sl, String name, long now) {
         double[] to = slotPx(mc, cs, sl);
-        path = HumanInput.cursorPath(mc.mouseHandler.xpos(), mc.mouseHandler.ypos(), to[0], to[1], rnd);
+        path = HumanInput.cursorPath(baritone.utils.compat.GameCompat.mouseX(mc), baritone.utils.compat.GameCompat.mouseY(mc), to[0], to[1], rnd);
         pathStart = now;
         pathContainer = cs.getMenu().containerId;
         pathSlot = sl.index;
@@ -690,7 +690,7 @@ public final class ServerSpectate extends Behavior implements baritone.api.utils
                 at = p;
                 break;
             }
-            double ox = mc.mouseHandler.xpos(), oy = mc.mouseHandler.ypos();
+            double ox = baritone.utils.compat.GameCompat.mouseX(mc), oy = baritone.utils.compat.GameCompat.mouseY(mc);
             mc.mouseHandler.onMove(handle, at[1], at[2], at[1] - ox, at[2] - oy);
             if (el >= path.get(path.size() - 1)[0]) {
                 path = null;
@@ -709,7 +709,7 @@ public final class ServerSpectate extends Behavior implements baritone.api.utils
 
     private static void key(Minecraft mc, int key, int keycode) {
         long h = mc.getWindow().handle();
-        var ev = new net.minecraft.client.input.KeyEvent(key, keycode, 0);
+        var ev = baritone.utils.compat.GameCompat.keyEvent(key, keycode, 0);
         mc.keyboardHandler.keyPress(h, 1, ev);
         mc.keyboardHandler.keyPress(h, 0, ev);
     }

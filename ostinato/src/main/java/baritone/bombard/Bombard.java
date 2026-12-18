@@ -160,7 +160,7 @@ public final class Bombard implements AbstractGameEventListener {
             droppedBooms = droppedBooms + 1;
             return;
         }
-        booms.add(new Boom(p.center().x, p.center().y, p.center().z, p.radius(), p.blockCount(), p.playerKnockback().isPresent()));
+        booms.add(new Boom(p.center().x, p.center().y, p.center().z, p.radius(), p.blockCount(), baritone.utils.compat.GameCompat.explosionPushedUs(p)));
     }
 
     @Override

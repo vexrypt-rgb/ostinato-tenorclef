@@ -2340,7 +2340,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
             public int lava(int x, int y, int z) {
                 var fs = w.getFluidState(new BlockPos(x, y, z));
                 if (!fs.is(net.minecraft.tags.FluidTags.LAVA)) return -1;
-                if (fs.isSource() || fs.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) return 0;
+                if (fs.isSource() || baritone.utils.compat.GameCompat.isFalling(fs)) return 0;
                 return Math.max(0, 8 - fs.getAmount());
             }
             public boolean open(int x, int y, int z) {
@@ -2358,7 +2358,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
             public int lava(int x, int y, int z) {
                 var fs = w.getFluidState(new BlockPos(x, y, z));
                 if (!fs.is(net.minecraft.tags.FluidTags.WATER)) return -1;
-                if (fs.isSource() || fs.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) return 0;
+                if (fs.isSource() || baritone.utils.compat.GameCompat.isFalling(fs)) return 0;
                 return Math.max(0, 8 - fs.getAmount());
             }
             public boolean open(int x, int y, int z) { return g.open(x, y, z); }
@@ -2959,7 +2959,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
             public int lava(int x, int y, int z) {
                 var fs = w.getFluidState(new BlockPos(x, y, z));
                 if (!fs.is(net.minecraft.tags.FluidTags.LAVA)) return -1;
-                if (fs.isSource() || fs.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) return 0;
+                if (fs.isSource() || baritone.utils.compat.GameCompat.isFalling(fs)) return 0;
                 return Math.max(0, 8 - fs.getAmount());
             }
             public boolean open(int x, int y, int z) {

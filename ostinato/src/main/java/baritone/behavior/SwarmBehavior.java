@@ -1684,8 +1684,8 @@ public final class SwarmBehavior extends Behavior implements Helper {
     private List<String> brigadierTwoArgCommands() {
         try {
             LocalPlayer player = ctx.localPlayer();
-            if (player != null && player.connection != null && player.connection.getCommands() != null) {
-                return WhisperDetector.inspectDispatcher(player.connection.getCommands());
+            if (player != null && player.connection != null && baritone.utils.compat.GameCompat.commands(player.connection) != null) {
+                return WhisperDetector.inspectDispatcher(baritone.utils.compat.GameCompat.commands(player.connection));
             }
         } catch (RuntimeException ignored) {
         }

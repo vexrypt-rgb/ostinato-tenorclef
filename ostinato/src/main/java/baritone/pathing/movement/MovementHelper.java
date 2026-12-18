@@ -610,7 +610,7 @@ public interface MovementHelper extends ActionCosts, Helper {
             if (up == Blocks.LILY_PAD || up instanceof CarpetBlock) {
                 return true;
             }
-            if (MovementHelper.isFlowing(x, y, z, state, bsi) || upState.getFluidState().getType() == Fluids.FLOWING_WATER) {
+            if (MovementHelper.isFlowing(x, y, z, state, bsi) || baritone.utils.compat.GameCompat.isFlowingWater(upState.getFluidState())) {
                 // the only scenario in which we can walk on flowing water is if it's under still water with jesus off
                 return isWater(upState) && !Baritone.settings().assumeWalkOnWater.value;
             }
@@ -665,7 +665,7 @@ public interface MovementHelper extends ActionCosts, Helper {
 
     static boolean canUseFrostWalker(CalculationContext context, BlockState state) {
         return context.frostWalker != 0
-                && state == FrostedIceBlock.meltsInto()
+                && state == baritone.utils.compat.GameCompat.frostedIceMeltsInto()
                 && state.getValue(LiquidBlock.LEVEL) == 0;
     }
 
@@ -685,7 +685,7 @@ public interface MovementHelper extends ActionCosts, Helper {
         }
         BlockState state = BlockStateInterface.get(ctx, pos);
         return hasFrostWalker
-                && state == FrostedIceBlock.meltsInto()
+                && state == baritone.utils.compat.GameCompat.frostedIceMeltsInto()
                 && state.getValue(LiquidBlock.LEVEL) == 0;
     }
 
@@ -1042,7 +1042,7 @@ public interface MovementHelper extends ActionCosts, Helper {
      */
     static boolean isWater(BlockState state) {
         Fluid f = state.getFluidState().getType();
-        return f == Fluids.WATER || f == Fluids.FLOWING_WATER;
+        return baritone.utils.compat.GameCompat.isWater(f);
     }
 
     /**
@@ -1059,7 +1059,7 @@ public interface MovementHelper extends ActionCosts, Helper {
 
     static boolean isLava(BlockState state) {
         Fluid f = state.getFluidState().getType();
-        return f == Fluids.LAVA || f == Fluids.FLOWING_LAVA;
+        return baritone.utils.compat.GameCompat.isLava(f);
     }
 
     /**

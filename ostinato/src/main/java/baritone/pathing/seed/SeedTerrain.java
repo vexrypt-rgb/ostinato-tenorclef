@@ -11,7 +11,9 @@ import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
-import net.minecraft.world.level.NoiseColumn;
+// NoiseColumn moved from world.level to world.level.levelgen in 26.4; the two wildcards find it on either version.
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,7 +62,7 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         var settings = p.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(key);
         var biome = p.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS); // base terrain does not read biomes
         ChunkGenerator gen = new NoiseBasedChunkGenerator(new FixedBiomeSource(biome), settings);
-        RandomState rs = RandomState.create(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
+        RandomState rs = baritone.utils.compat.GameCompat.randomState(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
         return new SeedTerrain(gen, rs, minY, height, capacity);
     }
 

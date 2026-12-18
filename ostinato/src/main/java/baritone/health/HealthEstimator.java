@@ -172,7 +172,7 @@ public final class HealthEstimator extends Behavior implements IHealthEstimator,
         Watch w = watches.get(e.getId());
         if (w != null && w.e == e) return w;
         w = new Watch(e);
-        w.t.kind(e instanceof Player, e.isInvertedHealAndHarm(), e.typeHolder().is(EntityTypeTags.IGNORES_POISON_AND_REGEN));
+        w.t.kind(e instanceof Player, e.isInvertedHealAndHarm(), baritone.utils.compat.GameCompat.ignoresPoisonAndRegen(e));
         w.t.max(e.getMaxHealth());
         w.seenTick = tick;
         if (w.trusted) w.t.exact(e.getHealth(), e.getAbsorptionAmount(), HealthTrack.Source.SYNCED);

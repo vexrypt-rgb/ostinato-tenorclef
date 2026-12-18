@@ -336,7 +336,7 @@ public final class GraceNote extends Behavior implements IGraceNote {
     /** As BucketItem.use picks the cell for a hit: a block that takes water takes it, else the cell on the hit face. */
     private BlockPos bucketCell(BlockPos hit, Direction face) {
         BlockState s = ctx.world().getBlockState(hit);
-        if (s.getBlock() instanceof LiquidBlockContainer c && c.canPlaceLiquid(ctx.entity(), ctx.world(), hit, s, Fluids.WATER)) {
+        if (s.getBlock() instanceof LiquidBlockContainer c && baritone.utils.compat.GameCompat.canPlaceWater(c, ctx.entity(), ctx.world(), hit, s)) {
             return hit;
         }
         return hit.relative(face);

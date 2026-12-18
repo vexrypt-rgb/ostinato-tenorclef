@@ -59,7 +59,7 @@ public final class ServerStructureSource {
                         if (chunk == null) continue;
                         for (Map.Entry<Structure, StructureStart> e : chunk.getAllStarts().entrySet()) {
                             StructureStart s = e.getValue();
-                            if (!s.isValid()) continue;
+                            if (s.getPieces().isEmpty()) continue; // same as isValid(), which 26.4 removed
                             // each start is stored in its own chunk only
                             ChunkPos sp = s.getChunkPos();
                             if (sp.x() != x || sp.z() != z) continue;
