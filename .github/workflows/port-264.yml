@@ -1,0 +1,32 @@
+name: Port to 26.4 (compile check)
+
+# Builds the 26.4 overlay so the port's compile errors can be read without a local Minecraft download.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ostinato-264:
+    name: Ostinato 26.4 compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Apply the 26.4 overlay and compile
+        run: |
+          cd ostinato && chmod +x gradlew scripts/use-version.sh
+          scripts/use-version.sh 26.4
+          printf 'allprojects { tasks.withType(JavaCompile).configureEach { options.compilerArgs += ["-Xmaxerrs", "5000"] } }\n' > /tmp/maxerrs.gradle
+          ./gradlew --no-daemon --continue -I /tmp/maxerrs.gradle compileJava 2>&1 | tee ../build-264.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Compile errors
+        if: always()
+        run: grep -E "error:|What went wrong|Could not" build-264.log | head -600 || true
