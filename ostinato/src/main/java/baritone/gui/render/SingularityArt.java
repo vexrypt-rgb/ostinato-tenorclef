@@ -19,12 +19,8 @@
 package baritone.gui.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 import java.util.concurrent.CompletableFuture;
@@ -256,15 +252,7 @@ public final class SingularityArt {
                 img.setPixel(x, y, px[y * w + x]);
             }
         }
-        Minecraft.getInstance().getTextureManager().register(id, new LinearTexture(id.toString(), img));
-    }
-
-    /** DynamicTexture that samples linearly, so the pictures stay smooth when scaled up. */
-    private static final class LinearTexture extends DynamicTexture {
-        LinearTexture(String label, NativeImage img) {
-            super(() -> label, img);
-            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-        }
+        ArtTextures.upload(id, img);
     }
 
     /** Full-screen space: dark gradient, nebula, and twinkling stars nudged by the mouse for a little parallax. */
@@ -331,7 +319,7 @@ public final class SingularityArt {
         ms.pose().pushMatrix();
         ms.pose().translate(x, y);
         ms.pose().scale(w / uw, h / vh);
-        ms.blit(RenderPipelines.GUI_TEXTURED, id, 0, 0, u, v, uw, vh, tw, th, (alpha << 24) | 0xFFFFFF);
+        ArtTextures.blit(ms, id, u, v, uw, vh, tw, th, (alpha << 24) | 0xFFFFFF);
         ms.pose().popMatrix();
     }
 }

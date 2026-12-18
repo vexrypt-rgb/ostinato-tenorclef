@@ -3,6 +3,9 @@
  */
 package baritone.gracenote;
 
+import baritone.utils.compat.GameCompat;
+import baritone.utils.Clamp;
+
 import baritone.utils.player.ControlInput; // Ostinato: controls-only action mailbox
 import net.minecraft.world.entity.player.Player;
 
@@ -336,7 +339,7 @@ public final class GraceNote extends Behavior implements IGraceNote {
     /** As BucketItem.use picks the cell for a hit: a block that takes water takes it, else the cell on the hit face. */
     private BlockPos bucketCell(BlockPos hit, Direction face) {
         BlockState s = ctx.world().getBlockState(hit);
-        if (s.getBlock() instanceof LiquidBlockContainer c && c.canPlaceLiquid(ctx.entity(), ctx.world(), hit, s, Fluids.WATER)) {
+        if (s.getBlock() instanceof LiquidBlockContainer c && GameCompat.canPlaceWater(c, ctx.entity(), ctx.world(), hit, s)) {
             return hit;
         }
         return hit.relative(face);
@@ -380,7 +383,7 @@ public final class GraceNote extends Behavior implements IGraceNote {
             evaporates = Boolean.TRUE.equals(ctx.world().environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, targetCell));
             BlockState s = ctx.world().getBlockState(targetCell);
             replaceable = s.isAir() || s.canBeReplaced(Fluids.WATER)
-                    || s.getBlock() instanceof LiquidBlockContainer c && c.canPlaceLiquid(p, ctx.world(), targetCell, s, Fluids.WATER);
+                    || s.getBlock() instanceof LiquidBlockContainer c && GameCompat.canPlaceWater(c, p, ctx.world(), targetCell, s);
         }
         if (f.landingTicks() >= 0) owned = plannedFallOwns(f);
         int ready = readyTicks(p) + (p.isUsingItem() ? 1 : 0);
@@ -424,8 +427,8 @@ public final class GraceNote extends Behavior implements IGraceNote {
     private Vec3 landingPoint(LocalPlayer p) {
         if (landingBlock == null) return null;
         Vec3 next = p.position().add(p.getDeltaMovement());
-        double x = Mth.clamp(next.x, landingBlock.getX() + 0.2, landingBlock.getX() + 0.8);
-        double z = Mth.clamp(next.z, landingBlock.getZ() + 0.2, landingBlock.getZ() + 0.8);
+        double x = Clamp.clamp(next.x, landingBlock.getX() + 0.2, landingBlock.getX() + 0.8);
+        double z = Clamp.clamp(next.z, landingBlock.getZ() + 0.2, landingBlock.getZ() + 0.8);
         return new Vec3(x, landingBlock.getY() + 0.5, z);
     }
 
