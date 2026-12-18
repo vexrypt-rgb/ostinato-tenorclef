@@ -33,12 +33,16 @@ jobs:
       - name: 26.4 API probe (class signatures for the port)
         if: always()
         run: |
-          JAR=$(find ~/.gradle ostinato/.gradle -name 'minecraft-*26.4*.jar' -size +5M 2>/dev/null | grep -v sources | head -20)
-          echo "$JAR"
-          CP=$(echo "$JAR" | tr '\n' ':')
-          LIST=$(for j in $JAR; do unzip -Z1 "$j"; done | sort -u)
-          echo "== classes matching"; echo "$LIST" | grep -E 'RenderPipeline|DynamicTexture|NoiseColumn|RenderPassLayout|ChunkSectionLayer|KeyEvent|/Texture|AbstractTexture|SamplerCache|GuiGraphics' | grep -v '\$' | head -60
-          for c in net.minecraft.util.Mth net.minecraft.world.level.material.FlowingFluid net.minecraft.world.level.material.Fluids net.minecraft.world.level.block.FrostedIceBlock net.minecraft.client.input.KeyEvent net.minecraft.client.MouseHandler net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.network.protocol.game.ClientboundExplodePacket net.minecraft.tags.EntityTypeTags net.minecraft.world.level.levelgen.structure.StructureStart net.minecraft.world.level.levelgen.RandomState net.minecraft.client.renderer.texture.TextureManager net.minecraft.client.renderer.texture.AbstractTexture net.minecraft.client.gui.screens.Screen net.minecraft.client.renderer.chunk.ChunkSectionLayer net.minecraft.world.level.block.LiquidBlockContainer net.minecraft.world.entity.LivingEntity com.mojang.blaze3d.systems.CommandEncoder; do
-            echo "== $c"; javap -cp "$CP" -p "$c" 2>&1 | grep -iE 'clamp|FALLING|FLOWING|melts|KeyEvent\(|pos|Command|knock|POISON|REGEN|IMMUNE|valid|create|register|sampler|extract|render\(|Background|vertex|canPlaceLiquid|jumpInLiquid|createRenderPass' | head -40
-          done
-          for c in $(echo "$LIST" | grep -E 'RenderPipelines?\.class$|DynamicTexture\.class$|NoiseColumn\.class$|RenderPassLayout\.class$' | sed 's/\.class$//;s#/#.#g'); do echo "== $c"; javap -cp "$CP" -p "$c" 2>&1 | head -30; done
+          JAR=$(find ~/.gradle -name 'minecraft-26.4-minecraft-none-merged+fixed-official.jar' | head -1)
+          [ -n "$JAR" ] || JAR=$(find ~/.gradle -name 'minecraft-26.4-client.jar' | head -1)
+          LIB=$(find ~/.gradle/caches/modules-2 -name '*.jar' | tr '\n' ':')
+          CP="$JAR:$LIB"
+          full() { echo "== $1"; javap -cp "$CP" "$1" 2>&1 | grep -v 'lambda\$' | cut -c1-260 | head -${2:-60}; }
+          for c in net.minecraft.world.level.material.FluidState net.minecraft.world.level.block.FrostedIceBlock net.minecraft.world.level.block.IceBlock net.minecraft.client.input.KeyEvent net.minecraft.client.MouseHandler net.minecraft.network.protocol.game.ClientboundExplodePacket net.minecraft.world.level.levelgen.structure.StructureStart net.minecraft.world.level.levelgen.NoiseColumn net.minecraft.world.level.chunk.BlockColumn net.minecraft.world.level.block.LiquidBlockContainer net.minecraft.client.renderer.texture.TextureManager net.minecraft.client.renderer.chunk.ChunkSectionLayer net.minecraft.client.renderer.RenderPassLayouts com.mojang.renderpearl.api.pipeline.RenderPassLayout net.minecraft.client.gui.GuiGraphicsExtractor; do full $c; done
+          javap -cp "$CP" -p net.minecraft.world.level.levelgen.RandomState | grep -E 'static'
+          javap -cp "$CP" net.minecraft.client.multiplayer.ClientPacketListener | grep -iE 'dispatcher|command|suggest'
+          javap -cp "$CP" net.minecraft.client.renderer.rendertype.RenderType 2>&1 | head -40
+          javap -cp "$CP" net.minecraft.client.renderer.RenderType 2>&1 | head -5
+          javap -cp "$CP" com.mojang.blaze3d.systems.RenderSystem | grep -iE 'device|sampler|encoder' | head
+          echo "$(unzip -Z1 "$JAR")" | grep -iE 'CommandEncoder|GpuDevice|StagedVertexBuffer|RenderTarget\.class|ScreenRect|DeltaTracker' | head -20
+          for c in $(unzip -Z1 "$JAR" | grep -E '/(CommandEncoder|StagedVertexBuffer|RenderTarget)\.class$' | sed 's/\.class$//;s#/#.#g'); do full $c 50; done
