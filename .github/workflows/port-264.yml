@@ -28,6 +28,7 @@ jobs:
           ./gradlew --no-daemon --continue -I /tmp/maxerrs.gradle compileJava compileLaunchJava compileTestJava 2>&1 | tee ../build-264.log
           test "${PIPESTATUS[0]}" -eq 0
       - name: Ostinato 26.4 tests
+        id: tests
         continue-on-error: true
         run: |
           set -o pipefail
@@ -68,6 +69,7 @@ jobs:
           CP="$JAR:$LIB"
           full() { echo "== $1"; javap -cp "$CP" "$1" 2>&1 | grep -v 'lambda\$' | cut -c1-260 | head -${2:-60}; }
           for c in net.minecraft.world.level.material.FluidState net.minecraft.world.level.block.FrostedIceBlock net.minecraft.world.level.block.IceBlock net.minecraft.client.input.KeyEvent net.minecraft.client.MouseHandler net.minecraft.network.protocol.game.ClientboundExplodePacket net.minecraft.world.level.levelgen.structure.StructureStart net.minecraft.world.level.levelgen.NoiseColumn net.minecraft.world.level.chunk.BlockColumn net.minecraft.world.level.block.LiquidBlockContainer net.minecraft.client.renderer.texture.TextureManager net.minecraft.client.renderer.chunk.ChunkSectionLayer net.minecraft.client.renderer.RenderPassLayouts com.mojang.renderpearl.api.pipeline.RenderPassLayout net.minecraft.client.gui.GuiGraphicsExtractor; do full $c; done
+          javap -cp "$CP" -c -p net.minecraft.util.Mth | grep -E -A24 'public static float (sin|cos)\(double\)' | head -60
           javap -cp "$CP" -p net.minecraft.world.level.levelgen.RandomState | grep -E 'static'
           javap -cp "$CP" net.minecraft.client.multiplayer.ClientPacketListener | grep -iE 'dispatcher|command|suggest'
           javap -cp "$CP" net.minecraft.client.renderer.rendertype.RenderType 2>&1 | head -40
@@ -75,3 +77,8 @@ jobs:
           javap -cp "$CP" com.mojang.blaze3d.systems.RenderSystem | grep -iE 'device|sampler|encoder' | head
           echo "$(unzip -Z1 "$JAR")" | grep -iE 'CommandEncoder|GpuDevice|StagedVertexBuffer|RenderTarget\.class|ScreenRect|DeltaTracker' | head -20
           for c in $(unzip -Z1 "$JAR" | grep -E '/(CommandEncoder|StagedVertexBuffer|RenderTarget)\.class$' | sed 's/\.class$//;s#/#.#g'); do full $c 50; done
+      - name: The 26.4 tests must pass
+        if: always() && steps.tests.outcome == 'failure'
+        run: |
+          grep -E "FAILED|tests completed" test-264.log | head -40
+          exit 1
