@@ -246,9 +246,18 @@ dependencies {
             modImplementation files(resolveOstinatoJar(11601))
         } else if (mcVersion == 12104) {
             modImplementation files(resolveOstinatoJar(12104))
-        } else if (mcVersion == 260300 || mcVersion == 260400) {
-            // 26.x is unobfuscated (mojmap), so plain implementation.
-            implementation files(resolveOstinatoJar(mcVersion))
+        } else if (mcVersion == 260300) {
+            // 26.3 is unobfuscated (mojmap), so plain implementation.
+            implementation files(resolveOstinatoJar(260300))
+        } else if (mcVersion == 260400) {
+            // 26.4 has no pinned jar yet. Without -PostinatoJar.26.4 the module is only configured (so 26.3-only builds
+            // keep working); compiling it then fails on the missing Baritone classes, which says what to pass.
+            def pinned = file("${rootProject.projectDir}/libs/${ostinatoLibsJar[260400]}")
+            if (project.findProperty("ostinatoJar.${project.name}") || project.findProperty('ostinatoJar') || pinned.isFile()) {
+                implementation files(resolveOstinatoJar(260400))
+            } else {
+                println "[altoclef] No Ostinato jar for 26.4: pass -PostinatoJar.26.4=<jar> to compile this module"
+            }
         } else if (mcVersion == 12111) {
             modImplementation files(resolveOstinatoJar(12111))
         } else {
