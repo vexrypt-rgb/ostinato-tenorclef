@@ -17,6 +17,8 @@
 
 package baritone.behavior;
 
+import baritone.utils.Clamp;
+
 import baritone.Baritone;
 import baritone.api.BaritoneAPI;
 import baritone.health.DamageMath;
@@ -269,7 +271,7 @@ final class FreecamSpar {
         if (at == null) {
             Vec3 eye = ghost.getEyePosition();
             AABB b = camera.getBoundingBox().deflate(0.1);
-            at = new Vec3(baritone.utils.Clamp.clamp(eye.x, b.minX, b.maxX), baritone.utils.Clamp.clamp(eye.y, b.minY, b.maxY), baritone.utils.Clamp.clamp(eye.z, b.minZ, b.maxZ));
+            at = new Vec3(Clamp.clamp(eye.x, b.minX, b.maxX), Clamp.clamp(eye.y, b.minY, b.maxY), Clamp.clamp(eye.z, b.minZ, b.maxZ));
         }
         Vec3 d = at.subtract(ghost.getEyePosition());
         float yaw = (float) Math.toDegrees(Mth.atan2(-d.x, d.z));
@@ -277,13 +279,13 @@ final class FreecamSpar {
         float[] vel = {yawVel};
         float ny = LookBehavior.modelYawStep(gYaw, yawVel, yaw, vel); // the bot's own hand model
         yawVel = vel[0];
-        float np = gPitch + baritone.utils.Clamp.clamp(pitch - gPitch, -20, 20);
+        float np = gPitch + Clamp.clamp(pitch - gPitch, -20, 20);
         ghost.setYRot(ny);
         ghost.setYHeadRot(ny);
         ghost.setYBodyRot(ny);
-        ghost.setXRot(baritone.utils.Clamp.clamp(np, -90, 90));
+        ghost.setXRot(Clamp.clamp(np, -90, 90));
         gYaw = ny;
-        gPitch = baritone.utils.Clamp.clamp(np, -90, 90);
+        gPitch = Clamp.clamp(np, -90, 90);
     }
 
     // Ostinato: the ghost's own aim; a RemotePlayer's tick may pull its rotation back toward the last network value

@@ -17,6 +17,8 @@
 
 package baritone.utils;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.Baritone;
 import baritone.api.BaritoneAPI;
 import baritone.api.pathing.goals.GoalBlock;
@@ -66,13 +68,13 @@ public class GuiClick extends Screen implements Helper {
 
     /** 26.4 calls this one: its screen calls lost the mouse and partial-tick arguments. */
     public void extractRenderState(GuiGraphicsExtractor g) {
-        extractRenderState(g, baritone.utils.compat.GameCompat.guiMouseX(g), baritone.utils.compat.GameCompat.guiMouseY(g), baritone.utils.compat.GameCompat.guiPartialTicks(g));
+        extractRenderState(g, GameCompat.guiMouseX(g), GameCompat.guiMouseY(g), GameCompat.guiPartialTicks(g));
     }
 
     /** 26.3 calls this one; on 26.4 the method above forwards here. */
     public void extractRenderState(GuiGraphicsExtractor grapics, int mouseX, int mouseY, float partialTicks) {
-        double mx = baritone.utils.compat.GameCompat.mouseX(mc);
-        double my = baritone.utils.compat.GameCompat.mouseY(mc);
+        double mx = GameCompat.mouseX(mc);
+        double my = GameCompat.mouseY(mc);
 
         my = mc.getWindow().getScreenHeight() - my;
         my *= mc.getWindow().getHeight() / (double) mc.getWindow().getScreenHeight();
@@ -92,7 +94,7 @@ public class GuiClick extends Screen implements Helper {
 
     /** 26.4 calls this one: its screen calls lost the mouse and partial-tick arguments. */
     public void extractBackground(GuiGraphicsExtractor g) {
-        extractBackground(g, baritone.utils.compat.GameCompat.guiMouseX(g), baritone.utils.compat.GameCompat.guiMouseY(g), baritone.utils.compat.GameCompat.guiPartialTicks(g));
+        extractBackground(g, GameCompat.guiMouseX(g), GameCompat.guiMouseY(g), GameCompat.guiPartialTicks(g));
     }
 
     /** 26.3 calls this one; on 26.4 the method above forwards here. */

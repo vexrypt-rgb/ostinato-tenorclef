@@ -116,7 +116,7 @@ public final class GameCompat {
     }
 
     public static boolean canPlaceWater(LiquidBlockContainer c, LivingEntity e, BlockGetter level, BlockPos pos, BlockState s) {
-        return c.canPlaceLiquid(e, level, pos, s, Fluids.WATER.getSource(false));
+        return c.canPlaceLiquid(e, level, pos, s, Fluids.WATER.defaultFluidState());
     }
 
     /** What LivingEntity.jumpInLiquid takes on this version. */
@@ -135,6 +135,11 @@ public final class GameCompat {
     public static RenderPass openPass(Supplier<String> label, RenderTarget target) {
         return RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 label, RenderPassLayouts.COLOR_DEPTH, target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty());
+    }
+
+    /** What RenderSetup.builder takes on this version: 26.4 asks for a pipeline per transparency stage. */
+    public static java.util.function.Function<net.minecraft.client.renderer.oit.OitStage, com.mojang.blaze3d.pipeline.RenderPipeline> forSetup(com.mojang.blaze3d.pipeline.RenderPipeline p) {
+        return stage -> p;
     }
 
     /** The vanilla pipeline registry, seen through Baritone's mixin accessor. */

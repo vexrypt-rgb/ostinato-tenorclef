@@ -16,6 +16,8 @@
  */
 
 package baritone.pathing.movement.movements;
+
+import baritone.utils.Clamp;
 import baritone.utils.player.ControlInput; // Ostinato: controls-only action mailbox
 
 import net.minecraft.world.entity.player.Player;
@@ -755,8 +757,8 @@ public class MovementFall extends Movement {
 
     // a hair into the wall, so the ray ends up past the face instead of rounding off short of it
     private static Vec3 faceSpot(BlockPos cell, Direction side, Vec3 eye, double height) {
-        double x = side.getStepX() != 0 ? cell.getX() + 0.5 + 0.51 * side.getStepX() : baritone.utils.Clamp.clamp(eye.x, cell.getX() + 0.15, cell.getX() + 0.85);
-        double z = side.getStepZ() != 0 ? cell.getZ() + 0.5 + 0.51 * side.getStepZ() : baritone.utils.Clamp.clamp(eye.z, cell.getZ() + 0.15, cell.getZ() + 0.85);
+        double x = side.getStepX() != 0 ? cell.getX() + 0.5 + 0.51 * side.getStepX() : Clamp.clamp(eye.x, cell.getX() + 0.15, cell.getX() + 0.85);
+        double z = side.getStepZ() != 0 ? cell.getZ() + 0.5 + 0.51 * side.getStepZ() : Clamp.clamp(eye.z, cell.getZ() + 0.15, cell.getZ() + 0.85);
         return new Vec3(x, cell.getY() + height, z);
     }
 

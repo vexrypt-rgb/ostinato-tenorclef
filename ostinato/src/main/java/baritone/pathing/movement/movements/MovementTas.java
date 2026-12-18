@@ -17,6 +17,8 @@
 
 package baritone.pathing.movement.movements;
 
+import baritone.utils.Clamp;
+
 import baritone.Baritone;
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.Goal;
@@ -275,7 +277,7 @@ public class MovementTas extends Movement {
         double bestD = Double.MAX_VALUE, bx = s.x, bz = s.z;
         for (double[] b : floor) {
             if (b[4] < s.y - 0.01 || b[4] > s.y + 0.01) continue;
-            double cx = baritone.utils.Clamp.clamp(x + 0.5, b[0] - h, b[3] + h), cz = baritone.utils.Clamp.clamp(z + 0.5, b[2] - h, b[5] + h);
+            double cx = Clamp.clamp(x + 0.5, b[0] - h, b[3] + h), cz = Clamp.clamp(z + 0.5, b[2] - h, b[5] + h);
             if (PlayerSim.floor(cx) != x || PlayerSim.floor(cz) != z) continue; // stay on the node
             double d = (cx - x - 0.5) * (cx - x - 0.5) + (cz - z - 0.5) * (cz - z - 0.5);
             if (d < bestD) {

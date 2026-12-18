@@ -18,6 +18,8 @@
 
 package baritone.gui.screen;
 
+import baritone.utils.compat.GameCompat;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import baritone.Baritone;
 import baritone.api.BaritoneAPI;
@@ -630,7 +632,7 @@ public final class OstinatoScreen extends Screen {
 
     /** 26.4 calls this one: its screen calls lost the mouse and partial-tick arguments. */
     public void extractRenderState(GuiGraphicsExtractor g) {
-        extractRenderState(g, baritone.utils.compat.GameCompat.guiMouseX(g), baritone.utils.compat.GameCompat.guiMouseY(g), baritone.utils.compat.GameCompat.guiPartialTicks(g));
+        extractRenderState(g, GameCompat.guiMouseX(g), GameCompat.guiMouseY(g), GameCompat.guiPartialTicks(g));
     }
 
     /** 26.3 calls this one; on 26.4 the method above forwards here. */

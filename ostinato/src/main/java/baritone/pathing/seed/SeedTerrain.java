@@ -3,6 +3,8 @@
  */
 package baritone.pathing.seed;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.pathing.SeedPlan;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.core.HolderLookup;
@@ -62,7 +64,7 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         var settings = p.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(key);
         var biome = p.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS); // base terrain does not read biomes
         ChunkGenerator gen = new NoiseBasedChunkGenerator(new FixedBiomeSource(biome), settings);
-        RandomState rs = baritone.utils.compat.GameCompat.randomState(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
+        RandomState rs = GameCompat.randomState(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
         return new SeedTerrain(gen, rs, minY, height, capacity);
     }
 

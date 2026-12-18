@@ -132,6 +132,11 @@ public final class GameCompat {
                 label, target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty());
     }
 
+    /** What RenderSetup.builder takes on this version. */
+    public static com.mojang.renderpearl.api.pipeline.RenderPipeline forSetup(com.mojang.renderpearl.api.pipeline.RenderPipeline p) {
+        return p;
+    }
+
     /** The vanilla pipeline registry, seen through Baritone's mixin accessor. */
     public static baritone.utils.accessor.IRenderPipelines pipelines() {
         return (baritone.utils.accessor.IRenderPipelines) new RenderPipelines();

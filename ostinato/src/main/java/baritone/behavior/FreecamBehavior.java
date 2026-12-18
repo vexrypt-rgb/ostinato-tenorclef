@@ -17,6 +17,9 @@
 
 package baritone.behavior;
 
+import baritone.utils.compat.GameCompat;
+import baritone.utils.Clamp;
+
 import net.minecraft.world.entity.player.Player;
 
 import baritone.api.BaritoneAPI;
@@ -493,7 +496,7 @@ public final class FreecamBehavior extends Behavior implements Helper {
             x = p.getX() + dx * max / d;
             z = p.getZ() + dz * max / d;
         }
-        double y = baritone.utils.Clamp.clamp(camera.getY(), p.level().getMinY(), p.level().getMaxY() + 1);
+        double y = Clamp.clamp(camera.getY(), p.level().getMinY(), p.level().getMaxY() + 1);
         if (x != camera.getX() || y != camera.getY() || z != camera.getZ()) {
             camera.setPos(x, y, z);
             camera.setDeltaMovement(Vec3.ZERO);
@@ -773,11 +776,11 @@ public final class FreecamBehavior extends Behavior implements Helper {
             double water = getFluidHeight(FluidTags.WATER);
             boolean deepWater = isInWater() && water > 0 && (!onGround() || water > getFluidJumpThreshold());
             if (deepWater) {
-                jumpInLiquid(baritone.utils.compat.GameCompat.liquid(FluidTags.WATER));
+                jumpInLiquid(GameCompat.liquid(FluidTags.WATER));
                 return;
             }
             if (isInLava() && !(onGround() && getFluidHeight(FluidTags.LAVA) > 0 && getFluidHeight(FluidTags.LAVA) <= getFluidJumpThreshold())) {
-                jumpInLiquid(baritone.utils.compat.GameCompat.liquid(FluidTags.LAVA));
+                jumpInLiquid(GameCompat.liquid(FluidTags.LAVA));
                 return;
             }
             if (onGround() && jumpCooldown == 0 && !isInWater() && !isInLava()) {

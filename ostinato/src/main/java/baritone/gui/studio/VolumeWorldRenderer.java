@@ -17,6 +17,8 @@
 
 package baritone.gui.studio;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.api.event.events.RenderEvent;
 import baritone.utils.IRenderer;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -60,7 +62,7 @@ public final class VolumeWorldRenderer {
 
         if (blockFormat == null) {
             try {
-                blockFormat = baritone.utils.compat.GameCompat.solidLayerUsesBlockFormat();
+                blockFormat = GameCompat.solidLayerUsesBlockFormat();
             } catch (Throwable ignored) {
                 blockFormat = false;
             }

@@ -3,6 +3,8 @@
  */
 package baritone.bombard;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.api.IBaritone;
 import baritone.api.bombard.BombardPermit;
 import baritone.api.event.events.PacketEvent;
@@ -160,7 +162,7 @@ public final class Bombard implements AbstractGameEventListener {
             droppedBooms = droppedBooms + 1;
             return;
         }
-        booms.add(new Boom(p.center().x, p.center().y, p.center().z, p.radius(), p.blockCount(), baritone.utils.compat.GameCompat.explosionPushedUs(p)));
+        booms.add(new Boom(p.center().x, p.center().y, p.center().z, p.radius(), p.blockCount(), GameCompat.explosionPushedUs(p)));
     }
 
     @Override

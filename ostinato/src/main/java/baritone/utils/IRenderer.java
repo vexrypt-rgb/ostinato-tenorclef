@@ -17,6 +17,8 @@
 
 package baritone.utils;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.api.BaritoneAPI;
 import baritone.api.Settings;
 import baritone.utils.accessor.IEntityRenderManager;
@@ -52,7 +54,7 @@ public interface IRenderer {
     StagedVertexBuffer stagedVertexBuffer = new StagedVertexBuffer(() -> "Baritone Render", 256);
     IEntityRenderManager renderManager = (IEntityRenderManager) Minecraft.getInstance().getEntityRenderDispatcher();
     Settings settings = BaritoneAPI.getSettings();
-    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(baritone.utils.compat.GameCompat.pipelines().getLinesSnippet())
+    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(GameCompat.pipelines().getLinesSnippet())
         .withColorTargetState(new ColorTargetState(new BlendFunction(
             BlendFactor.SRC_ALPHA,
             BlendFactor.ONE_MINUS_SRC_ALPHA,
@@ -63,7 +65,7 @@ public interface IRenderer {
         .withCull(false)
         .buildSnippet();
 
-    RenderPipeline.Snippet BARITONE_BEACON_BEAM_SNIPPET = RenderPipeline.builder(baritone.utils.compat.GameCompat.pipelines().getMatricesFogSnippet())
+    RenderPipeline.Snippet BARITONE_BEACON_BEAM_SNIPPET = RenderPipeline.builder(GameCompat.pipelines().getMatricesFogSnippet())
             .withVertexShader("core/rendertype_beacon_beam")
             .withFragmentShader("core/rendertype_beacon_beam")
             .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
@@ -71,14 +73,14 @@ public interface IRenderer {
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .buildSnippet();
 
-    RenderPipeline BEACON_BEAM_OPAQUE = baritone.utils.compat.GameCompat.pipelines().baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+    RenderPipeline BEACON_BEAM_OPAQUE = GameCompat.pipelines().baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
             .withLocation("pipeline/baritone_beacon_beam_opaque")
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
             .withCull(true)
             .build());
 
-    RenderPipeline BEACON_BEAM_TRANSLUCENT = baritone.utils.compat.GameCompat.pipelines().baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+    RenderPipeline BEACON_BEAM_TRANSLUCENT = GameCompat.pipelines().baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
             .withLocation("pipeline/baritone_beacon_beam_translucent")
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
@@ -87,18 +89,18 @@ public interface IRenderer {
 
     RenderType linesWithDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
         "renderType/baritone_lines_with_depth",
-        RenderSetup.builder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
+        RenderSetup.builder(GameCompat.forSetup(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
             .withLocation("pipelines/baritone_lines_with_depth")
             .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
-            .build())
+            .build()))
             .createRenderSetup()
     );
     RenderType linesNoDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
         "renderType/baritone_lines_no_depth",
-        RenderSetup.builder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
+        RenderSetup.builder(GameCompat.forSetup(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
                 .withLocation("pipelines/baritone_lines_no_depth")
                 .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
-                .build())
+                .build()))
             .createRenderSetup()
     );
 
@@ -106,7 +108,7 @@ public interface IRenderer {
     BiFunction<Identifier, Boolean, RenderType> BEACON_BEAM = Util.memoize(
             (identifier, boolean_) -> ((IRenderType) RenderTypes.beaconBeam(BeaconRenderer.BEAM_LOCATION, boolean_)).createRenderType(
                     boolean_ ? "renderType/baritone_beacon_beam_translucent" : "renderType/baritone_beacon_beam_opaque",
-            RenderSetup.builder(boolean_ ? BEACON_BEAM_TRANSLUCENT : BEACON_BEAM_OPAQUE)
+            RenderSetup.builder(GameCompat.forSetup(boolean_ ? BEACON_BEAM_TRANSLUCENT : BEACON_BEAM_OPAQUE))
                     .withTexture("Sampler0", identifier)
                     .sortOnUpload()
                     .createRenderSetup())
@@ -148,7 +150,7 @@ public interface IRenderer {
         if (info != null) {
             var preparedRenderType = renderType.prepare();
             var renderTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-            try (var renderPass = baritone.utils.compat.GameCompat.openPass(() -> "Baritone Render Pass", renderTarget)) {
+            try (var renderPass = GameCompat.openPass(() -> "Baritone Render Pass", renderTarget)) {
                 preparedRenderType.drawFromBuffer(info, renderPass);
             }
         }

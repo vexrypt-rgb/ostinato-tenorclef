@@ -1,5 +1,7 @@
 package baritone.process;
 
+import baritone.utils.Clamp;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.CombatRules;
@@ -64,7 +66,7 @@ final class CombatGeometry {
     /** The point of a hitbox nearest the eye, a little inside it. */
     static Vec3 aimPoint(Vec3 eye, AABB box) {
         AABB b = box.deflate(0.05);
-        return new Vec3(baritone.utils.Clamp.clamp(eye.x, b.minX, b.maxX), baritone.utils.Clamp.clamp(eye.y, b.minY + 0.2, b.maxY - 0.1), baritone.utils.Clamp.clamp(eye.z, b.minZ, b.maxZ));
+        return new Vec3(Clamp.clamp(eye.x, b.minX, b.maxX), Clamp.clamp(eye.y, b.minY + 0.2, b.maxY - 0.1), Clamp.clamp(eye.z, b.minZ, b.maxZ));
     }
 
     /** getSeenPercent for an anchor: its own block is gone when it blows, but walls between us and it still stop the rays. */
@@ -123,15 +125,15 @@ final class CombatGeometry {
     static double horizontalBoxDist(Player me, Entity t) {
         Vec3 eye = me.getEyePosition();
         AABB b = t.getBoundingBox();
-        double cx = baritone.utils.Clamp.clamp(eye.x, b.minX, b.maxX);
-        double cz = baritone.utils.Clamp.clamp(eye.z, b.minZ, b.maxZ);
+        double cx = Clamp.clamp(eye.x, b.minX, b.maxX);
+        double cz = Clamp.clamp(eye.z, b.minZ, b.maxZ);
         return Math.hypot(eye.x - cx, eye.z - cz);
     }
 
     static double exactReach(Player me, Entity t) {
         Vec3 eye = me.getEyePosition();
         AABB b = t.getBoundingBox();
-        return eye.distanceTo(new Vec3(baritone.utils.Clamp.clamp(eye.x, b.minX, b.maxX), baritone.utils.Clamp.clamp(eye.y, b.minY, b.maxY), baritone.utils.Clamp.clamp(eye.z, b.minZ, b.maxZ)));
+        return eye.distanceTo(new Vec3(Clamp.clamp(eye.x, b.minX, b.maxX), Clamp.clamp(eye.y, b.minY, b.maxY), Clamp.clamp(eye.z, b.minZ, b.maxZ)));
     }
 
     static double eyeToBox(Player me, LivingEntity t) {
