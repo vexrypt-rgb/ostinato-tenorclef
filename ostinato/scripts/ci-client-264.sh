@@ -19,7 +19,9 @@ grep -q "Done (" "$OUT/server.log" || { echo "the server didn't start"; tail -20
 export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
 Xvfb :99 -screen 0 1280x720x24 +extension GLX +extension RENDER -nolisten tcp >/dev/null 2>&1 &
 XVFB=$!
+export __GLX_VENDOR_LIBRARY_NAME=mesa
 sleep 2
+glxinfo -B 2>&1 | head -12
 cd "$ROOT/ostinato"
 # A first launch opens the accessibility screen first; a player clicks past it once.
 for d in fabric/run fabric/run/client run run/client; do
@@ -46,6 +48,7 @@ for i in $(seq 1 120); do
   kill -0 $GAME 2>/dev/null || break
   if grep -q "OstinatoCI joined the game" "$OUT/server.log"; then joined=1; break; fi
 done
+for p in $(pgrep -f KnotClient); do echo "== client process env"; tr '\0' '\n' < /proc/$p/environ | grep -E "^(DISPLAY|LIBGL|__GLX|XDG|SDL)" ; done
 LOG=$(find "$ROOT/ostinato" -path '*logs/latest.log' 2>/dev/null | head -1)
 GAMEDIR=$( [ -n "$LOG" ] && dirname "$(dirname "$LOG")" )
 if [ $joined -eq 1 ] && [ -n "$GAMEDIR" ]; then
