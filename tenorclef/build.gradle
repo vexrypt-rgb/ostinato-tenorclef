@@ -5,7 +5,7 @@ buildscript {
     project.ext.mcVersion = "${major}${minor.padLeft(2, '0')}${(patch ?: '').padLeft(2, '0')}" as int
 
     dependencies {
-        classpath 'fabric-loom:fabric-loom.gradle.plugin:1.16.3'
+        classpath 'fabric-loom:fabric-loom.gradle.plugin:1.17.21'
     }
 }
 
