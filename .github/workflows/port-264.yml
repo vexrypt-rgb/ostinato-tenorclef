@@ -98,11 +98,13 @@ jobs:
           curl -s 'https://api.github.com/repos/ReplayMod/preprocessor/commits?per_page=12' | grep -E '"sha"|"date"|"message"' | head -48 || true
       - name: Try each Loom on Java 21
         run: |
+          set +e
           : > /tmp/dummy.jar
-          cd tenorclef && chmod +x gradlew
+          cd tenorclef
+          sed -i 's/version "dc13fe6d5b"/version "c2041a34ae"/' root.gradle.kts && chmod +x gradlew
           vers=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-loom/maven-metadata.xml | grep -oE '<version>1\.(1[6-9]|20)\.[0-9]+</version>' | sed 's/<[^>]*>//g' | sort -V | awk -F. '{k=$1"."$2; last[k]=$0} END {for (k in last) print last[k]}' | sort -V)
           for v in $vers; do
-            git checkout -q -- build.gradle root.gradle.kts gradle/wrapper/gradle-wrapper.properties
+            git checkout -q -- build.gradle gradle/wrapper/gradle-wrapper.properties
             sed -i "s/fabric-loom.gradle.plugin:[0-9.]*/fabric-loom.gradle.plugin:$v/" build.gradle
             sed -i "s/id(\"fabric-loom\") version \"[0-9.]*\"/id(\"fabric-loom\") version \"$v\"/" root.gradle.kts
             for g in 9.4.1 9.9.0; do
