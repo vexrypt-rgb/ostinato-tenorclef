@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25.0.1'
+          java-version: '25'
           cache: gradle
       - name: Apply the 26.4 overlay and compile
         run: |
@@ -78,39 +78,3 @@ jobs:
           grep -E "FAILED|tests completed" test-264.log | head -40
           for f in ostinato/build/test-results/test/*.xml; do grep -l "<failure" "$f" >/dev/null 2>&1 && grep -A3 "<failure" "$f" | cut -c1-300 | head -8; done | head -120
           exit 1
-
-  loom-probe:
-    name: Which Loom sets up 26.4 with Gradle on Java 21 (probe)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Versions on offer
-        run: |
-          curl -s https://maven.fabricmc.net/net/fabricmc/fabric-loom/maven-metadata.xml | grep -oE '<version>1\.(1[5-9]|2[0-9])\.[0-9]+</version>' | sed 's/<[^>]*>//g' | tr '\n' ' '; echo
-          curl -s 'https://api.github.com/repos/ReplayMod/preprocessor/commits?per_page=12' | grep -E '"sha"|"date"|"message"' | head -48 || true
-      - name: Try each Loom on Java 21
-        run: |
-          set +e
-          : > /tmp/dummy.jar
-          cd tenorclef
-          sed -i 's/version "dc13fe6d5b"/version "c2041a34ae"/' root.gradle.kts && chmod +x gradlew
-          vers=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-loom/maven-metadata.xml | grep -oE '<version>1\.(1[6-9]|20)\.[0-9]+</version>' | sed 's/<[^>]*>//g' | sort -V | awk -F. '{k=$1"."$2; last[k]=$0} END {for (k in last) print last[k]}' | sort -V)
-          for v in $vers; do
-            git checkout -q -- build.gradle gradle/wrapper/gradle-wrapper.properties
-            sed -i "s/fabric-loom.gradle.plugin:[0-9.]*/fabric-loom.gradle.plugin:$v/" build.gradle
-            sed -i "s/id(\"fabric-loom\") version \"[0-9.]*\"/id(\"fabric-loom\") version \"$v\"/" root.gradle.kts
-            for g in 9.4.1 9.9.0; do
-              sed -i "s/gradle-[0-9.]*-bin.zip/gradle-$g-bin.zip/" gradle/wrapper/gradle-wrapper.properties
-              timeout 900 ./gradlew --no-daemon -q -Pwith264 -PostinatoJar=/tmp/dummy.jar -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64 :26.4:help > /tmp/out.txt 2>&1
-              echo "== Loom $v, Gradle $g: exit $?"; grep -E "What went wrong|requires|NumberFormat|Could not|> " /tmp/out.txt | head -4
-            done
-          done
-          git checkout -q -- .

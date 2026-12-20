@@ -1,6 +1,6 @@
 plugins {
-    id("fabric-loom") version "1.20.1" apply false
-    id("com.replaymod.preprocess") version "dc13fe6d5b"
+    id("fabric-loom") version "1.16.3" apply false
+    id("com.replaymod.preprocess") version "c2041a34ae"
 }
 
 subprojects {
