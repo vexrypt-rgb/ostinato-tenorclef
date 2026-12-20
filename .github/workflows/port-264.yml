@@ -53,10 +53,12 @@ jobs:
           [ -n "$JAR" ] || { echo "no Ostinato 26.4 jar"; exit 1; }
           JAR=$(realpath "$JAR")
           cd tenorclef && chmod +x gradlew
-          ./gradlew --no-daemon --max-workers=2 --continue -I /tmp/maxerrs.gradle -Pwith264 "-PostinatoJar.26.4=$JAR" "-PostinatoJar.26.3=$JAR" :26.4:compileJava 2>&1 | tee ../tc-264.log
+          ./gradlew --no-daemon --max-workers=2 --continue -I /tmp/maxerrs.gradle -Pwith264 "-PostinatoJar.26.4=$JAR" "-PostinatoJar.26.3=$JAR" :26.4:compileJava --stacktrace 2>&1 | tee ../tc-264.log
       - name: TenorClef 26.4 errors
         if: always()
-        run: grep -E "error:|What went wrong|Could not" tc-264.log | head -400 || true
+        run: |
+          grep -E "error:|What went wrong|Could not" tc-264.log | head -400 || true
+          grep -B2 -A40 "NumberFormatException" tc-264.log | grep -E "Exception|^\s+at (net\.fabricmc|com\.replaymod|org\.gradle\.api|build_|Build_|settings_)" | head -40 || true
       - name: Compile errors
         if: always()
         run: grep -E "error:|What went wrong|Could not" build-264.log | head -600 || true
