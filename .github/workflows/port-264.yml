@@ -53,12 +53,10 @@ jobs:
           [ -n "$JAR" ] || { echo "no Ostinato 26.4 jar"; exit 1; }
           JAR=$(realpath "$JAR")
           cd tenorclef && chmod +x gradlew
-          ./gradlew --no-daemon --max-workers=2 --continue -I /tmp/maxerrs.gradle -Pwith264 "-PostinatoJar.26.4=$JAR" "-PostinatoJar.26.3=$JAR" :26.4:compileJava --stacktrace 2>&1 | tee ../tc-264.log
+          ./gradlew --no-daemon --max-workers=2 --continue -I /tmp/maxerrs.gradle -Pwith264 "-PostinatoJar.26.4=$JAR" "-PostinatoJar.26.3=$JAR" :26.4:compileJava 2>&1 | tee ../tc-264.log
       - name: TenorClef 26.4 errors
         if: always()
-        run: |
-          grep -E "error:|What went wrong|Could not" tc-264.log | head -400 || true
-          grep -B2 -A40 "NumberFormatException" tc-264.log | grep -E "Exception|^\s+at (net\.fabricmc|com\.replaymod|org\.gradle\.api|build_|Build_|settings_)" | head -40 || true
+        run: grep -E "error:|What went wrong|Could not" tc-264.log | head -400 || true
       - name: Compile errors
         if: always()
         run: grep -E "error:|What went wrong|Could not" build-264.log | head -600 || true
@@ -80,3 +78,29 @@ jobs:
           grep -E "FAILED|tests completed" test-264.log | head -40
           for f in ostinato/build/test-results/test/*.xml; do grep -l "<failure" "$f" >/dev/null 2>&1 && grep -A3 "<failure" "$f" | cut -c1-300 | head -8; done | head -120
           exit 1
+
+  client:
+    name: Ostinato 26.4 in the real client
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Virtual screen and software graphics
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 imagemagick
+      - name: Apply the 26.4 overlay
+        run: cd ostinato && chmod +x gradlew scripts/use-version.sh && scripts/use-version.sh 26.4
+      - name: Join a local 26.4 server and run two commands
+        run: ostinato/scripts/ci-client-264.sh
+      - name: Screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ostinato-264-client
+          path: |
+            ci-client/*.png
+            ci-client/*.log
+          if-no-files-found: ignore
