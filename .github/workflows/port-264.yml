@@ -68,8 +68,9 @@ jobs:
           # The jar alone is enough for javap here; the whole Gradle cache made the class path too long.
           javap -cp "$JAR" -c -p net.minecraft.util.Mth > /tmp/mth.txt
           grep -E -A48 'public static float (sin|cos)\(double\)' /tmp/mth.txt | head -100
-          sed -n '/static {}/,$p' /tmp/mth.txt | head -80
-          javap -cp "$JAR" -c -p net.minecraft.world.level.levelgen.NoiseColumn | head -80
+          echo "== Mth SIN fill lambda"; awk '/lambda\$static\$/{p=1} p{print} p&&/^$/{exit}' /tmp/mth.txt | head -60
+          echo "== NoiseColumn"; javap -cp "$JAR" -c -p net.minecraft.world.level.levelgen.NoiseColumn | sed -n '/getBlock(int)/,/^$/p;/setBlock/,/^$/p'
+          echo "== getBaseColumn"; javap -cp "$JAR" -c -p net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator | awk '/getBaseColumn|iterateNoiseColumn/{p=1} p{print} p&&/^$/{p=0}' | head -200
       - name: The 26.4 tests must pass
         if: always() && steps.tests.outcome == 'failure'
         run: |
