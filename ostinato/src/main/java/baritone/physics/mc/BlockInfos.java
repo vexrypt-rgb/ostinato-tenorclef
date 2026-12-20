@@ -3,6 +3,8 @@
  */
 package baritone.physics.mc;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.physics.BlockInfo;
 import it.unimi.dsi.fastutil.doubles.DoubleList;
 import net.minecraft.core.BlockPos;
@@ -98,7 +100,7 @@ final class BlockInfos {
 
         if (!fs.isEmpty()) {
             byte type = fs.is(FluidTags.WATER) ? BlockInfo.FLUID_WATER : fs.is(FluidTags.LAVA) ? BlockInfo.FLUID_LAVA : BlockInfo.FLUID_NONE;
-            if (type != BlockInfo.FLUID_NONE) i.fluid(type, fs.getOwnHeight(), fs.getAmount(), fs.getValueOrElse(FlowingFluid.FALLING, false));
+            if (type != BlockInfo.FLUID_NONE) i.fluid(type, fs.getOwnHeight(), fs.getAmount(), GameCompat.isFalling(fs));
         }
         if (perPosition(state)) return i.build(); // shape filled in per position
         VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());

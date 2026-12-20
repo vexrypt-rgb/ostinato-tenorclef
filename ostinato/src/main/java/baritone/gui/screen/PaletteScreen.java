@@ -1,5 +1,7 @@
 package baritone.gui.screen;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.Baritone;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
@@ -232,7 +234,12 @@ public final class PaletteScreen extends Screen {
         return super.mouseClicked(ev, dbl);
     }
 
-    @Override
+    /** 26.4 calls this one: its screen calls lost the mouse and partial-tick arguments. */
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        extractRenderState(g, GameCompat.guiMouseX(g), GameCompat.guiMouseY(g), GameCompat.guiPartialTicks(g));
+    }
+
+    /** 26.3 calls this one; on 26.4 the method above forwards here. */
     public void extractRenderState(GuiGraphicsExtractor ms, int mouseX, int mouseY, float partialTicks) {
         int accent = Theme.accent();
         float w = Math.min(460f, width - 32f);

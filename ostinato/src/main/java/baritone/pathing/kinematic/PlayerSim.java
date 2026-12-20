@@ -1,5 +1,6 @@
 package baritone.pathing.kinematic;
 
+import baritone.utils.compat.SineTable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -104,21 +105,14 @@ public final class PlayerSim {
      */
     static final double MINOR_COS = StrictMath.cos(0.13962633907794952);
 
-    /** Mth's 65536-entry sine table, built with StrictMath so the native port builds the same one. */
-    private static final float[] SIN = new float[65536];
-
-    static {
-        for (int i = 0; i < SIN.length; i++) SIN[i] = (float) StrictMath.sin(i / 10430.378350470453);
-    }
-
-    /** Mth.sin. */
+    /** Mth.sin (SineTable has this version's table and rounding). */
     public static float msin(double r) {
-        return SIN[(int) ((long) (r * 10430.378350470453) & 0xFFFFL)];
+        return SineTable.sin(r);
     }
 
     /** Mth.cos. */
     public static float mcos(double r) {
-        return SIN[(int) ((long) (r * 10430.378350470453 + 16384.0) & 0xFFFFL)];
+        return SineTable.cos(r);
     }
 
     /** LivingEntity.computeModifiedFriction with a modifier of 1. */

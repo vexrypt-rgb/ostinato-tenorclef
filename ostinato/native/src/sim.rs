@@ -36,25 +36,58 @@ struct Tables {
     minor_cos: f64,
 }
 
+/// Mth's sine table. 26.4 (the `rounded_sine` feature) sets the four quarter turns exactly after the fill.
+fn sine_table() -> Vec<f32> {
+    #[allow(unused_mut)]
+    let mut t: Vec<f32> = (0..65536).map(|i| sin(i as f64 / 10430.378350470453) as f32).collect();
+    #[cfg(feature = "rounded_sine")]
+    {
+        t[0] = 0.0;
+        t[16384] = 1.0;
+        t[32768] = 0.0;
+        t[49152] = -1.0;
+    }
+    t
+}
+
 /// `PlayerSim.SIN` (Mth's table, from `StrictMath.sin`) and `MINOR_COS`.
 fn tables() -> &'static Tables {
     static T: OnceLock<Tables> = OnceLock::new();
     T.get_or_init(|| Tables {
-        sin: (0..65536).map(|i| sin(i as f64 / 10430.378350470453) as f32).collect(),
+        sin: sine_table(),
         minor_cos: cos(0.13962633907794952),
     })
 }
 
-/// `PlayerSim.msin` (Mth.sin).
+/// `PlayerSim.msin` (Mth.sin, 26.3).
+#[cfg(not(feature = "rounded_sine"))]
 #[inline]
 pub fn msin(r: f64) -> f32 {
     tables().sin[((r * 10430.378350470453) as i64 & 0xFFFF) as usize]
 }
 
-/// `PlayerSim.mcos` (Mth.cos).
+/// `PlayerSim.mcos` (Mth.cos, 26.3).
+#[cfg(not(feature = "rounded_sine"))]
 #[inline]
 pub fn mcos(r: f64) -> f32 {
     tables().sin[((r * 10430.378350470453 + 16384.0) as i64 & 0xFFFF) as usize]
+}
+
+/// `PlayerSim.msin` (Mth.sin, 26.4: rounded index, negative angles mirrored).
+#[cfg(feature = "rounded_sine")]
+#[inline]
+pub fn msin(r: f64) -> f32 {
+    let t = &tables().sin;
+    if r >= 0.0 { t[((r * 10430.378350470453 + 0.5) as i64 & 0xFFFF) as usize] } else { -t[((-r * 10430.378350470453 + 0.5) as i64 & 0xFFFF) as usize] }
+}
+
+/// `PlayerSim.mcos` (Mth.cos, 26.4).
+#[cfg(feature = "rounded_sine")]
+#[inline]
+pub fn mcos(r: f64) -> f32 {
+    let t = &tables().sin;
+    let a = if r >= 0.0 { r } else { -r };
+    t[((a * 10430.378350470453 + 16384.0 + 0.5) as i64 & 0xFFFF) as usize]
 }
 
 /// `PlayerSim.modifiedFriction`.

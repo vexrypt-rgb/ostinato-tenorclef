@@ -1,0 +1,80 @@
+name: Port to 26.4 (compile check)
+
+# Builds the 26.4 overlay so the port's compile errors can be read without a local Minecraft download.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ostinato-264:
+    name: Ostinato 26.4 compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Apply the 26.4 overlay and compile
+        run: |
+          cd ostinato && chmod +x gradlew scripts/use-version.sh
+          scripts/use-version.sh 26.4
+          printf 'allprojects { tasks.withType(JavaCompile).configureEach { options.compilerArgs += ["-Xmaxerrs", "5000"] } }\n' > /tmp/maxerrs.gradle
+          ./gradlew --no-daemon --continue -I /tmp/maxerrs.gradle compileJava compileLaunchJava compileTestJava 2>&1 | tee ../build-264.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Ostinato 26.4 tests
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd ostinato && ./gradlew --no-daemon --continue test 2>&1 | tee ../test-264.log | grep -E "FAILED|tests completed|BUILD" | head -80
+      - name: Build the 26.4 fabric jar
+        run: |
+          cd ostinato
+          ./gradlew --no-daemon --max-workers=2 :fabric:build -x test || echo "fabric build reported failure; looking for the unoptimized jar anyway"
+          ls -l dist/ fabric/build/libs/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ostinato-fabric-26.4
+          path: |
+            ostinato/dist/baritone-unoptimized-fabric-*.jar
+            ostinato/fabric/build/libs/baritone-unoptimized-fabric-*.jar
+          if-no-files-found: warn
+      - name: TenorClef 26.4 against the 26.4 Ostinato jar
+        continue-on-error: true
+        run: |
+          JAR=$(ls -t ostinato/dist/baritone-unoptimized-fabric-*.jar ostinato/fabric/build/libs/baritone-unoptimized-fabric-*.jar 2>/dev/null | head -1 || true)
+          set -o pipefail
+          [ -n "$JAR" ] || { echo "no Ostinato 26.4 jar"; exit 1; }
+          JAR=$(realpath "$JAR")
+          cd tenorclef && chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 --continue -I /tmp/maxerrs.gradle -Pwith264 "-PostinatoJar.26.4=$JAR" "-PostinatoJar.26.3=$JAR" :26.4:compileJava 2>&1 | tee ../tc-264.log
+      - name: TenorClef 26.4 errors
+        if: always()
+        run: grep -E "error:|What went wrong|Could not" tc-264.log | head -400 || true
+      - name: Compile errors
+        if: always()
+        run: grep -E "error:|What went wrong|Could not" build-264.log | head -600 || true
+      - name: 26.4 API probe (class signatures for the port)
+        if: always()
+        run: |
+          JAR=$(find ~/.gradle -name 'minecraft-26.4-minecraft-none-merged+fixed-official.jar' | head -1)
+          [ -n "$JAR" ] || JAR=$(find ~/.gradle -name 'minecraft-26.4-client.jar' | head -1)
+          # The jar alone is enough for javap here; the whole Gradle cache made the class path too long.
+          javap -cp "$JAR" -c -p net.minecraft.util.Mth > /tmp/mth.txt
+          grep -E -A48 'public static float (sin|cos)\(double\)' /tmp/mth.txt | head -100
+          echo "== Mth SIN fill lambda"; awk '/lambda\$static\$/{p=1} p{print} p&&/^$/{exit}' /tmp/mth.txt | head -60
+          echo "== NoiseColumn"; javap -cp "$JAR" -c -p net.minecraft.world.level.levelgen.NoiseColumn | sed -n '/getBlock(int)/,/^$/p;/setBlock/,/^$/p'
+          echo "== NoiseChunk.prepareColumn"; javap -cp "$JAR" -c -p net.minecraft.world.level.levelgen.NoiseChunk | awk '/prepareColumn/{p=1} p{print} p&&/^$/{p=0}' | head -160
+          echo "== getBaseColumn"; javap -cp "$JAR" -c -p net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator | awk '/getBaseColumn|iterateNoiseColumn/{p=1} p{print} p&&/^$/{p=0}' | head -200
+      - name: The 26.4 tests must pass
+        if: always() && steps.tests.outcome == 'failure'
+        run: |
+          grep -E "FAILED|tests completed" test-264.log | head -40
+          for f in ostinato/build/test-results/test/*.xml; do grep -l "<failure" "$f" >/dev/null 2>&1 && grep -A3 "<failure" "$f" | cut -c1-300 | head -8; done | head -120
+          exit 1

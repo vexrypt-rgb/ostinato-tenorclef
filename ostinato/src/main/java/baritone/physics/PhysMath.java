@@ -3,22 +3,18 @@
  */
 package baritone.physics;
 
+import baritone.utils.compat.SineTable;
+
 /** Ostinato: the parts of vanilla's Mth the engine needs, bit for bit (sin/cos are vanilla's 65536-entry table). */
 public final class PhysMath {
     private PhysMath() {}
 
-    private static final float[] SIN = new float[65536];
-
-    static {
-        for (int i = 0; i < SIN.length; i++) SIN[i] = (float) Math.sin(i / 10430.378350470453);
-    }
-
     public static float sin(double r) {
-        return SIN[(int) ((long) (r * 10430.378350470453) & 0xFFFFL)];
+        return SineTable.sin(r);
     }
 
     public static float cos(double r) {
-        return SIN[(int) ((long) (r * 10430.378350470453 + 16384.0) & 0xFFFFL)];
+        return SineTable.cos(r);
     }
 
     /** Mth.equal(double, double). */

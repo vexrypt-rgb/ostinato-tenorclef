@@ -1,5 +1,8 @@
 package baritone.process;
 
+import baritone.utils.compat.GameCompat;
+import baritone.utils.Clamp;
+
 import baritone.utils.player.ControlInput; // Ostinato: controls-only action mailbox
 
 import baritone.bastion.OutsideTrade;
@@ -896,7 +899,7 @@ public final class BastionProcess extends BaritoneProcessHelper {
     private Vec3 clearAim(Player me, LivingEntity e) {
         Vec3 eye = me.getEyePosition(1.0F), best = null;
         net.minecraft.world.phys.AABB bb = e.getBoundingBox();
-        double[] xs = {Mth.clamp(eye.x, bb.minX, bb.maxX), (bb.minX + bb.maxX) / 2}, zs = {Mth.clamp(eye.z, bb.minZ, bb.maxZ), (bb.minZ + bb.maxZ) / 2};
+        double[] xs = {Clamp.clamp(eye.x, bb.minX, bb.maxX), (bb.minX + bb.maxX) / 2}, zs = {Clamp.clamp(eye.z, bb.minZ, bb.maxZ), (bb.minZ + bb.maxZ) / 2};
         for (double y = bb.maxY - 0.1; y >= bb.minY; y -= 0.25) {
             for (double x : xs) {
                 for (double z : zs) {
@@ -2340,7 +2343,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
             public int lava(int x, int y, int z) {
                 var fs = w.getFluidState(new BlockPos(x, y, z));
                 if (!fs.is(net.minecraft.tags.FluidTags.LAVA)) return -1;
-                if (fs.isSource() || fs.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) return 0;
+                if (fs.isSource() || GameCompat.isFalling(fs)) return 0;
                 return Math.max(0, 8 - fs.getAmount());
             }
             public boolean open(int x, int y, int z) {
@@ -2358,7 +2361,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
             public int lava(int x, int y, int z) {
                 var fs = w.getFluidState(new BlockPos(x, y, z));
                 if (!fs.is(net.minecraft.tags.FluidTags.WATER)) return -1;
-                if (fs.isSource() || fs.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) return 0;
+                if (fs.isSource() || GameCompat.isFalling(fs)) return 0;
                 return Math.max(0, 8 - fs.getAmount());
             }
             public boolean open(int x, int y, int z) { return g.open(x, y, z); }
@@ -2959,7 +2962,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
             public int lava(int x, int y, int z) {
                 var fs = w.getFluidState(new BlockPos(x, y, z));
                 if (!fs.is(net.minecraft.tags.FluidTags.LAVA)) return -1;
-                if (fs.isSource() || fs.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) return 0;
+                if (fs.isSource() || GameCompat.isFalling(fs)) return 0;
                 return Math.max(0, 8 - fs.getAmount());
             }
             public boolean open(int x, int y, int z) {
@@ -3705,7 +3708,7 @@ if (!solid(n) && !solid(n.above()) && !water(n) && !water(n.above())) {
         for (LivingEntity e : heavies) {
             if (!(e instanceof PiglinBrute) || !me.hasLineOfSight(e)) continue;
             net.minecraft.world.phys.AABB bb = e.getBoundingBox();
-            Vec3 near = new Vec3(net.minecraft.util.Mth.clamp(eye.x, bb.minX, bb.maxX), net.minecraft.util.Mth.clamp(eye.y, bb.minY, bb.maxY), net.minecraft.util.Mth.clamp(eye.z, bb.minZ, bb.maxZ));
+            Vec3 near = new Vec3(Clamp.clamp(eye.x, bb.minX, bb.maxX), Clamp.clamp(eye.y, bb.minY, bb.maxY), Clamp.clamp(eye.z, bb.minZ, bb.maxZ));
             if (eye.distanceTo(near) < best) { best = eye.distanceTo(near); t = e; aim = near; }
         }
         if (t == null) return null;

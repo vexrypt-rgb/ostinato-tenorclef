@@ -3,6 +3,8 @@
  */
 package baritone.pathing.seed;
 
+import baritone.utils.compat.GameCompat;
+
 import baritone.pathing.SeedPlan;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.core.HolderLookup;
@@ -11,9 +13,12 @@ import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
-import net.minecraft.world.level.NoiseColumn;
+// NoiseColumn moved from world.level to world.level.levelgen in 26.4; the two wildcards find it on either version.
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.FixedBiomeSource;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
@@ -35,6 +40,11 @@ public final class SeedTerrain implements SeedPlan.Predictor {
     private final RandomState random;
     private final LevelHeightAccessor height;
     private final int capacity;
+    /**
+     * The dimension's default block (stone, netherrack, end stone). On 26.4 the base column leaves a cell null where
+     * the aquifer says "the default block", and vanilla fills it in later; 26.3 already stored the block.
+     */
+    private final BlockState solid;
     private final Long2ObjectLinkedOpenHashMap<NoiseColumn> columns = new Long2ObjectLinkedOpenHashMap<>();
     /** Columns generated and nanoseconds spent generating them, for the benchmark and the status line. */
     public volatile long generated, generatedNanos;
@@ -44,6 +54,15 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         this.random = random;
         this.height = LevelHeightAccessor.create(minY, height);
         this.capacity = capacity;
+        this.solid = Blocks.STONE.defaultBlockState();
+    }
+
+    private SeedTerrain(ChunkGenerator generator, RandomState random, int minY, int height, int capacity, BlockState solid) {
+        this.generator = generator;
+        this.random = random;
+        this.height = LevelHeightAccessor.create(minY, height);
+        this.capacity = capacity;
+        this.solid = solid;
     }
 
     /**
@@ -60,8 +79,10 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         var settings = p.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(key);
         var biome = p.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS); // base terrain does not read biomes
         ChunkGenerator gen = new NoiseBasedChunkGenerator(new FixedBiomeSource(biome), settings);
-        RandomState rs = RandomState.create(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
-        return new SeedTerrain(gen, rs, minY, height, capacity);
+        RandomState rs = GameCompat.randomState(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
+        BlockState solid = (dimension == Level.NETHER ? Blocks.NETHERRACK : dimension == Level.END ? Blocks.END_STONE
+                : Blocks.STONE).defaultBlockState();
+        return new SeedTerrain(gen, rs, minY, height, capacity, solid);
     }
 
     @Override
@@ -71,14 +92,16 @@ public final class SeedTerrain implements SeedPlan.Predictor {
 
     @Override
     public BlockState block(int x, int y, int z) {
-        return column(x, z).getBlock(y);
+        BlockState s = column(x, z).getBlock(y);
+        return s != null ? s : solid;
     }
 
     /** Surface height: one above the highest non-air predicted block, or the world's bottom. */
     public int surface(int x, int z) {
         NoiseColumn c = column(x, z);
         for (int y = height.getMaxY(); y >= height.getMinY(); y--) {
-            if (!c.getBlock(y).isAir()) return y + 1;
+            BlockState s = c.getBlock(y);
+            if (s == null || !s.isAir()) return y + 1; // null is the default block (26.4)
         }
         return height.getMinY();
     }

@@ -140,12 +140,17 @@ sourceSets {
     // Fabric mod's classpath and behaviour byte-for-byte unchanged while letting the bot reuse vanilla
     // packet classes/codecs plus Ostinato's PlayerSim. Nothing here boots a Minecraft client.
     headless {
-        java.srcDir 'src/headless/java'
-        resources.srcDir 'src/headless/resources'
+        // headless_bot=false (set by versions/26.4) leaves the protocol bot out (srcDirs replaces the src/headless default) until it is ported to that version.
+        java.srcDirs = [project.findProperty('headless_bot') == 'false' ? 'src/headless-off/java' : 'src/headless/java']
+        resources.srcDirs = [project.findProperty('headless_bot') == 'false' ? 'src/headless-off/resources' : 'src/headless/resources']
         compileClasspath += main.output + api.output + main.compileClasspath
         runtimeClasspath += output + compileClasspath + main.runtimeClasspath
     }
     test {
+        // Without the protocol bot (headless_bot=false) its tests have nothing to test: leave out every test that uses it.
+        if (project.findProperty('headless_bot') == 'false') {
+            java.exclude { FileTreeElement e -> !e.directory && e.name.endsWith('.java') && e.file.text =~ /(?m)^(package|import) baritone\.headless[.;]/ }
+        }
         compileClasspath += main.compileClasspath + main.runtimeClasspath + main.output + headless.output
         runtimeClasspath += main.compileClasspath + main.runtimeClasspath + main.output + headless.output
     }
@@ -318,7 +323,10 @@ tasks.register("nativeHost") {
         def cargo = [System.getenv("CARGO"), home + "/.cargo/bin/" + exe].find { it != null && new File(it).isFile() } ?: "cargo"
         def out
         try {
-            def proc = new ProcessBuilder(cargo, "build", "--release", "--manifest-path", new File(crate, "Cargo.toml").absolutePath)
+            def cargoArgs = [cargo, "build", "--release", "--manifest-path", new File(crate, "Cargo.toml").absolutePath]
+            // 26.4 (versions/26.4/version.properties): Mth's sine table rounds its index, so the native twin must too
+            if (project.findProperty('mth_rounded_sine') == 'true') cargoArgs += ["--features", "rounded_sine"]
+            def proc = new ProcessBuilder(cargoArgs)
                     .redirectErrorStream(true).start()
             out = proc.inputStream.text
             if (proc.waitFor() != 0) {

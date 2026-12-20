@@ -17,7 +17,9 @@
 
 package baritone.utils.accessor;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+// RenderPipeline moved in 26.4; the wildcards find it on either version.
+import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.blaze3d.pipeline.*;
 
 public interface IRenderPipelines {
     RenderPipeline.Snippet getLinesSnippet();

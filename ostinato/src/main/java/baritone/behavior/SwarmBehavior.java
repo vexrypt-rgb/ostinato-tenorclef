@@ -1,5 +1,7 @@
 package baritone.behavior;
 
+import baritone.utils.compat.GameCompat;
+
 import net.minecraft.world.entity.player.Player;
 
 import baritone.Baritone;
@@ -1684,8 +1686,8 @@ public final class SwarmBehavior extends Behavior implements Helper {
     private List<String> brigadierTwoArgCommands() {
         try {
             LocalPlayer player = ctx.localPlayer();
-            if (player != null && player.connection != null && player.connection.getCommands() != null) {
-                return WhisperDetector.inspectDispatcher(player.connection.getCommands());
+            if (player != null && player.connection != null && GameCompat.commands(player.connection) != null) {
+                return WhisperDetector.inspectDispatcher(GameCompat.commands(player.connection));
             }
         } catch (RuntimeException ignored) {
         }

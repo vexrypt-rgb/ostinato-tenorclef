@@ -16,6 +16,8 @@
  */
 
 package baritone.pathing.movement.movements;
+
+import baritone.utils.compat.GameCompat;
 import baritone.bastion.EdgeCost;
 
 import baritone.Baritone;
@@ -166,22 +168,22 @@ public class MovementSwim extends Movement {
     /** A thin sheet of flowing water on a floor (a stream down steps): you wade it, you can't swim up into it. */
     private static boolean shallow(CalculationContext c, int x, int y, int z) {
         net.minecraft.world.level.material.FluidState f = c.get(x, y, z).getFluidState();
-        return !f.isEmpty() && !f.isSource() && f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && !f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING) && !water(c, x, y - 1, z);
+        return !f.isEmpty() && !f.isSource() && GameCompat.hasFalling(f) && !GameCompat.isFalling(f) && !water(c, x, y - 1, z);
     }
 
     private boolean falling(BlockPos p) {
         net.minecraft.world.level.material.FluidState f = ctx.world().getFluidState(p);
-        return !f.isEmpty() && MovementHelper.isWater(ctx, p) && (f.isSource() || (f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)));
+        return !f.isEmpty() && MovementHelper.isWater(ctx, p) && (f.isSource() || (GameCompat.hasFalling(f) && GameCompat.isFalling(f)));
     }
 
     private static boolean current(CalculationContext c, int x, int y, int z) {
         net.minecraft.world.level.material.FluidState f = c.get(x, y, z).getFluidState();
-        return !f.isEmpty() && !f.isSource() && f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && !f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
+        return !f.isEmpty() && !f.isSource() && GameCompat.hasFalling(f) && !GameCompat.isFalling(f);
     }
 
     private static boolean falling(CalculationContext c, int x, int y, int z) {
         net.minecraft.world.level.material.FluidState f = c.get(x, y, z).getFluidState();
-        return !f.isEmpty() && !f.isSource() && f.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING) && f.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
+        return !f.isEmpty() && !f.isSource() && GameCompat.hasFalling(f) && GameCompat.isFalling(f);
     }
 
     /** The last source cell asked about, and whether one can swim from it: the planner asks once per direction. */
