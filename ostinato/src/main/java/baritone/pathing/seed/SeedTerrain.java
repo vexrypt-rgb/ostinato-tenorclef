@@ -39,6 +39,11 @@ public final class SeedTerrain implements SeedPlan.Predictor {
     private final RandomState random;
     private final LevelHeightAccessor height;
     private final int capacity;
+    /**
+     * The dimension's default block (stone, netherrack, end stone). On 26.4 the base column leaves a cell null where
+     * the aquifer says "the default block", and vanilla fills it in later; 26.3 already stored the block.
+     */
+    private final BlockState solid;
     private final Long2ObjectLinkedOpenHashMap<NoiseColumn> columns = new Long2ObjectLinkedOpenHashMap<>();
     /** Columns generated and nanoseconds spent generating them, for the benchmark and the status line. */
     public volatile long generated, generatedNanos;
@@ -48,6 +53,7 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         this.random = random;
         this.height = LevelHeightAccessor.create(minY, height);
         this.capacity = capacity;
+        this.solid = generator instanceof NoiseBasedChunkGenerator n ? n.generatorSettings().value().defaultBlock() : null;
     }
 
     /**
@@ -75,14 +81,16 @@ public final class SeedTerrain implements SeedPlan.Predictor {
 
     @Override
     public BlockState block(int x, int y, int z) {
-        return column(x, z).getBlock(y);
+        BlockState s = column(x, z).getBlock(y);
+        return s != null ? s : solid;
     }
 
     /** Surface height: one above the highest non-air predicted block, or the world's bottom. */
     public int surface(int x, int z) {
         NoiseColumn c = column(x, z);
         for (int y = height.getMaxY(); y >= height.getMinY(); y--) {
-            if (!c.getBlock(y).isAir()) return y + 1;
+            BlockState s = c.getBlock(y);
+            if (s == null || !s.isAir()) return y + 1; // null is the default block (26.4)
         }
         return height.getMinY();
     }
