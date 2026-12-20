@@ -29,6 +29,11 @@ public final class SineTable {
 
     static {
         for (int i = 0; i < SIN.length; i++) SIN[i] = (float) StrictMath.sin(i / K);
+        // 26.4's Mth sets the four quarter turns exactly afterwards; sin of the computed half turn is about 1e-16, not 0.
+        SIN[0] = 0.0f;
+        SIN[16384] = 1.0f;
+        SIN[32768] = 0.0f;
+        SIN[49152] = -1.0f;
     }
 
     public static float sin(double r) {
