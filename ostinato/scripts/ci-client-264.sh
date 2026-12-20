@@ -46,9 +46,9 @@ joined=0
 for i in $(seq 1 120); do
   sleep 10
   kill -0 $GAME 2>/dev/null || break
+  [ $i -eq 12 ] && for p in $(pgrep -f KnotClient); do echo "== client process env"; tr '\0' '\n' < /proc/$p/environ | grep -E "^(DISPLAY|LIBGL|__GLX|XDG|SDL)"; done
   if grep -q "OstinatoCI joined the game" "$OUT/server.log"; then joined=1; break; fi
 done
-for p in $(pgrep -f KnotClient); do echo "== client process env"; tr '\0' '\n' < /proc/$p/environ | grep -E "^(DISPLAY|LIBGL|__GLX|XDG|SDL)" ; done
 LOG=$(find "$ROOT/ostinato" -path '*logs/latest.log' 2>/dev/null | head -1)
 GAMEDIR=$( [ -n "$LOG" ] && dirname "$(dirname "$LOG")" )
 if [ $joined -eq 1 ] && [ -n "$GAMEDIR" ]; then
