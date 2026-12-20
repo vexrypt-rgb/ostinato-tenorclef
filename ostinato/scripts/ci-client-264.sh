@@ -26,6 +26,16 @@ for d in fabric/run fabric/run/client run run/client; do
   mkdir -p "$d"
   printf 'onboardAccessibility:false\ntutorialStep:none\nskipMultiplayerWarning:true\njoinedFirstServer:true\nsoundCategory_master:0.0\n' >> "$d/options.txt"
 done
+# This check wants every failing mixin in one run, so here (not in the source) a failed mixin is logged and the game
+# goes on; the job still fails on any of them below.
+python3 - <<'PY'
+import json
+p = "src/launch/resources/mixins.baritone.json"
+c = json.load(open(p))
+c["required"] = False
+c.setdefault("injectors", {})["defaultRequire"] = 0
+json.dump(c, open(p, "w"), indent=2)
+PY
 ./gradlew --no-daemon :fabric:runClient -Postinato_commandInbox=true \
   -PclientArgs="--username OstinatoCI --quickPlayMultiplayer 127.0.0.1:25565" > "$OUT/gradle.log" 2>&1 &
 GAME=$!
@@ -50,10 +60,11 @@ echo "stop" > /dev/null; kill $SERVER 2>/dev/null; kill $XVFB 2>/dev/null
 echo "== joined: $joined (game dir ${GAMEDIR:-unknown})"
 echo "== command results"; cat "$GAMEDIR/command-outbox.txt" 2>/dev/null | head -20
 echo "== server"; grep -E "joined|left|moved|lost connection" "$OUT/server.log" | head -10
+echo "== mixins that failed"; grep -iE "Mixin apply.*failed|InvalidInjection|Critical injection|injection.*(fail|could not|no targets)|@[A-Z][a-z]+ .*(did not|failed)" "$OUT/client.log" 2>/dev/null | cut -c1-400 | sort -u | head -60
 echo "== client problems"; grep -iE "mixin.*(fail|error)|Exception|/ERROR\]" "$OUT/client.log" 2>/dev/null | grep -viE "realms|user properties|narrator|flite|SoundSystem|OpenAL|Vulkan" | head -40
 echo "== last client lines"; tail -25 "$OUT/client.log" 2>/dev/null | cut -c1-220
 fail=0
 [ $joined -eq 1 ] || { echo "the client never joined"; fail=1; }
 ls "$GAMEDIR"/crash-reports/*.txt >/dev/null 2>&1 && { echo "the client crashed"; fail=1; }
-grep -qiE "Mixin apply.*failed|InvalidMixinException|MixinApplyError|InjectionError" "$OUT/client.log" 2>/dev/null && { echo "a mixin failed"; fail=1; }
+grep -qiE "Mixin apply.*failed|InvalidMixinException|MixinApplyError|InjectionError|InvalidInjection|Critical injection" "$OUT/client.log" 2>/dev/null && { echo "a mixin failed"; fail=1; }
 exit $fail
