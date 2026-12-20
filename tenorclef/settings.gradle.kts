@@ -57,7 +57,7 @@ rootProject.buildFileName = "root.gradle.kts"
 // 26.3 is the primary target and is included by default; -Pno26 leaves it out for a faster build of the
 // older lines on a machine without JDK 25. -Pwith26 is still accepted and does nothing.
 val no26 = providers.gradleProperty("no26").isPresent
-// 26.4 is opt-in (-Pwith264) until Loom is upgraded: Loom 1.15.5 cannot set up Minecraft 26.4.
+// 26.4 is opt-in (-Pwith264) until it is checked on a PC.
 val with264 = providers.gradleProperty("with264").isPresent && !no26
 val versions = (if (with264) listOf("26.4") else emptyList()) + (if (no26) emptyList() else listOf("26.3")) + listOf(
     "1.21.11",
