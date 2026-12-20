@@ -18,6 +18,7 @@ import net.minecraft.world.level.*;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.FixedBiomeSource;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
@@ -53,7 +54,15 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         this.random = random;
         this.height = LevelHeightAccessor.create(minY, height);
         this.capacity = capacity;
-        this.solid = generator instanceof NoiseBasedChunkGenerator n ? n.generatorSettings().value().defaultBlock() : null;
+        this.solid = Blocks.STONE.defaultBlockState();
+    }
+
+    private SeedTerrain(ChunkGenerator generator, RandomState random, int minY, int height, int capacity, BlockState solid) {
+        this.generator = generator;
+        this.random = random;
+        this.height = LevelHeightAccessor.create(minY, height);
+        this.capacity = capacity;
+        this.solid = solid;
     }
 
     /**
@@ -71,7 +80,9 @@ public final class SeedTerrain implements SeedPlan.Predictor {
         var biome = p.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS); // base terrain does not read biomes
         ChunkGenerator gen = new NoiseBasedChunkGenerator(new FixedBiomeSource(biome), settings);
         RandomState rs = GameCompat.randomState(p.lookupOrThrow(Registries.NOISE), seed, settings.value());
-        return new SeedTerrain(gen, rs, minY, height, capacity);
+        BlockState solid = (dimension == Level.NETHER ? Blocks.NETHERRACK : dimension == Level.END ? Blocks.END_STONE
+                : Blocks.STONE).defaultBlockState();
+        return new SeedTerrain(gen, rs, minY, height, capacity, solid);
     }
 
     @Override
