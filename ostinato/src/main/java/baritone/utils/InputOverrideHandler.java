@@ -25,6 +25,7 @@ import baritone.api.utils.IInputOverrideHandler;
 import baritone.api.utils.input.Input;
 import baritone.behavior.Behavior;
 import baritone.pathing.unified.UnifiedExecutor;
+import baritone.utils.player.ControlInput;
 import net.minecraft.client.player.KeyboardInput;
 
 import java.util.HashMap;
@@ -229,7 +230,7 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
                     + " move=" + local.input.getMoveVector() + " ticks=" + PlayerMovementInput.ticks
                     + " forced=" + inputForceStateMap + " inControl=" + inControl()
                     + " pathing=" + baritone.getPathingBehavior().isPathing()
-                    + " invPaused=" + baritone.utils.player.ControlInput.inventoryPaused()
+                    + " invPaused=" + ControlInput.inventoryPaused()
                     + " screen=" + (mc == null ? null : mc.gui.screen()) + " onGround=" + local.onGround()
                     + " physical=" + Baritone.settings().physicalInput.value + " unified=" + Baritone.settings().unifiedExecutor.value);
         }
