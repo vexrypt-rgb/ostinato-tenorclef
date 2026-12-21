@@ -11,7 +11,7 @@ cd "$OUT/server"
 URL=$(curl -s https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | python3 -c 'import sys,json; m=json.load(sys.stdin); print([v["url"] for v in m["versions"] if v["id"]=="26.4"][0])')
 curl -s -o server.jar "$(curl -s "$URL" | python3 -c 'import sys,json; print(json.load(sys.stdin)["downloads"]["server"]["url"])')"
 echo "eula=true" > eula.txt
-printf 'online-mode=false\ndifficulty=peaceful\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nlevel-seed=20261220\n' > server.properties
+printf 'online-mode=false\ndifficulty=peaceful\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nlevel-seed=20261220\nwhite-list=false\nenforce-whitelist=false\n' > server.properties
 java -Xmx2G -jar server.jar --nogui > "$OUT/server.log" 2>&1 &
 SERVER=$!
 for i in $(seq 1 60); do sleep 5; grep -q "Done (" "$OUT/server.log" && break; done
