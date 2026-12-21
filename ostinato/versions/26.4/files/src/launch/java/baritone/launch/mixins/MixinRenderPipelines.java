@@ -19,25 +19,30 @@ package baritone.launch.mixins;
 
 import baritone.utils.accessor.IRenderPipelines;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
-// 26.4 copy: RenderPipeline and RenderPipelines moved packages. The shadowed names are unchecked until a 26.4 launch.
+// 26.4 copy. 26.4 dropped RenderPipelines.LINES_SNIPPET and RenderPipelines.register(RenderPipeline):
+// line pipelines are now built on demand by RenderPipelines.lines(...) and nothing is registered up front.
+// Shadowing either missing name crashed the game when RenderPipelines loaded, so this copy only shadows
+// MATRICES_FOG_SNIPPET (still there) and builds the lines snippet the same way 26.4's own lines pipeline does.
 @Mixin(RenderPipelines.class)
 public class MixinRenderPipelines implements IRenderPipelines {
     @Final @Shadow
-    private static RenderPipeline.Snippet LINES_SNIPPET;
-
-    @Final @Shadow
     private static RenderPipeline.Snippet MATRICES_FOG_SNIPPET;
 
-    @Shadow
-    private static RenderPipeline register(final RenderPipeline renderPipeline) { return null; }
-
     public RenderPipeline.Snippet getLinesSnippet() {
-        return LINES_SNIPPET;
+        return RenderPipeline.builder(MATRICES_FOG_SNIPPET)
+            .withVertexShader("core/rendertype_lines")
+            .withFragmentShader("core/rendertype_lines")
+            .withCull(false)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
+            .withPrimitiveTopology(PrimitiveTopology.LINES)
+            .buildSnippet();
     }
 
     @Override
@@ -47,6 +52,7 @@ public class MixinRenderPipelines implements IRenderPipelines {
 
     @Override
     public RenderPipeline baritone$registerPipeline(final RenderPipeline pipeline) {
-        return register(pipeline);
+        // 26.4 has no pipeline registry; pipelines compile when first used.
+        return pipeline;
     }
 }
