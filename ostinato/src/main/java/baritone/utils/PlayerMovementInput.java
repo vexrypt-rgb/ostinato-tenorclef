@@ -30,8 +30,12 @@ public class PlayerMovementInput extends ClientInput {
         this.handler = handler;
     }
 
+    /** Ostinato: how many times the game asked this input for a tick (the cloud client check prints it). */
+    static volatile long ticks;
+
     @Override
     public void tick() {
+        ticks++;
         float leftImpulse = 0.0F;
         float forwardImpulse = 0.0F;
         boolean jumping = handler.isInputForcedDown(Input.JUMP); // oppa gangnam style

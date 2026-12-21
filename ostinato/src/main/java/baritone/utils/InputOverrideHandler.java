@@ -221,7 +221,23 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         }
         // only set it if it was previously incorrect
         // gotta do it this way, or else it constantly thinks you're beginning a double tap W sprint lol
+        if (TRACE && ctx.entity() instanceof net.minecraft.client.player.LocalPlayer local && ++traceTicks % 20 == 0) {
+            var mc = ctx.minecraft();
+            System.out.println("[OstinatoTrace] pos=" + local.position() + " delta=" + local.getDeltaMovement()
+                    + " yaw=" + local.getYRot() + " pitch=" + local.getXRot()
+                    + " input=" + local.input.getClass().getSimpleName() + " keys=" + local.input.keyPresses
+                    + " move=" + local.input.getMoveVector() + " ticks=" + PlayerMovementInput.ticks
+                    + " forced=" + inputForceStateMap + " inControl=" + inControl()
+                    + " pathing=" + baritone.getPathingBehavior().isPathing()
+                    + " invPaused=" + baritone.utils.player.ControlInput.inventoryPaused()
+                    + " screen=" + (mc == null ? null : mc.gui.screen()) + " onGround=" + local.onGround()
+                    + " physical=" + Baritone.settings().physicalInput.value + " unified=" + Baritone.settings().unifiedExecutor.value);
+        }
     }
+
+    /** Ostinato: -Dostinato.ciTrace=true prints the movement input once a second, for the cloud client check. */
+    private static final boolean TRACE = Boolean.getBoolean("ostinato.ciTrace");
+    private int traceTicks;
 
     private boolean inControl() {
         if (analog != null && Baritone.settings().analogMovement.value) {
