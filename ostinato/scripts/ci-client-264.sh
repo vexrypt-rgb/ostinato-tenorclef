@@ -12,8 +12,15 @@ URL=$(curl -s https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | 
 curl -s -o server.jar "$(curl -s "$URL" | python3 -c 'import sys,json; print(json.load(sys.stdin)["downloads"]["server"]["url"])')"
 echo "eula=true" > eula.txt
 printf 'online-mode=false\ndifficulty=peaceful\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nlevel-seed=20261220\nwhite-list=false\nenforce-whitelist=false\n' > server.properties
-java -Xmx2G -jar server.jar --nogui > "$OUT/server.log" 2>&1 &
+# The server reads console commands from a pipe, so the check can ask where the player is and what it holds.
+rm -f "$OUT/server.in"; mkfifo "$OUT/server.in"
+sleep 100000 > "$OUT/server.in" &
+HOLD=$!
+java -Xmx2G -jar server.jar --nogui < "$OUT/server.in" > "$OUT/server.log" 2>&1 &
 SERVER=$!
+say() { echo "$1" > "$OUT/server.in"; }
+pos() { say "data get entity OstinatoCI Pos"; sleep 1; grep -o "OstinatoCI has the following entity data: .*" "$OUT/server.log" | tail -1 | sed 's/.*data: //'; }
+logs() { say "clear OstinatoCI #minecraft:logs 0"; sleep 1; grep -oE "Found [0-9]+ matching item|No items were found on player OstinatoCI" "$OUT/server.log" | tail -1; }
 for i in $(seq 1 60); do sleep 5; grep -q "Done (" "$OUT/server.log" && break; done
 grep -q "Done (" "$OUT/server.log" || { echo "the server didn't start"; tail -20 "$OUT/server.log"; kill $SERVER; exit 1; }
 
@@ -58,7 +65,7 @@ loom {
     runs {
         client {
             programArgs '--username', 'OstinatoCI', '--quickPlayMultiplayer', '127.0.0.1:25565'
-            vmArgs '-Dfabric.addMods=$JAR', '-Dostinato.commandInbox=true'
+            vmArgs '-Dfabric.addMods=$JAR', '-Dostinato.commandInbox=true', '-Dostinato.ciTrace=true'
         }
     }
 }
@@ -79,21 +86,37 @@ LOG=$(find "$OUT/host/run" -path '*logs/latest.log' 2>/dev/null | head -1)
 GAMEDIR=$( [ -n "$LOG" ] && dirname "$(dirname "$LOG")" )
 if [ $joined -eq 1 ] && [ -n "$GAMEDIR" ]; then
   sleep 30; shot joined
+  P0=$(pos); echo "== position at start: $P0"
   echo "goto ~12 ~ ~" >> "$GAMEDIR/command-inbox.txt"; sleep 60; shot goto
-  echo "mine oak_log" >> "$GAMEDIR/command-inbox.txt"; sleep 60; shot mine
+  P1=$(pos); echo "== position after goto: $P1"
+  echo "mine oak_log" >> "$GAMEDIR/command-inbox.txt"
+  for i in $(seq 1 18); do sleep 10; L=$(logs); echo "== mine, $((i*10))s: $(pos) | $L"; echo "$L" | grep -q "^Found" && break; done
+  shot mine
   echo "stop" >> "$GAMEDIR/command-inbox.txt"; sleep 10
 fi
 kill $GAME 2>/dev/null; sleep 3; pkill -f KnotClient 2>/dev/null; pkill -f 'net.fabricmc' 2>/dev/null
-echo "stop" > /dev/null; kill $SERVER 2>/dev/null; kill $XVFB 2>/dev/null
+say stop; sleep 5; kill $SERVER $HOLD 2>/dev/null; kill $XVFB 2>/dev/null
 [ -n "$LOG" ] && cp "$LOG" "$OUT/client.log"
 echo "== joined: $joined (game dir ${GAMEDIR:-unknown})"
 echo "== command results"; cat "$GAMEDIR/command-outbox.txt" 2>/dev/null | head -20
 echo "== server"; grep -E "joined|left|moved|lost connection" "$OUT/server.log" | head -10
 echo "== mixins that failed"; grep -iE "Mixin apply.*failed|InvalidInjection|Critical injection|injection.*(fail|could not|no targets)|@[A-Z][a-z]+ .*(did not|failed)" "$OUT/client.log" 2>/dev/null | cut -c1-400 | sort -u | head -60
 echo "== client problems"; grep -iE "mixin.*(fail|error)|Exception|/ERROR\]" "$OUT/client.log" 2>/dev/null | grep -viE "realms|user properties|narrator|flite|SoundSystem|OpenAL|Vulkan" | head -40
+echo "== movement trace"; grep "OstinatoTrace" "$OUT/client.log" 2>/dev/null | cut -c1-700 | head -30; grep -c "OstinatoTrace" "$OUT/client.log" 2>/dev/null
 echo "== last client lines"; tail -25 "$OUT/client.log" 2>/dev/null | cut -c1-220
 fail=0
 [ $joined -eq 1 ] || { echo "the client never joined"; fail=1; }
 ls "$GAMEDIR"/crash-reports/*.txt >/dev/null 2>&1 && { echo "the client crashed"; fail=1; }
 grep -qiE "Mixin apply.*failed|InvalidMixinException|MixinApplyError|InjectionError|InvalidInjection|Critical injection" "$OUT/client.log" 2>/dev/null && { echo "a mixin failed"; fail=1; }
+# The player has to walk: goto moves it at least 3 blocks across, and mine puts a log in its inventory.
+moved=$(python3 -c '
+import re,sys
+def xz(t):
+    m=re.findall(r"(-?[0-9.]+)d", t or "")
+    return (float(m[0]), float(m[2])) if len(m)>=3 else None
+a,b=xz(sys.argv[1]),xz(sys.argv[2])
+print(0 if not a or not b else int(((a[0]-b[0])**2+(a[1]-b[1])**2)**0.5))' "${P0:-}" "${P1:-}")
+echo "== goto moved the player $moved blocks"
+[ "${moved:-0}" -ge 3 ] || { echo "the player didn't walk on goto"; fail=1; }
+grep -qE "Found [1-9][0-9]* matching item" "$OUT/server.log" || { echo "no log was mined"; fail=1; }
 exit $fail
